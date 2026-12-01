@@ -421,10 +421,14 @@ const blobToDataURL = b => new Promise(res => { const r = new FileReader(); r.on
 const DAY = 864e5;
 const utc = (y, m, d) => { const t = Date.UTC(y, m - 1, d), x = new Date(t); return y > 1900 && m >= 1 && m <= 12 && x.getUTCDate() === d && x.getUTCMonth() === m - 1 ? t : null; };
 const isoOf = t => new Date(t).toISOString().slice(0, 10);
-function printedDate(s) {                                   // المطبوع في سابا: يوم-شهر-سنة. لو جا سنة-شهر-يوم نقبله بعد
-  const n = latinDigits(String(s || "")).match(/\d+/g); if (!n || n.length < 3) return null;
-  return n[0].length === 4 ? utc(+n[0], +n[1], +n[2]) : n[2].length === 4 ? utc(+n[2], +n[1], +n[0]) : null;
+function printedCands(s) {                                  // المطبوع في سابا: يوم-شهر-سنة. (1/12) لو اليوم ≤ 12 أو جا بصيغة سنة-شهر-يوم (الذكاء يحوّله ويقلبه) = الترتيبين محتملين
+  const n = latinDigits(String(s || "")).match(/\d+/g); if (!n || n.length < 3) return [];
+  const [y, a, b] = n[0].length === 4 ? [+n[0], +n[1], +n[2]] : n[2].length === 4 ? [+n[2], +n[1], +n[0]] : [0, 0, 0];   // a = الشهر حسب الترتيب المطبوع
+  if (!y) return [];
+  const main = utc(y, a, b), alt = a !== b ? utc(y, b, a) : null;
+  return [main, alt].filter(t => t != null);
 }
+function printedDate(s) { return printedCands(s)[0] ?? null; }
 function visitFromAge(dob, age) {                           // الميلاد + «30 Y - 4 M - 23 D» = يوم طباعة التقرير (يوم الكشف)
   const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dob || "")), a = latinDigits(String(age || "")).match(/(\d+)\s*Y\D*(\d+)\s*M\D*(\d+)\s*D/i);
   if (!b || !a) return null;
@@ -438,10 +442,14 @@ export function resolveAiDates(ai, type, now = Date.now()) {
   const near = t => t != null && today - t >= -DAY && today - t <= 45 * DAY;
   const visit = visitFromAge(ai.dob, ai.age_printed);
   const fitsVisit = t => visit == null || (t - visit >= -DAY && t - visit <= (att ? DAY : 2 * DAY));   // الإجازة تبدأ يوم الكشف أو اللي بعده
-  const en = printedDate(ai.start_printed_en), ar = printedDate(ai.start_printed_ar), orig = ai[key] || ai.leave_start || "";
+  // (1/12) أول الشهر «01-12» كان ينقلب «12 يناير»: كل نسخة نجرب لها الترتيبين ونختار اللي يطابق يوم الكشف/قريب من يوم الرفع — والترتيب المطبوع أولى لو الاثنين يصلحون
+  let flipped = false;
+  const best = raw => { const c = printedCands(raw); if (c.length < 2) return c[0] ?? null; const ok = c.filter(t => near(t) && fitsVisit(t)); const p = ok.length ? ok[0] : (c.filter(near)[0] ?? c[0]); if (p !== c[0] && !/^\s*\d{4}/.test(latinDigits(String(raw)))) flipped = true; return p; };
+  const en = best(ai.start_printed_en), ar = best(ai.start_printed_ar), orig = ai[key] || ai.leave_start || "";
   let pick = null; const warn = [];
   const badCopy = [[ai.start_printed_en, en], [ai.start_printed_ar, ar]].some(([raw, t]) => String(raw || "").trim() && t == null);   // نسخة انقرت بس مو تاريخ صحيح (31-04 / 00-01)
   if (badCopy) warn.push("نسخة من التاريخ ما انقرت زين");
+  if (flipped) warn.push("اليوم والشهر مقلوبين في القراءة — تأكد من التاريخ");
   if (en != null && ar != null && en !== ar) {
     warn.push(`التاريخ مكتوب مرتين ومختلف (${isoOf(en).split("-").reverse().join("/")} و ${isoOf(ar).split("-").reverse().join("/")}) — يمكن معدّل بالقلم`);
     pick = visit != null && [en, ar].some(fitsVisit) ? [en, ar].filter(fitsVisit).sort((p, q) => Math.abs(p - visit) - Math.abs(q - visit))[0] : [en, ar].sort((p, q) => Math.abs(today - p) - Math.abs(today - q))[0];
