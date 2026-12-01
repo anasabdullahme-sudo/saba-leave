@@ -5,7 +5,7 @@
    - يرسلها للمريض واتساب، ويكتب النتيجة (sent / failed) عشان تظهر للموظف
    ========================================================================== */
 import { can, permsText } from "./perms.js";
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers, downloadMediaMessage } from "baileys";
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers, downloadMediaMessage } from "baileys";
 import { initializeApp, cert, getApp } from "firebase-admin/app";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getSecurityRules } from "firebase-admin/security-rules";
@@ -23,7 +23,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.22.3";
+const VERSION = "2.22.4";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -50,9 +50,18 @@ let sock = null, connected = false, me = "";
 const setStatus = d => statusRef.set({ ...d, lastSeen: TS(), version: VERSION }, { merge: true }).catch(e => log.warn({ e }, "status write failed"));
 
 /* ---------- الاتصال بواتساب ---------- */
+// (1/12) واتساب رفض نسخة الويب القديمة (405 client_too_old) وصار البوت يعيد الاتصال كل ٥ ثواني لساعات.
+// ناخذ النسخة الحية من web.whatsapp.com كل اتصال، ولو فشلت: آخر نسخة نجحت، وبعدها نسخة مثبتة أحدث من اللي داخل المكتبة
+const WA_PIN = [2, 3000, 1056616254];
+let waGood = null, waFails = 0, waState = "";
+async function pickWaVersion() {
+  try { const r = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(8000) }); if (r?.isLatest && r.version?.[2] > 0) return r.version; } catch { /* */ }
+  try { const r = await fetchLatestBaileysVersion(); if (r?.isLatest && r.version?.[2] >= WA_PIN[2]) return r.version; } catch { /* */ }
+  return waGood || WA_PIN;
+}
 async function connect() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  let version; try { ({ version } = await fetchLatestBaileysVersion()); } catch { /* نكمل بالنسخة الافتراضية */ }
+  const version = await pickWaVersion();
   sock = makeWASocket({
     auth: state, version,
     logger: log.child({ m: "wa" }, { level: "warn" }),
@@ -73,6 +82,7 @@ async function connect() {
       log.info("باركود الربط جاهز — افتح لوحة الموظفين واضغط «واتساب»");
     }
     if (connection === "open") {
+      waFails = 0; waState = "open"; waGood = version || waGood;
       if (!globalThis.__sabaSelfTest) {                                                       // (2.16.1) · (2.21.2) أسئلة قوقل الساعة ٣ الفجر بس (ما تاكل حصة المرضى وقت الدوام)، والمحلي بعد التشغيل
         globalThis.__sabaSelfTest = 1;
         setTimeout(() => localTest(VERSION).catch(e => log.warn({ err: String(e?.message || e) }, "اختبار محلي")), 60e3);
@@ -95,9 +105,11 @@ async function connect() {
         await setStatus({ state: "qr", qr: null, me: "" });
         setTimeout(connect, 1500);
       } else {
-        await setStatus({ state: "connecting", qr: null });
-        log.info({ code }, "انقطع الاتصال — نعيد المحاولة");
-        setTimeout(connect, 3000);
+        waFails++;
+        if (waState !== "connecting") { waState = "connecting"; await setStatus({ state: "connecting", qr: null }); }   // نكتب مرة وحدة، مو كل محاولة
+        const wait = Math.min(3000 * 2 ** Math.min(waFails - 1, 7), 5 * 60e3);   // ٣ث، ٦ث، ١٢ث … لين ٥ دقايق
+        log.info({ code, wait, tries: waFails }, "انقطع الاتصال — نعيد المحاولة");
+        setTimeout(connect, wait);
       }
     }
   });
