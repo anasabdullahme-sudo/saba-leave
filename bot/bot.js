@@ -23,7 +23,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.22.4";
+const VERSION = "2.22.5";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1293,4 +1293,14 @@ process.on("SIGTERM", shutdown); process.on("SIGINT", shutdown);
 process.on("unhandledRejection", e => log.error({ e }, "unhandledRejection"));
 process.on("uncaughtException", e => { log.fatal({ err: String(e?.stack || e) }, "خطأ غير متوقع — Railway بيعيد التشغيل"); process.exit(1); });
 
-main().catch(e => { log.fatal({ e }, "فشل التشغيل"); process.exit(1); });
+main().catch(e => {
+  // (1/12) حصة فايربيس اليومية خلصت (code 8) → التشغيل يطيح ويعيد كل ثانيتين (ويستنفد محاولات Railway). ننتظر لين تتجدد الحصة (منتصف الليل بتوقيت المحيط الهادي) ونعيد مرة وحدة
+  if (e?.code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(String(e?.message || e))) {
+    const now = Date.now(), d = new Date(now), reset = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 8, 2);   // 08:02 UTC = 11:02 الرياض (PST)
+    const wait = Math.max(60e3, (reset > now ? reset : reset + 864e5) - now);
+    log.fatal({ waitMin: Math.round(wait / 60e3) }, "حصة فايربيس خلصت — ننتظر تجددها ونعيد التشغيل");
+    setTimeout(() => process.exit(1), Math.min(wait, 2 * 3600e3));
+    return;
+  }
+  log.fatal({ e }, "فشل التشغيل"); process.exit(1);
+});
