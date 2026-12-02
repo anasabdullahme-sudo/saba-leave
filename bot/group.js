@@ -719,7 +719,8 @@ function hoursFix(evs, text, at) {
   const t = nowR(), who = e => (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
   const DAYK = new Set(["starts_at", "leaves_at", "present", "hours", "absent_today", "absent_tomorrow", "late", "appointments_only"]);
   const dayOf = e => e.date || e.start_date || (e.kind === "absent_tomorrow" ? isoPlus(t.iso, 1) : t.iso);
-  let out = evs.filter(e => !(DAYK.has(e.kind) && hs.some(h => h.id === who(e)?.id && h.date === dayOf(e))));
+  const KEEP = new Set(["vacation", "return_from_vacation", "returns", "new_doctor", "remove_doctor", "last_day"]);   // سطر الطبيب بالأيام والأوقات يغني عن قراءة الذكاء له في نفس الرسالة (إلا الإجازات والإضافة/الشيل)
+  let out = evs.filter(e => { const id = who(e)?.id; if (!id || !hs.some(h => h.id === id)) return true; return KEEP.has(e.kind); });
   for (const h of hs) out.push({ doctor_id: h.id, name: h.name, kind: "starts_at", date: h.date, at_min: h.from, until_min: h.until, __exact: true, at_time: "", until_time: "" });
   out.unclear = false;
   return out;
