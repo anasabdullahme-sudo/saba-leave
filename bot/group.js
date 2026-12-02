@@ -3,7 +3,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { initBrain, handle as brainHandle, noteOut, bootFixes, setAssist } from "./brain.js";
 import { initShifts } from "./shifts.js";
-import { initPrep, prepApplied, prepList } from "./prep.js";
+import { initPrep, prepApplied, prepList, scanHours } from "./prep.js";
 import { can } from "./perms.js";
 import { altsOf, shiftsFor as shFor, setAlts, putDays, planOf, weekSch, startOf, weekTxt, weekMap, shTxt } from "./week.js";
 
@@ -529,10 +529,10 @@ async function apply(evs, ctx) {
       if (evDate && evDate > t.iso && PLAN_KINDS.includes(e.kind) && d && ctx.fix) { delete cur.st?.[d.id]; cur.events = (cur.events || []).filter(x => !(x.doctorId === d.id && x.kind === e.kind)); }   // تصحيح: كان مطبّق اليوم بالغلط → نشيله من اليوم
       if (evDate && evDate > t.iso && PLAN_KINDS.includes(e.kind) && d) {
         if (evDate <= isoPlus(t.iso, 14)) {
-          plans.push({ id: uid(), date: evDate, doctorId: d.id, kind: e.kind, at_time: e.at_time || "", until_time: e.until_time || "", delay_minutes: e.delay_minutes || 0, by: ctx.by, ...(ctx.exact && (e.at_min != null || e.until_min != null) ? { at_min: e.at_min ?? null, until_min: e.until_min ?? null } : {}) }); applied.push("planned");
+          plans.push({ id: uid(), date: evDate, doctorId: d.id, kind: e.kind, at_time: e.at_time || "", until_time: e.until_time || "", delay_minutes: e.delay_minutes || 0, by: ctx.by, ...((ctx.exact || e.__exact) && (e.at_min != null || e.until_min != null) ? { at_min: e.at_min ?? null, until_min: e.until_min ?? null } : {}) }); applied.push("planned");
           // تنبيه للموظفين الحين: «🗓 بكرة: دوامه من 2م إلى 7م»
           const dl = evDate === isoPlus(t.iso, 1) ? "بكرة" : DAYN[new Date(evDate + "T12:00:00Z").getUTCDay()] + " " + evDate.slice(8, 10) + "/" + evDate.slice(5, 7);
-          const pwd = new Date(evDate + "T12:00:00Z").getUTCDay(), a = ctx.exact && e.at_min != null ? e.at_min : fitMin(toMin(e.at_time), d, pwd), u = ctx.exact && e.until_min != null ? e.until_min % 1440 : fitMin(toMin(e.until_time), d, pwd);
+          const pwd = new Date(evDate + "T12:00:00Z").getUTCDay(), a = (ctx.exact || e.__exact) && e.at_min != null ? e.at_min : fitMin(toMin(e.at_time), d, pwd), u = (ctx.exact || e.__exact) && e.until_min != null ? e.until_min % 1440 : fitMin(toMin(e.until_time), d, pwd);
           const what = e.kind === "starts_at" ? (a != null ? `دوامه من ${hm(a)}${u != null ? " إلى " + hm(u) : ""}` : "دوام مختلف") : e.kind === "absent_today" ? "غير متواجد" : e.kind === "late" ? "بيتأخر" : e.kind === "appointments_only" ? "مواعيد فقط" : e.kind === "stop" ? "ما يستقبل" : e.kind === "leaves_at" ? `يطلع ${a != null ? hm(a) : "بدري"}` : "";
           cur.events.push({ id: uid(), at: Date.now(), kind: "planned", doctorId: d.id, name: shortName(d.name), dep: d.dep, room: d.room || "", ext: d.ext || "", info: `${dl}: ${what}`, title: `🗓 ${dl}`, color: "blue", by: ctx.by });
           (ctx.rep ||= []).push(`🗓 د. ${shortName(d.name)} — ${dl}: ${what}\n   الموقع: ينطبق يوم ${evDate.split("-").reverse().slice(0, 2).join("/")} · الأداة: تنبيه «🗓 ${dl}»`);
@@ -596,9 +596,9 @@ async function apply(evs, ctx) {
       // مجدول من أمس (يتطبّق أول اليوم): «لين 7» = 7م — نختار الوقت الأقرب لدوامه (مو حسب الساعة الحين)
       const fit = m => fitMin(m, d, t.wd);
       const at = Date.now(); let atMin = ctx.planned ? fit(toMin(e.at_time)) : pm(toMin(e.at_time)), untilMin = ctx.planned ? fit(toMin(e.until_time)) : nextDay(pm(toMin(e.until_time)));
-      if (ctx.exact && (e.at_min != null || e.until_min != null)) { atMin = e.at_min ?? null; untilMin = e.until_min ?? null; }   // (2.9.13) جواب المسؤول «من كم لكم دوامه» — الأوقات محسوبة جاهزة
+      if ((ctx.exact || e.__exact) && (e.at_min != null || e.until_min != null)) { atMin = e.at_min ?? null; untilMin = e.until_min ?? null; }   // (2.9.13) جواب المسؤول «من كم لكم دوامه» — الأوقات محسوبة جاهزة
       // (26/11) «اكرامي ٥-١» الساعة ١٠ الصبح: «١» كانت تنقرا ١ الظهر (قبل البداية) → خلص دوامه ١ الظهر. النهاية قبل البداية = تعدّي نص الليل
-      if (!ctx.exact && e.kind === "starts_at" && atMin != null && untilMin != null && untilMin <= atMin) {
+      if (!(ctx.exact || e.__exact) && e.kind === "starts_at" && atMin != null && untilMin != null && untilMin <= atMin) {
         const u0 = (toMin(e.until_time) ?? untilMin) % 720, c = [u0, u0 + 720, u0 + 1440].find(x => x > atMin && x - atMin <= 16 * 60);
         if (c != null) untilMin = c;
       }
@@ -642,7 +642,7 @@ async function apply(evs, ctx) {
         if (untilMin != null && untilMin > t.m && untilMin < 1440) { cur.scheduled = cur.scheduled.filter(x => !(x.key === key && x.kind === "off")); cur.scheduled.push({ id: uid(), min: untilMin, key, kind: "off", name, dep, by: ctx.by }); }   // بعد نهايته: «غير متواجد»
         info = atMin != null ? `اليوم من ${hm(atMin)}${untilMin != null ? " إلى " + hm(untilMin) : ""}` : "";
         // (2.19.0) «د أكرامي من 12 لين 8» بدون اليوم/ثابت/مدة → انطبق على اليوم، ونسأل أنس لمدة كم (اليوم بس / بكرة / ثابت / مدة)
-        if (d && !e.__conv && atMin != null && untilMin != null && !ctx.confirmed && !ctx.fix && !ctx.planned && !ctx.admin && !ctx.exact && admins.length && !noDurAsk(ctx.text) && !durAsks.some(x => x.d.id === d.id)) durAsks.push({ d, from: atMin % 1440, until: untilMin % 1440 }); }
+        if (d && !e.__conv && atMin != null && untilMin != null && !ctx.confirmed && !ctx.fix && !ctx.planned && !ctx.admin && !ctx.exact && !e.__exact && admins.length && !noDurAsk(ctx.text) && !durAsks.some(x => x.d.id === d.id)) durAsks.push({ d, from: atMin % 1440, until: untilMin % 1440 }); }
       else if (e.kind === "present") {
         cur.st[key] = { kind: "present", until: untilMin, at, by: ctx.by }; info = untilMin != null ? `موجود لين ${hm(untilMin)}` : "";
         // (2.9.13) «موجود الحين» وهو برا دوامه بالجدول (لسى ما بدا / خلص / ما عنده دوام اليوم) → نسأل المسؤول من كم لكم دوامه اليوم
@@ -711,6 +711,18 @@ function docSegments(text) {
   }
   if (cur) out.push(cur);
   return out.map(x => x.join("\n"));
+}
+// (3/12) «يومي الخميس والسبت من ٩:٣٠ إلى ٥:٣٠» لطبيب: أوقات اليوم بالدقيقة من السطر نفسه — تبدّل اللي فهمه الذكاء لنفس الطبيب ونفس اليوم (غياب/وقت غلط) وتضيف اللي فاته
+function hoursFix(evs, text, at) {
+  let hs = []; try { hs = scanHours(text, at); } catch (e) { log.warn({ err: String(e?.message || e) }, "أوقات اليوم"); }
+  if (!hs.length) return evs;
+  const t = nowR(), who = e => (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
+  const DAYK = new Set(["starts_at", "leaves_at", "present", "hours", "absent_today", "absent_tomorrow", "late", "appointments_only"]);
+  const dayOf = e => e.date || e.start_date || (e.kind === "absent_tomorrow" ? isoPlus(t.iso, 1) : t.iso);
+  let out = evs.filter(e => !(DAYK.has(e.kind) && hs.some(h => h.id === who(e)?.id && h.date === dayOf(e))));
+  for (const h of hs) out.push({ doctor_id: h.id, name: h.name, kind: "starts_at", date: h.date, at_min: h.from, until_min: h.until, __exact: true, at_time: "", until_time: "" });
+  out.unclear = false;
+  return out;
 }
 function weekFix(evs, text, quoted) {
   const t = nowR(), P0 = planOf(text, t.iso, t.wd, Math.floor(t.m / 60));   // (2.21.1) + دوام مؤقت لفترة (من… لين…)
@@ -1356,6 +1368,7 @@ export async function handleGroupMessage(m) {
   let evs = await aiParse(text, quoted);
   if (evs == null) evs = ruleParse(text, quoted);
   evs = weekFix(evs, text, quoted);
+  evs = hoursFix(evs, text, (m.messageTimestamp ? Number(m.messageTimestamp) * 1000 : Date.now()));
   // البوت مو متأكد → يسأل المسؤول على الخاص قبل ما يطبّق شي (🤔 على الرسالة لين يرد)
   // بعد 12 بالليل «بكرة/غداً» ممكن يقصد اليوم اللي بدأ أو اللي بعده → نسأل بدل ما نخمّن
   { const tn = nowR(), nn = norm(text);

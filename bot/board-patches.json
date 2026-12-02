@@ -827,6 +827,26 @@
    "from": 1020,
    "until": 1500,
    "by": "Claude (تصحيح: 5م–1 الفجر)"
+  },
+  {
+   "id": "t0312nr1",
+   "date": "2026-12-03",
+   "doctorId": "iyyx7yj",
+   "name": "نيرمين البشبيشي",
+   "dep": "",
+   "from": 1080,
+   "until": 1380,
+   "by": "Claude (رسالة ماجد 2/12)"
+  },
+  {
+   "id": "t0312hy1",
+   "date": "2026-12-03",
+   "doctorId": "u4eikim",
+   "name": "هيام حلمي",
+   "dep": "",
+   "from": 570,
+   "until": 1050,
+   "by": "Claude (رسالة ماجد 2/12)"
   }
  ],
  "vacEnds": [
@@ -864,6 +884,26 @@
    "doctorId": "b4524yt",
    "kind": "remove_doctor",
    "by": "أنس"
+  },
+  {
+   "id": "pl0512nr",
+   "date": "2026-12-05",
+   "doctorId": "iyyx7yj",
+   "kind": "starts_at",
+   "at_min": 1080,
+   "until_min": 1380,
+   "delay_minutes": 0,
+   "by": "Claude (رسالة ماجد 2/12)"
+  },
+  {
+   "id": "pl0512hy",
+   "date": "2026-12-05",
+   "doctorId": "u4eikim",
+   "kind": "starts_at",
+   "at_min": 570,
+   "until_min": 1050,
+   "delay_minutes": 0,
+   "by": "Claude (رسالة ماجد 2/12)"
   }
  ],
  "vacDrops": [
@@ -878,6 +918,11 @@
    "id": "p2611pd1",
    "planId": "f0skt213",
    "note": "وجدان 30/11 starts_at 16-23 انفهمت غلط من رسالة التغييرات"
+  },
+  {
+   "id": "pd0512nr",
+   "planId": "sip3u77h",
+   "note": "نيرمين السبت: بدل «غير متواجدة لين ١٢» → متواجدة ٦م–١١م"
   }
  ]
 }
