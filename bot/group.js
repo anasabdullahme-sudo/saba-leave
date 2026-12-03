@@ -129,6 +129,14 @@ const PROMPT = `أنت تقرأ رسالة من قروب واتساب لموظف
   returns = يرجع من إجازته/يباشر (طبيب موجود بالجدول) — start_date = يوم المباشرة
   info_change = تغيير كشفية/غرفة/تحويلة لطبيب موجود (fee / room / ext)
   leaves_branch = آخر دوام له عندنا / ما راح يكون متواجد في الفرع بعد كذا / بيروح من عندنا (start_date = أول يوم ما يكون موجود لو انذكر)
+- «اليوم/غداً آخر دوام له وبعدها إجازة» أو «آخر دوام قبل الإجازة» = vacation (start_date = اليوم اللي بعد آخر دوام). leaves_branch بس لو بيترك الفرع نهائياً/استقال/انتقل.
+- التواريخ (١٣/٩، يوم 30، السبت 31) مكانها start_date/end_date/date — لا تحط تاريخ في at_time/until_time/from_time/to_time أبداً.
+- «وقف انتظار» = appointments_only (يكمّل مواعيده)، مو stop.
+- «غير متواجد يوم الخميس» = absent_today مع date = تاريخ الخميس الجاي. «اليوم وبكرة» = حدثين: اليوم + بكرة.
+- «دوامه اليوم الساعة 5» / «حتكون من 5 الى 10» / «يباشر بكرة من 9 ونص» = starts_at: البداية في at_time والنهاية في until_time.
+- لو الرسالة بصيغة المتكلم («هداوم اليوم الساعه ٥»، «أنا عندي…») فالطبيب هو كاتب الرسالة (اسمه فوق).
+- ملاحظات رفع السكليف/الإجازات المرضية («سكاليف د. مجدي ارفعوها على د. سارة») → events فاضية.
+- «سارة الين ٨» = present مع until_time 20:00.
 - لا تخترع أوقات أبداً: from_time/to_time/at_time/until_time لازم تكون مكتوبة في الرسالة نفسها. لو قال «بنفس الدوام» بدون أوقات، خلّها فاضية.
   schedule_change = تغيير دوام ثابت لأكثر من يوم (أو «دوامه فقط الأربعاء والخميس من 5 إلى 9»)
   لـ new_doctor و schedule_change: days = أيام الدوام أرقام (الأحد=0، الإثنين=1، الثلاثاء=2، الأربعاء=3، الخميس=4، السبت=6) لو ذكرت، from_time/to_time = بداية ونهاية الدوام، room/ext/fee لو ذكرت. يوم المباشرة (يباشر السبت) مو من أيام الدوام — لا تحطه في days
@@ -143,13 +151,13 @@ const PROMPT = `أنت تقرأ رسالة من قروب واتساب لموظف
 قائمة أطباء البوادي (id | الاسم | القسم):
 {LIST}`;
 
-async function aiParse(text, quoted) {
+async function aiParse(text, quoted, by) {
   if (!gemini) return null;
   const t = nowR();
   const list = docs().map(d => { const o = allNames(d).slice(1); return `${d.id} | ${shortName(d.name)}${o.length ? " (" + o.join(" / ") + ")" : ""} | ${d.dep}`; }).join("\n");
   const body = {
     systemInstruction: { parts: [{ text: PROMPT.replace("{TODAY}", `${t.iso} (${["الأحد","الإثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][t.wd]})`).replace("{NOW}", hm(t.m)).replace("{LIST}", list) }] },
-    contents: [{ role: "user", parts: [{ text: (quoted ? `رسالة مقتبسة (اللي ردّ عليها): «${quoted}»\n` : "") + `الرسالة: «${text}»` + (prepList() ? `\n\n(للمعلومة — تغييرات محضّرة انقالت قبل في قروب الشكاوي؛ لو الرسالة عن نفس الطبيب وناقصها وقت أو تاريخ، كمّل منها. لا تطلع منها أحداث لحالها):\n${prepList()}` : "") }] }],
+    contents: [{ role: "user", parts: [{ text: (quoted ? `رسالة مقتبسة (اللي ردّ عليها): «${quoted}»\n` : "") + (by && by !== "القروب" ? `كاتب الرسالة (اسمه في واتساب): ${by}\n` : "") + `الرسالة: «${text}»` + (prepList() ? `\n\n(للمعلومة — تغييرات محضّرة انقالت قبل في قروب الشكاوي؛ لو الرسالة عن نفس الطبيب وناقصها وقت أو تاريخ، كمّل منها. لا تطلع منها أحداث لحالها):\n${prepList()}` : "") }] }],
     generationConfig: {
       temperature: 0, maxOutputTokens: 800, responseMimeType: "application/json",
       responseSchema: { type: "OBJECT", properties: { events: { type: "ARRAY", items: { type: "OBJECT", properties: {
@@ -193,21 +201,43 @@ function dayToIso(day, fromIso) {                       // «يوم 30» → أ�
   const dt = day >= d ? new Date(Date.UTC(y, m - 1, day)) : new Date(Date.UTC(y, m, day));
   return dt.toISOString().slice(0, 10);
 }
-function vacationRule(text) {
-  const n = norm(text), t = nowR();
+// (3/12) تواريخ الإجازة من النص: «من ١٣/٩ إلى ١٩/٩»، «الى يوم 30»، «المباشرة السبت 31»، «اليوم آخر دوام … من السبت ولمدة أسبوعين»، «ويرجع السبت القادم»
+const wdOf = iso => new Date(iso + "T12:00:00Z").getUTCDay();
+const nextWd = (iso, w, strict) => { const k = (w - wdOf(iso) + 7) % 7; return isoAdd(iso, k === 0 && strict ? 7 : k); };
+function dmIso(d, m, ref) {                                  // ١٣/٩ → أقرب سنة لتاريخ الرسالة
+  if (!(d >= 1 && d <= 31 && m >= 1 && m <= 12)) return "";
+  const y = +ref.slice(0, 4), r = Date.parse(ref + "T12:00:00Z");
+  return [y - 1, y, y + 1].map(Y => new Date(Date.UTC(Y, m - 1, d, 12))).sort((A, B) => Math.abs(A - r) - Math.abs(B - r))[0].toISOString().slice(0, 10);
+}
+function vacRange(text) {
+  const t = nowR(), n = norm(latin(String(text || "")).replace(/(\d{1,2})\s*[\/\-]\s*(\d{1,2})(?:\s*[\/\-]\s*\d{2,4})?/g, " $1x$2 "));
   if (!/اجاز/.test(n) || /كل يوم|كل اسبوع/.test(n)) return null;
-  let start = t.iso;
-  const sw = /من (?:يوم )?(الاحد|الاثنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت)/.exec(n);
-  if (sw) { const w = WDN[sw[1]]; start = isoAdd(t.iso, (w - t.wd + 7) % 7); }
-  else if (/بكره|بكرا|من الغد/.test(n)) start = isoAdd(t.iso, 1);
-  let end = "";
-  const to = /(?:الى|الي|لين|حتى) (?:يوم )?(\d{1,2})(?!\d|:)/.exec(n), back = /المباشره[^\d]{0,20}(\d{1,2})(?!\d)/.exec(n);
-  if (to) end = dayToIso(+to[1], start);
-  else if (back) end = isoAdd(dayToIso(+back[1], start), -1);
-  else if (/اسبوعين/.test(n)) end = isoAdd(start, 13);
-  else if (/اسبوع/.test(n)) end = isoAdd(start, 6);
-  else { const dn = /لمده (\d+) (?:يوم|ايام)/.exec(n); if (dn) end = isoAdd(start, +dn[1] - 1); else if (/شهر/.test(n)) end = isoAdd(start, 29); }
-  return end && end >= start ? { start_date: start, end_date: end } : null;
+  const WD = "(?:ال)?(احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت)", wd = w => DAYW.find(([k]) => k === w)?.[1];
+  const dm = s => { const m = /(\d{1,2})x(\d{1,2})/.exec(s); return m ? dmIso(+m[1], +m[2], t.iso) : ""; };
+  let start = t.iso, sx = false, end = "", ex = false, m;
+  if ((m = new RegExp(`(?:^|\\s)(?:من|ابتداء من|اعتبارا من|بدايه من)\\s+(?:يوم\\s+)?(?:غدا\\s+|بكره\\s+)?${WD}(?:\\s+القادم|\\s+الجاي)?(?:\\s+(\\d{1,2}x\\d{1,2}))?`).exec(n))) { start = m[2] ? dm(m[2]) : nextWd(t.iso, wd(m[1])); sx = true; }
+  else if ((m = /(?:^|\s)من\s+(?:يوم\s+)?(\d{1,2}x\d{1,2})/.exec(n))) { start = dm(m[1]); sx = true; }
+  else if (/من الان|من الحين|الان في اجاز|ابتداء من (الان|اليوم)|من اليوم/.test(n)) { start = t.iso; sx = true; }
+  else if (/(غدا|بكره|بكرا)\s+(هو\s+)?اخر\s+(دوام|يوم)|اخر\s+(دوام|يوم)\s+(\S+\s+){0,4}(غدا|بكره|بكرا)/.test(n)) { start = isoAdd(t.iso, 2); sx = true; }
+  else if (/(اليوم|اليوم هو)\s+اخر\s+(دوام|يوم)|اخر\s+(دوام|يوم)\s+(\S+\s+){0,4}اليوم/.test(n)) { start = isoAdd(t.iso, 1); sx = true; }
+  else if (/(من|ابتداء من)\s+(بكره|بكرا|الغد|غدا)/.test(n)) { start = isoAdd(t.iso, 1); sx = true; }
+  if (!start) return null;
+  const back = "(?:المباشره|مباشرته|مباشرتها|يباشر|تباشر|سيباشر|ستباشر|يرجع|ترجع|ويرجع|وترجع|العوده|عودته|عودتها|الرجوع)";
+  if ((m = new RegExp(`(?:الى|الي|لين|حتى|لغايه)\\s+(?:يوم\\s+)?(?:${WD}\\s+)?(\\d{1,2}x\\d{1,2})`).exec(n))) { end = dm(m[2]); ex = true; }
+  else if ((m = new RegExp(`(?:الى|الي|لين|حتى|لغايه)\\s+(?:يوم\\s+)?(?:${WD}\\s+)?(\\d{1,2})(?![\\dx:])`).exec(n))) { end = dayToIso(+m[2], start); ex = true; }
+  else if ((m = new RegExp(`${back}\\s+(?:\\S+\\s+){0,3}?(?:يوم\\s+)?(?:${WD}\\s+)?(\\d{1,2}x\\d{1,2}|\\d{1,2})(?![\\d:])`).exec(n))) { const v = m[2]; end = isoAdd(/x/.test(v) ? dm(v) : dayToIso(+v, start), -1); ex = true; }
+  else if ((m = new RegExp(`${back}\\s+(?:\\S+\\s+){0,3}?(?:يوم\\s+)?${WD}`).exec(n))) { end = isoAdd(nextWd(start, wd(m[1]), true), -1); ex = true; }
+  else if (/اسبوعين/.test(n)) { end = isoAdd(start, 13); ex = true; }
+  else if ((m = /(\d+)\s*(?:اسابيع|اسبوع)/.exec(n))) { end = isoAdd(start, 7 * +m[1] - 1); ex = true; }
+  else if (/اسبوع/.test(n)) { end = isoAdd(start, 6); ex = true; }
+  else if ((m = /لمده\s+(\d+)\s+(?:يوم|ايام)/.exec(n))) { end = isoAdd(start, +m[1] - 1); ex = true; }
+  else if (/لمده شهر|شهر كامل/.test(n)) { end = isoAdd(start, 29); ex = true; }
+  if (end && end < start) end = "";
+  return { start_date: start, end_date: end, sx, ex: ex && !!end };
+}
+function vacationRule(text) {
+  const r = vacRange(text);
+  return r && r.end_date ? { start_date: r.start_date, end_date: r.end_date } : null;
 }
 // «دوامه الاربعاء والخميس من 5 م - 9 م» → { days:[3,4], from:1020, to:1260 }
 const DAYW = [["احد", 0], ["اثنين", 1], ["ثلاثاء", 2], ["ثلاثا", 2], ["اربعاء", 3], ["اربعا", 3], ["خميس", 4], ["جمعه", 5], ["سبت", 6]];
@@ -724,6 +754,90 @@ function hoursFix(evs, text, at) {
   for (const h of hs) out.push({ doctor_id: h.id, name: h.name, kind: "starts_at", date: h.date, at_min: h.from, until_min: h.until, __exact: true, at_time: "", until_time: "" });
   out.unclear = false;
   return out;
+}
+/* ---------- (3/12) تصحيحات ثابتة على قراءة الذكاء — من تحليل ١٧٩ رسالة من قروب الإنفورميشن ---------- */
+// سطور الطبيب في رسالة فيها كذا طبيب (+ السطور اللي قبل أول طبيب، مثل «من يوم السبت»)
+function docLines(text, d) {
+  const L = String(text || "").split(/\n/), blocks = [], head = []; let cur = null;
+  for (const ln of L) { const p = ln.trim() ? fuzzyPick(ln) : null; if (p) { cur = { id: p.id, lines: [ln] }; blocks.push(cur); } else if (cur) cur.lines.push(ln); else head.push(ln); }
+  if (new Set(blocks.map(b => b.id)).size < 2) return text;
+  const mine = blocks.filter(b => b.id === d.id); if (!mine.length) return text;
+  return [...head, ...mine.flatMap(b => b.lines)].join("\n");
+}
+const DATE_LIKE = /\d{1,2}\s*[\/\-]\s*\d{1,2}|^\d{4}-\d{2}-\d{2}$/;
+const DAY_KINDS = new Set(["absent_today", "late", "appointments_only", "present", "starts_at", "leaves_at"]);
+const FIRST_P = /(^|\s)(انا|هداوم|حداوم|بداوم|راح اداوم|هاجي|حاجي|باجي|بجي|هكون|حكون|بكون|هبدا|هستقبل|حستقبل|عندي|ساداوم|سأداوم|اعتذر)(\s|$)/;
+function fixEvents(evs, text, quoted, by) {
+  if (!Array.isArray(evs)) return evs;
+  const t = nowR(), n = norm(text), who = e => (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
+  const keep = { unclear: evs.unclear, question: evs.question, unknown: evs.unknown };
+  let out = evs.map(e => ({ ...e }));
+  // ملاحظات رفع السكليف/الإجازات المرضية على طبيب ثاني = مو تغيير في الجدول
+  if (/سكا?ليف|سكليف|الاجازات المرضيه|التقارير الطبيه|ارفعوها|ارفعوهم|ترفع علي|ترفع على/.test(n) && !/(غير متواجد|يعتذر|وقف|موجود|دوام)/.test(n)) out = out.filter(e => !["moved", "leaves_branch", "new_doctor", "info_change"].includes(e.kind));
+  // رسالة الطبيب نفسه بصيغة المتكلم («هداوم اليوم الساعه ٥») → الطبيب = كاتب الرسالة
+  const me = FIRST_P.test(n) && by ? fuzzyPick(by) : null;
+  if (me) { for (const e of out) if (!who(e)) { e.doctor_id = me.id; e.name = shortName(me.name); } }
+  for (const e of out) {
+    const d = who(e);
+    // أوقات في الخانة الغلط
+    for (const k of ["at_time", "until_time", "from_time", "to_time"]) if (e[k] && DATE_LIKE.test(String(e[k]))) { if (e.kind === "vacation" && !e.end_date && k === "until_time") e.end_date = /^\d{4}-\d{2}-\d{2}$/.test(e[k]) ? e[k] : ""; e[k] = ""; }
+    if (e.kind === "starts_at") { if (!e.at_time && e.from_time) e.at_time = e.from_time; if (!e.until_time && e.to_time) e.until_time = e.to_time;
+      const nt = (latin(text).match(/\d{1,2}(?::\d{2})?/g) || []).filter(x => !/^\d{1,2}$/.test(x) || +x <= 24).length;   // «دوامه اليوم الساعة ٥» = بداية، مو نهاية
+      if (!e.at_time && e.until_time && nt === 1 && !/(لين|الين|الى|الي|حتى|لغايه|لحد)\s*(الساعه\s*)?\d/.test(n)) { e.at_time = e.until_time; e.until_time = ""; } }
+    if (e.kind === "present" && !e.until_time && e.to_time) e.until_time = e.to_time;
+    if (e.kind === "leaves_at" && !e.at_time) e.at_time = e.until_time || e.to_time || "";
+    if (e.kind === "late" && !e.at_time && e.from_time) e.at_time = e.from_time;
+    // «وقف انتظار» = يكمّل المواعيد بس
+    if (e.kind === "stop" && /وقف(وا)?\s+(ال)?انتظار|وقف (له|لها)?\s*(ال)?انتظار|بس مواعيد|مواعيد بس/.test(n)) e.kind = "appointments_only";
+    // «اليوم آخر دوام له وبعدها إجازة» = إجازة، مو ترك الفرع
+    const seg = d ? docLines(text, d) : text, ns = norm(seg);
+    if (e.kind === "leaves_branch" && /اجاز/.test(ns) && !/(استقال|ترك العمل|ترك الشغل|نهائي|انتقل|بينتقل|سينتقل|ينتقل)/.test(ns)) { e.kind = "vacation"; e.start_date = ""; e.end_date = ""; }
+    // تواريخ الإجازة من نص سطر الطبيب نفسه (الذكاء أحياناً يحط النهاية مكان الساعة أو يخليها فاضية)
+    if (e.kind === "vacation") {
+      const r = vacRange(seg);
+      if (r) { if (r.sx || !/^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "")) e.start_date = r.start_date; if (r.ex) e.end_date = r.end_date; }
+      if (e.end_date && e.start_date && e.end_date < e.start_date) e.end_date = "";
+    }
+  }
+  // أيام بالاسم بدون تاريخ («غير متواجدة يوم الخميس»، «اليوم وبكرة») → تاريخ كل يوم
+  if (!/\d{1,2}\s*[\/\-]\s*\d{1,2}/.test(text) && !PERMANENT.test(n) && !EVERY.test(n)) {
+    const offsOf = d => {
+      const ns = norm(d ? docLines(text, d) : text), w = ns.split(" "), offs = new Set();
+      for (let i = 0; i < w.length; i++) {
+        const x = w[i].replace(/^و/, "").replace(/^ال/, ""), f = DAYW.find(([k]) => k === x); if (!f) continue;
+        const near = w.slice(Math.max(0, i - 3), i).join(" ") + " | " + w.slice(i + 1, i + 3).join(" ");
+        if (/(كل|المباشره|يباشر|تباشر|يرجع|ترجع|يرجعون|العوده|بعد|القادم بعد)/.test(near)) continue;
+        offs.add((f[1] - t.wd + 7) % 7);
+      }
+      const both = /اليوم و(بكره|بكرا|غدا|باكر)/.test(ns);
+      if (both) { offs.add(0); offs.add(1); }
+      if (offs.size) { if (/(^|\s)اليوم(\s|$)/.test(ns)) offs.add(0); if (/(^|\s)(بكره|بكرا|غدا|باكر)(\s|$)/.test(ns)) offs.add(1); }
+      return offs;
+    };
+    const offIso = e => e.date && /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? Math.round((Date.parse(e.date) - Date.parse(t.iso)) / 864e5) : 0;
+    const groups = new Map();
+    for (const e of out) { if (!DAY_KINDS.has(e.kind) || e.at_min != null) continue; const d = who(e); const k = (d?.id || e.name) + "|" + e.kind; if (!groups.has(k)) groups.set(k, { d, evs: [] }); groups.get(k).evs.push(e); }
+    const drop = new Set(), add = [];
+    for (const { d, evs: g } of groups.values()) {
+      const offs = offsOf(d); if (!offs.size) continue;
+      if (g.every(e => offs.has(offIso(e))) && g.length >= offs.size) continue;          // الذكاء حطها صح
+      if (g.length !== 1) continue;                                                     // أكثر من حدث بتواريخ مختلفة — نخليها
+      drop.add(g[0]); for (const k of [...offs].sort((a, b) => a - b)) add.push({ ...g[0], date: k === 0 ? "" : isoAdd(t.iso, k) });
+    }
+    if (drop.size) out = [...out.filter(e => !drop.has(e)), ...add];
+  }
+  // «سارة الين ٨» (اسم + لين + ساعة، رسالة قصيرة) — الذكاء أحياناً يفوّتها
+  if (!out.length || evs.unclear) {
+    const m = /^(?:د\s+|دكتور\s+|دكتوره\s+)?(.{2,30}?)\s+(?:الين|لين|الى|الي|حتى|لحد|لغايه)\s+(?:الساعه\s+)?(\d{1,2})(?::(\d{2}))?(?:\s*(ص|م|الصبح|صباحا|مساء|بالليل|الليل))?$/.exec(n);
+    const d = m ? fuzzyPick(m[1]) : null;
+    if (d) {
+      const h = +m[2], mi = +(m[3] || 0), am = /^(ص|الصبح|صباحا)$/.test(m[4] || ""), pm = (h % 12 + 12) * 60 + mi, a = (h % 12) * 60 + mi;
+      const u = h >= 13 ? h * 60 + mi : am ? a : m[4] ? pm : (pm > t.m ? pm : a > t.m ? a : pm);
+      out = [{ doctor_id: d.id, name: shortName(d.name), kind: "present", until_time: `${String(Math.floor(u / 60) % 24).padStart(2, "0")}:${String(u % 60).padStart(2, "0")}` }];
+      keep.unclear = false; keep.question = "";
+    }
+  }
+  return Object.assign(out, keep);
 }
 function weekFix(evs, text, quoted) {
   const t = nowR(), P0 = planOf(text, t.iso, t.wd, Math.floor(t.m / 60));   // (2.21.1) + دوام مؤقت لفترة (من… لين…)
@@ -1366,8 +1480,9 @@ export async function handleGroupMessage(m) {
   const quoted = (q?.conversation || q?.extendedTextMessage?.text || q?.imageMessage?.caption || "").trim();
   if (!board) { log.warn("جدول الأطباء مو جاهز — تجاهلت رسالة القروب"); return; }
   const by = m.pushName || "القروب";
-  let evs = await aiParse(text, quoted);
+  let evs = await aiParse(text, quoted, by);
   if (evs == null) evs = ruleParse(text, quoted);
+  evs = fixEvents(evs, text, quoted, by);
   evs = weekFix(evs, text, quoted);
   evs = hoursFix(evs, text, (m.messageTimestamp ? Number(m.messageTimestamp) * 1000 : Date.now()));
   // البوت مو متأكد → يسأل المسؤول على الخاص قبل ما يطبّق شي (🤔 على الرسالة لين يرد)
