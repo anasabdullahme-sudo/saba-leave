@@ -572,8 +572,11 @@ function inqList() {
 const INQ_MIN = "saba_inq_min";
 function renderInq() {
   const box = $("#inqBox"); if (!box) return;
-  const L = inqList(); box.hidden = !L.length; if (!L.length) { box.innerHTML = ""; return; }
-  box.classList.toggle("min", localStorage.getItem(INQ_MIN) === "1");
+  const L = inqList(); box.hidden = !L.length;
+  const min = localStorage.getItem(INQ_MIN) === "1";
+  document.body.style.paddingLeft = L.length && !min && innerWidth > 1100 ? "290px" : "";      // القوائم ما تنغطى تحت القائمة الجانبية
+  if (!L.length) { box.innerHTML = ""; return; }
+  box.classList.toggle("min", min);
   box.innerHTML = `<div class="ih" data-inq-tog="1"><span>💬 استفسارات (${L.length})</span><span>${box.classList.contains("min") ? "▸" : "▾"}</span></div><div class="il">` + L.map(x => `
     <div class="ir">
       <div class="in"><b title="${esc(x.patientName || "")}">${esc(x.patientName || "—")}</b>
@@ -583,7 +586,8 @@ function renderInq() {
       <button class="ib" title="إخفاء" data-inq-hide="${esc(x.id)}">✕</button>
     </div>`).join("") + `</div>`;
 }
-setInterval(() => { if (TEST_MODE) renderInq(); }, 5 * 60000);          // يدخل طلب جديد بعد ما تكمل ٨ ساعات
+setInterval(() => { if (TEST_MODE) renderInq(); }, 5 * 60000);
+addEventListener("resize", () => { if (TEST_MODE) renderInq(); });          // يدخل طلب جديد بعد ما تكمل ٨ ساعات
 document.addEventListener("click", async e => {
   if (e.target.closest("[data-inq-tog]")) { localStorage.setItem(INQ_MIN, $("#inqBox").classList.contains("min") ? "0" : "1"); return renderInq(); }
   const b = e.target.closest("[data-inq-seha], [data-inq-remind], [data-inq-hide]"); if (!b) return;
