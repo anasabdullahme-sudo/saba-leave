@@ -1232,7 +1232,7 @@
       if (!document.querySelector('iframe[src*="sickleave"]')) {                 // مو في صفحة الإجازات المرضية → الخدمات ← الإجازات المرضية
         const find = async (txt, tries) => { for (let i = 0; i < tries; i++) { const el = textEls(txt).find(visible); if (el) return el; await srWait(250); } return null; };
         let link = textEls("الإجازات المرضية").find(visible);
-        if (!link) { const svc = await find("الخدمات", 12); if (svc) { hover(svc); link = await find("الإجازات المرضية", 6); if (!link) { realClick(svc); hover(svc); link = await find("الإجازات المرضية", 8); } } }
+        if (!link) { const svc = await find("الخدمات", 40); if (svc) { hover(svc); link = await find("الإجازات المرضية", 6); if (!link) { realClick(svc); hover(svc); link = await find("الإجازات المرضية", 8); } } }
         if (!link) link = textEls("الإجازات المرضية")[0] || null;
         if (!link) { toastLocal("افتح: الخدمات ← الإجازات المرضية، وبعدها اضغط مرة ثانية"); return srSt(c, "nav"); }
         hover(link); realClick(link);
@@ -1265,11 +1265,15 @@
   }
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local" || !alive()) return;
-    if (TOP && ch.sabaSearch?.newValue) srTop(ch.sabaSearch.newValue);
+    if (TOP && ch.sabaSearch?.newValue && ch.sabaSearch.newValue.at !== ch.sabaSearch.oldValue?.at) srTop(ch.sabaSearch.newValue);
     if (!TOP && ch.sabaSearchGo?.newValue) srFrame(ch.sabaSearchGo.newValue);
   });
   chrome.storage.local.get(["sabaSearch", "sabaSearchAck", "sabaSearchGo"], st => {      // تبويب صحة انفتح بعد الضغطة
-    if (TOP && srFresh(st.sabaSearch) && st.sabaSearchAck?.at !== st.sabaSearch.at) setTimeout(() => srTop(st.sabaSearch), 2500);
+    // صحة تعيد تحميل الصفحة بعد تبديل الحساب → نكمل من وين وقفنا (لين ٣ محاولات، ولو البحث ما انرسل للحين)
+    if (TOP && srFresh(st.sabaSearch) && st.sabaSearchGo?.at !== st.sabaSearch.at) {
+      const c = st.sabaSearch, n = (c.tries || 0) + 1;
+      if (n <= 3) chrome.storage.local.set({ sabaSearch: { ...c, tries: n } }, () => setTimeout(() => srTop({ ...c, tries: n }), 2500));
+    }
     if (!TOP && st.sabaSearchGo && !st.sabaSearchGo.done) setTimeout(() => srFrame(st.sabaSearchGo), 1500);
   });
 })();
