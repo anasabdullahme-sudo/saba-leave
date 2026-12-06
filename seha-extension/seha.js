@@ -1229,6 +1229,7 @@
         if (!accHas(c.account)) { toastLocal("الحساب ما تبدّل — جرّب مرة ثانية"); return srSt(c, "account"); }
         await srWait(1200);
       }
+      if (/لا تملك الصلاحيات/.test(document.body.innerText)) { const home = textEls("الصفحة الرئيسية").find(visible); if (home) { realClick(home); await srWait(2000); } }
       if (!document.querySelector('iframe[src*="sickleave"]')) {                 // مو في صفحة الإجازات المرضية → الخدمات ← الإجازات المرضية
         const find = async (txt, tries) => { for (let i = 0; i < tries; i++) { const el = textEls(txt).find(visible); if (el) return el; await srWait(250); } return null; };
         let link = textEls("الإجازات المرضية").find(visible);
@@ -1248,9 +1249,16 @@
       for (let i = 0; i < 50; i++) {
         const t = norm(deepText());
         if (isFormPage(t)) { const back = textEls("رجوع").find(visible); if (back) { realClick(back); await srWait(1500); continue; } }
-        const lab = deepAll("label, span, div, p, h6, small").find(el => el.childElementCount === 0 && visible(el) && /رقم هويه/.test(norm(el.textContent)) && /المريض/.test(norm(el.textContent)));
-        const inp = lab && (controlFor(lab) || controlBelow(lab));
-        const btn = textEls("بحث").map(clickable).find(el => visible(el) && /BUTTON|A/.test(el.tagName));
+        const btn = textEls("بحث").map(clickable).find(el => visible(el) && /^(BUTTON|A|INPUT)$/.test(el.tagName));
+        // خانة الهوية: من العنوان («رقم هوية / إقامة المريض /المرافق»)، ولو ما لقيناه: أول خانة نص في نموذج البحث (هي أول خانة فوق يمين)
+        const lab = deepAll("label, span, div, p, h6, small").find(el => el.childElementCount <= 2 && visible(el) && /رقم هويه/.test(norm(el.textContent)) && /المريض/.test(norm(el.textContent)) && norm(el.textContent).length < 60);
+        let inp = lab && (controlFor(lab) || controlBelow(lab));
+        if (inp && !/^(INPUT|TEXTAREA)$/.test(inp.tagName)) inp = null;
+        if (!inp && btn) {
+          let box = btn.parentElement; for (let k = 0; k < 8 && box && !box.querySelector("input"); k++) box = box.parentElement;
+          inp = box ? [...box.querySelectorAll("input")].find(x => visible(x) && !x.disabled && !x.readOnly && /^(text|search|number|tel|)$/.test(x.type) && !/date|تاريخ/i.test((x.className || "") + (x.placeholder || ""))) : null;
+        }
+        if (i === 10) srSt(g, `wait:${lab ? "L" : "-"}${inp ? "I" : "-"}${btn ? "B" : "-"}`);
         if (inp && btn) {
           try { inp.focus(); } catch {}
           setValue(inp, String(g.id)); await srWait(300);
@@ -1267,6 +1275,11 @@
     if (area !== "local" || !alive()) return;
     if (TOP && ch.sabaSearch?.newValue && ch.sabaSearch.newValue.at !== ch.sabaSearch.oldValue?.at) srTop(ch.sabaSearch.newValue);
     if (!TOP && ch.sabaSearchGo?.newValue) srFrame(ch.sabaSearchGo.newValue);
+    if (TOP && ch.sabaSearchSt?.newValue) {                                          // حالة البحث (من الإطار الداخلي) → تنبيه للموظف
+      const st = ch.sabaSearchSt.newValue.step || ""; document.documentElement.dataset.sabaSearch = st;
+      if (st === "done") toastLocal("✓ كتبت الهوية وضغطت بحث");
+      else if (st === "nofield") toastLocal("ما لقيت خانة الهوية في صفحة البحث — اكتبها يدوي");
+    }
   });
   chrome.storage.local.get(["sabaSearch", "sabaSearchAck", "sabaSearchGo"], st => {      // تبويب صحة انفتح بعد الضغطة
     // صحة تعيد تحميل الصفحة بعد تبديل الحساب → نكمل من وين وقفنا (لين ٣ محاولات، ولو البحث ما انرسل للحين)
