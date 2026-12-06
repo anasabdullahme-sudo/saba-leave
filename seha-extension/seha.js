@@ -1066,6 +1066,7 @@
     if (isFormPage(t)) { if (force) toastLocal("النموذج مفتوح ✓"); return; }     // النموذج مفتوح
     if (force) { navTries = 0; navNext = 0; }
     if (/حسابات صحه طبي|تسجيل الدخول/.test(t) && !/مرحبا بك/.test(t)) return;   // لسى ما دخل / يختار الحساب
+    if (!currentAccountText()) return;                                          // (1.11.0) ما نسوي شي لين يدخل الموظف حساب فرع
     if (accountState(req).state === "wrong") { if (auto || force) await switchAccount(force); return; }   // الحساب غلط → نبدّله أول
     if (navRef !== req.ref) { navRef = req.ref; navTries = 0; navNext = 0; }
     if (!force && Date.now() < navNext) return;
@@ -1192,4 +1193,83 @@
   mo.observe(document.body, { childList: true, subtree: true });
   setInterval(() => { if (alive() && auto && fillActive() && shadowHosts.length && !document.hidden) { fill(req); updateDots(); } }, 2000);
   addEventListener("hashchange", () => setTimeout(() => render(), 500));
+
+  /* ---------- (1.11.0) «🔍 افتح في صحة» من استفسارات اللوحة ----------
+     في نفس تبويب صحة (بدون تحديث ولا صفحة جديدة): نبدّل لحساب الفرع ← الإجازات المرضية ← نكتب الهوية ← بحث */
+  const SR_MAX = 90000;
+  let srBusy = false;
+  const srWait = ms => new Promise(r => setTimeout(r, ms));
+  const srFresh = c => !!c && c.at && Date.now() - c.at < SR_MAX && !c.done;
+  const srSt = (c, step) => chrome.storage.local.set({ sabaSearchSt: { at: c.at, step, t: Date.now() } });
+  const accHas = acc => !!acc && norm(currentAccountText() || "").includes(norm(acc.key));
+  async function switchAcc(acc) {
+    let item = pickAccountItem(acc);
+    if (!item) {
+      const head = [...document.querySelectorAll("body *")].filter(el => el.childElementCount === 0 && !el.closest("#saba-seha-host") && visible(el))
+        .find(el => { const r = el.getBoundingClientRect(); const t = el.textContent.trim(); return r.top >= 0 && r.top < 110 && /مجمع|شركة|عيادات/.test(t) && !/منشأة/.test(t); });
+      if (!head) return false;
+      realClick(head);
+      for (let i = 0; i < 16 && !item; i++) { await srWait(250); item = pickAccountItem(acc); }
+    }
+    if (!item) return false;
+    try { item.box.scrollIntoView({ block: "nearest" }); } catch {}
+    await srWait(150); realClick(item.el); return true;
+  }
+  async function srTop(c) {
+    if (srBusy || !srFresh(c)) return; srBusy = true;
+    try {
+      await chrome.storage.local.set({ sabaSearchAck: { at: c.at } });
+      try { chrome.runtime.sendMessage({ type: "SABA_FOCUS_ME" }); } catch {}
+      for (let i = 0; i < 20 && !currentAccountText(); i++) await srWait(500);
+      if (!currentAccountText()) { toastLocal("سجّل دخولك في صحة واختر الحساب، وبعدها اضغط «افتح في صحة» مرة ثانية"); return srSt(c, "login"); }
+      if (c.account && !accHas(c.account)) {
+        toastLocal(`أبدّل الحساب إلى: ${c.account.key}…`);
+        if (!(await switchAcc(c.account))) { toastLocal(`ما لقيت حساب «${c.account.key}» في قائمتك — بدّله يدوياً واضغط مرة ثانية`); return srSt(c, "account"); }
+        for (let i = 0; i < 40 && !accHas(c.account); i++) await srWait(300);
+        if (!accHas(c.account)) { toastLocal("الحساب ما تبدّل — جرّب مرة ثانية"); return srSt(c, "account"); }
+        await srWait(1200);
+      }
+      if (!document.querySelector('iframe[src*="sickleave"]')) {                 // مو في صفحة الإجازات المرضية → الخدمات ← الإجازات المرضية
+        const find = async (txt, tries) => { for (let i = 0; i < tries; i++) { const el = textEls(txt).find(visible); if (el) return el; await srWait(250); } return null; };
+        let link = textEls("الإجازات المرضية").find(visible);
+        if (!link) { const svc = await find("الخدمات", 12); if (svc) { hover(svc); link = await find("الإجازات المرضية", 6); if (!link) { realClick(svc); hover(svc); link = await find("الإجازات المرضية", 8); } } }
+        if (!link) link = textEls("الإجازات المرضية")[0] || null;
+        if (!link) { toastLocal("افتح: الخدمات ← الإجازات المرضية، وبعدها اضغط مرة ثانية"); return srSt(c, "nav"); }
+        hover(link); realClick(link);
+      }
+      await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id } });
+      toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
+      srSt(c, "search");
+    } finally { srBusy = false; }
+  }
+  async function srFrame(g) {
+    if (srBusy || !g || Date.now() - g.at > SR_MAX || g.done || !/sickleave/i.test(location.hostname)) return; srBusy = true;
+    try {
+      for (let i = 0; i < 50; i++) {
+        const t = norm(deepText());
+        if (isFormPage(t)) { const back = textEls("رجوع").find(visible); if (back) { realClick(back); await srWait(1500); continue; } }
+        const lab = deepAll("label, span, div, p, h6, small").find(el => el.childElementCount === 0 && visible(el) && /رقم هويه/.test(norm(el.textContent)) && /المريض/.test(norm(el.textContent)));
+        const inp = lab && (controlFor(lab) || controlBelow(lab));
+        const btn = textEls("بحث").map(clickable).find(el => visible(el) && /BUTTON|A/.test(el.tagName));
+        if (inp && btn) {
+          try { inp.focus(); } catch {}
+          setValue(inp, String(g.id)); await srWait(300);
+          realClick(btn);
+          await chrome.storage.local.set({ sabaSearchGo: { ...g, done: true } });
+          return srSt(g, "done");
+        }
+        await srWait(400);
+      }
+      srSt(g, "nofield");
+    } finally { srBusy = false; }
+  }
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== "local" || !alive()) return;
+    if (TOP && ch.sabaSearch?.newValue) srTop(ch.sabaSearch.newValue);
+    if (!TOP && ch.sabaSearchGo?.newValue) srFrame(ch.sabaSearchGo.newValue);
+  });
+  chrome.storage.local.get(["sabaSearch", "sabaSearchAck", "sabaSearchGo"], st => {      // تبويب صحة انفتح بعد الضغطة
+    if (TOP && srFresh(st.sabaSearch) && st.sabaSearchAck?.at !== st.sabaSearch.at) setTimeout(() => srTop(st.sabaSearch), 2500);
+    if (!TOP && st.sabaSearchGo && !st.sabaSearchGo.done) setTimeout(() => srFrame(st.sabaSearchGo), 1500);
+  });
 })();

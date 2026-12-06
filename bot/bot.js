@@ -23,7 +23,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.22.8";
+const VERSION = "2.23.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -171,6 +171,17 @@ async function sendWaOne(id) {
   const ref = db.doc(`outbox/${id}`);
   const o = await db.runTransaction(async tx => { const d = await tx.get(ref); if (!d.exists || d.get("sendStatus") !== "queued") return null; tx.update(ref, { sendStatus: "sending" }); return d.data(); });
   if (!o) return;
+  // (2.23.0) «🔔 ذكّر الطبيب» من الاستفسارات في اللوحة: reqId = "doc:<id>" → تذكير للطبيب (يدوي من الموظف، بدون حد الـ12 ساعة)
+  if (String(o.reqId || "").startsWith("doc:")) {
+    try {
+      const d = await db.doc(`requests/${o.reqId.slice(4)}`).get(); if (!d.exists) throw new Error("الطلب مو موجود");
+      if (d.get("status") !== "done") throw new Error("الطلب مو مرفوع");
+      await remindDoctor(d, d.data(), true);
+      await ref.update({ sendStatus: "sent", sentAt: TS() });
+      log.info({ id, req: o.reqId, by: o.by }, "تذكير للطبيب من اللوحة");
+    } catch (e) { await ref.update({ sendStatus: "failed", sendError: String(e?.message || e).slice(0, 200) }).catch(() => {}); log.warn({ id, err: String(e?.message || e) }, "تذكير الطبيب من اللوحة"); }
+    return;
+  }
   try {
     const r = (await db.doc(`requests/${o.reqId}`).get()).data();
     if (!r) throw new Error("الطلب مو موجود");
@@ -552,19 +563,19 @@ async function aiReply(key, text, facts) {
   return null;
 }
 
-async function remindDoctor(doc, r) {
+async function remindDoctor(doc, r, force) {
   const now = Date.now(), dp = doctorPhoneFor(r);
-  if (now - ms(r.doctorRemindedAt) <= 12 * 3600e3) return true;      // انرسل قبل شوي
-  if (!/^05\d{8}$/.test(dp) || !sock) return false;
+  if (!force && now - ms(r.doctorRemindedAt) <= 12 * 3600e3) return true;      // انرسل قبل شوي
+  if (!/^05\d{8}$/.test(dp) || !sock) { if (force) throw new Error(/^05\d{8}$/.test(dp) ? "واتساب مو متصل" : "رقم الطبيب مو مسجّل (أضفه من «أرقام الأطباء»)"); return false; }
   try {
     const [w] = await sock.onWhatsApp("966" + dp.slice(1));
-    if (!w?.exists) return false;
+    if (!w?.exists) { if (force) throw new Error("رقم الطبيب ما عليه واتساب"); return false; }
     const dates = r.type === "attendance" ? (r.visitDate || r.leaveStart) : [r.leaveStart, r.leaveEnd].filter(Boolean).join(" ← ");
     await sock.sendMessage(w.jid, { text: `🔔 تذكير من الموظفين\n\nالمراجع/ة: *${r.patientName || ""}*\nالنوع: ${TYPE_SHORT[r.type] || ""}\nالتاريخ: ${dates || "—"}${r.sehaRef ? `\nرقم صحة: ${r.sehaRef}` : ""}\n\nالإجازة مرفوعة على منصة صحة، والمراجع يستفسر عنها. نأمل اعتمادها 🙏` });
     await doc.ref.update({ doctorRemindedAt: TS(), doctorRemindCount: FieldValue.increment(1) });
     log.info({ ref: r.ref, doctor: r.doctorId }, "تذكير للطبيب");
     return true;
-  } catch (e) { log.warn({ err: String(e?.message || e) }, "تذكير الطبيب"); return false; }
+  } catch (e) { log.warn({ err: String(e?.message || e) }, "تذكير الطبيب"); if (force) throw e; return false; }
 }
 
 /* ---------- فهم رسالة المراجع (قواعد بسيطة باللهجة) ---------- */

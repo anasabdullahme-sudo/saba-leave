@@ -36,6 +36,9 @@ chrome.runtime.onMessage.addListener((m, sender) => {
   if (m?.type === "SABA_BOARD_HERE" && sender?.tab?.id) chrome.tabs.update(sender.tab.id, { autoDiscardable: false }).catch(() => {});
   if (m?.type === "SABA_NEED_BOARD") ensureBoard();
   if (m?.type === "SABA_OPEN_REQ" && m.id) openReqOnBoard(m.id);
+  // (1.11.0) «افتح في صحة»: تبويب صحة اللي استلم الطلب يطلع قدام — ولو ما فيه تبويب صحة نفتح واحد (الدخول محفوظ في نفس المتصفح)
+  if (m?.type === "SABA_FOCUS_ME" && sender?.tab?.id) { chrome.tabs.update(sender.tab.id, { active: true }).catch(() => {}); if (sender.tab.windowId != null) chrome.windows.update(sender.tab.windowId, { focused: true }).catch(() => {}); }
+  if (m?.type === "SABA_OPEN_SEHA") chrome.tabs.create({ url: "https://www.seha.sa/#/Dashboard", active: true }).catch(() => {});
 });
 // أداة صحة ما وصلتها قائمة واللوحة مو مفتوحة أبداً → نفتحها مثبّتة بالخلفية (مرة كل دقيقتين بالكثير)
 const BOARD_URL = "https://anasabdullahme-sudo.github.io/saba-leave/staff.html";

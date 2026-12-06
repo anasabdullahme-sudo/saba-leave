@@ -29,6 +29,12 @@
     if (e.source !== window || !e.data || typeof e.data !== "object") return;
     const m = e.data;
     if (m.type === "SABA_EXT_PING") announce();
+    // (1.11.0) «🔍 افتح في صحة» من الاستفسارات: تبويب صحة المفتوح ياخذها، ولو ما فيه تبويب صحة يرد خلال ٣ ثواني نفتح واحد
+    if (m.type === "SABA_SEHA_SEARCH" && m.id && isBoard()) {
+      const c = { id: String(m.id), account: m.account || null, ref: m.ref || "", name: m.name || "", at: m.at || Date.now() };
+      chrome.storage.local.set({ sabaSearch: c, sabaSearchGo: null });
+      setTimeout(() => { if (!alive()) return; chrome.storage.local.get("sabaSearchAck", s => { if (s?.sabaSearchAck?.at !== c.at) { try { chrome.runtime.sendMessage({ type: "SABA_OPEN_SEHA" }); } catch {} } }); }, 3000);
+    }
     if (m.type === "SABA_SEHA_FILL" && m.payload) {
       chrome.storage.local.set({ sabaReq: m.payload, sabaNavFor: "", sabaAddFor: "", sabaSwFor: "" }, () => post({ type: "SABA_SEHA_FILL_ACK", ref: m.payload.ref }));
     }

@@ -331,6 +331,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
     </div>
     <div class="lane-switch"><button class="on" data-lane="pending">في الانتظار</button><button data-lane="fix">تعديل تاريخ</button><button data-lane="held">معلّق</button><button data-lane="done">تم الرفع</button></div>
     <section class="gres" id="gres" hidden></section>
+    <section id="inqBox" hidden style="margin:10px 0;border:2px solid #E59A1A;border-radius:12px;background:#FFF8EC;padding:10px 12px"></section>
     <div class="lanes" id="lanes" data-show="pending">
       <section class="lane l-pending">
         <div class="lane-h"><h2>في الانتظار <span class="count red" id="cPending">0</span></h2><span>الأقدم أولاً</span></div>
@@ -538,6 +539,57 @@ $("#btnOut").onclick = () => api.logout();
 // الصفحة تتحدث لحالها لما ننزّل نسخة جديدة — بس لما ما فيه طلب مفتوح أو حفظ شغّال
 autoUpdate(() => !!S.openId || !!(S.sehaBusy && S.sehaBusy.size) || !!document.querySelector("#holdBox:not([hidden]), .modal:not([hidden]), dialog[open]"));
 /* ---------- التشغيل ---------- */
+/* ---------- (6/12 تجربة — staff.html?test=1) استفسارات واتساب: مرفوع على صحة من أكثر من ٨ ساعات والمراجع يسأل ----------
+   «🔍 افتح في صحة» = الأداة (نسخة التجربة) تبدّل لحساب الفرع في تبويب صحة المفتوح، تفتح الإجازات المرضية، تكتب الهوية وتضغط بحث.
+   «🔔 ذكّر الطبيب» = البوت يرسل تذكير للطبيب (يدوي — بعد ما يتأكد الموظف إنها مرفوعة وبانتظار الطبيب) */
+const TEST_MODE = new URLSearchParams(location.search).has("test");
+const INQ_HIDE = "saba_inq_hide";
+const inqHidden = () => { try { return JSON.parse(localStorage.getItem(INQ_HIDE) || "{}"); } catch { return {}; } };
+function inqList() {
+  const now = Date.now(), H = inqHidden();
+  return (S.inqWa || []).filter(x => x.status === "done" && x.doneAt && now - x.doneAt >= 8 * 3600e3 && x.inquiryAt > x.doneAt && !(H[x.id] >= x.inquiryAt))
+    .sort((a, b) => b.inquiryAt - a.inquiryAt);
+}
+function renderInq() {
+  const box = $("#inqBox"); if (!box) return;
+  const L = inqList(); box.hidden = !L.length; if (!L.length) { box.innerHTML = ""; return; }
+  const hm = ms => new Date(ms).toLocaleString("ar-SA", { timeZone: "Asia/Riyadh", day: "numeric", month: "numeric", hour: "numeric", minute: "2-digit" });
+  box.innerHTML = `<div style="font-weight:800;margin-bottom:6px">💬 استفسارات واتساب — مرفوعة من أكثر من ٨ ساعات (${L.length})</div>` + L.map(x => `
+    <div class="inq" data-id="${esc(x.id)}" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#fff;border-radius:10px;padding:8px 10px;margin:6px 0">
+      <div style="min-width:220px;flex:1">
+        <div style="font-weight:700">${esc(x.patientName || "—")} <small style="color:#667">${esc(x.ref || "")} · ${esc(branchName(x.branch))} · ${esc(typeName(x.type))}</small></div>
+        <div style="font-size:13px;color:#555">انرفع ${timeAgo(x.doneAt)}${x.doneBy ? " (" + esc(x.doneBy) + ")" : ""} · سأل ${timeAgo(x.inquiryAt)}${x.inquiryCount > 1 ? " · " + x.inquiryCount + " مرات" : ""}${x.doctorRemindedAt ? " · آخر تذكير للطبيب " + esc(hm(x.doctorRemindedAt)) : ""}</div>
+        ${x.inquiryText ? `<div style="font-size:13px;margin-top:2px">«${esc(String(x.inquiryText).slice(0, 140))}»</div>` : ""}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="quick" data-inq-seha="${esc(x.id)}">🔍 افتح في صحة</button>
+        <button class="quick" data-inq-remind="${esc(x.id)}">🔔 ذكّر الطبيب</button>
+        <button class="quick ghost" data-inq-hide="${esc(x.id)}">إخفاء</button>
+      </div>
+    </div>`).join("");
+}
+setInterval(() => { if (TEST_MODE) renderInq(); }, 5 * 60000);          // يدخل طلب جديد بعد ما تكمل ٨ ساعات
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-inq-seha], [data-inq-remind], [data-inq-hide]"); if (!b) return;
+  const x = (S.inqWa || []).find(y => y.id === (b.dataset.inqSeha || b.dataset.inqRemind || b.dataset.inqHide)); if (!x) return;
+  if (b.dataset.inqHide) { const H = inqHidden(); H[x.id] = x.inquiryAt; localStorage.setItem(INQ_HIDE, JSON.stringify(H)); return renderInq(); }
+  if (b.dataset.inqSeha) {
+    const acc = SEHA_ACCOUNTS[x.branch] || null;
+    if (!x.idNumber) return toast("ما فيه رقم هوية في الطلب");
+    window.postMessage({ type: "SABA_SEHA_SEARCH", id: String(x.idNumber), account: acc, ref: x.ref || "", name: x.patientName || "", at: Date.now() }, location.origin);
+    return toast(`أفتح الطلب في صحة (حساب ${acc ? acc.key : "الفرع"})… لو ما صار شي تأكد إن أداة التجربة شغّالة وصحة مفتوحة`);
+  }
+  if (b.dataset.inqRemind) {
+    b.disabled = true; const old = b.textContent; b.textContent = "⏳ يرسل…";
+    try {
+      const id = await api.sendWa({ reqId: "doc:" + x.id, text: "تذكير الطبيب", by: myName() });
+      const un = api.watchWa(id, st => {
+        if (st?.sendStatus === "sent") { un?.(); b.textContent = "✓ انرسل للطبيب"; toast("✓ انرسل التذكير للطبيب"); }
+        if (st?.sendStatus === "failed") { un?.(); b.disabled = false; b.textContent = old; toast("✗ ما انرسل: " + (st.sendError || "خطأ")); }
+      });
+    } catch (err) { console.error(err); b.disabled = false; b.textContent = old; toast("ما قدرت أرسل (تأكد من الاتصال)"); }
+  }
+});
 function start() {
   if (S.unsub) return;
   buildNav();
@@ -549,6 +601,7 @@ function start() {
     }
     S.bot = st; renderBot();
   });
+  if (TEST_MODE) api.watchInquiries?.(list => { S.inqWa = list; renderInq(); });
   api.watchAnsweredFixes?.(list => { S.answered = new Map(list.map(f => [f.reqId, f])); list.forEach(applyAnswered); renderHeld(); });
   let prevIds = null, doneTimer;
   // الاتصال المباشر انقطع (مثلاً خلص حد Firebase)؟ نعيد الاتصال لحالنا كل دقيقة، ولا نرسل للأداة قائمة قديمة
