@@ -1229,18 +1229,26 @@
         if (!accHas(c.account)) { toastLocal("الحساب ما تبدّل — جرّب مرة ثانية"); return srSt(c, "account"); }
         await srWait(1200);
       }
-      if (/لا تملك الصلاحيات/.test(document.body.innerText)) { const home = textEls("الصفحة الرئيسية").find(visible); if (home) { realClick(home); await srWait(2000); } }
-      if (!document.querySelector('iframe[src*="sickleave"]')) {                 // مو في صفحة الإجازات المرضية → الخدمات ← الإجازات المرضية
-        const find = async (txt, tries) => { for (let i = 0; i < tries; i++) { const el = textEls(txt).find(visible); if (el) return el; await srWait(250); } return null; };
-        let link = textEls("الإجازات المرضية").find(visible);
-        if (!link) { const svc = await find("الخدمات", 40); if (svc) { hover(svc); link = await find("الإجازات المرضية", 6); if (!link) { realClick(svc); hover(svc); link = await find("الإجازات المرضية", 8); } } }
-        if (!link) link = textEls("الإجازات المرضية")[0] || null;
-        if (!link) { toastLocal("افتح: الخدمات ← الإجازات المرضية، وبعدها اضغط مرة ثانية"); return srSt(c, "nav"); }
-        hover(link); realClick(link);
+      // الإجازات المرضية ← الهوية ← بحث، ونتأكد إنها تمّت (بعد تبديل الحساب صحة أحياناً تنقل للرئيسية متأخر وتشيل الصفحة)
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        if (/لا تملك الصلاحيات/.test(document.body.innerText)) { const home = textEls("الصفحة الرئيسية").find(visible); if (home) { realClick(home); await srWait(2000); } }
+        if (!document.querySelector('iframe[src*="sickleave"]')) {               // مو في صفحة الإجازات المرضية → الخدمات ← الإجازات المرضية
+          const find = async (txt, tries) => { for (let i = 0; i < tries; i++) { const el = textEls(txt).find(visible); if (el) return el; await srWait(250); } return null; };
+          let link = textEls("الإجازات المرضية").find(visible);
+          if (!link) { const svc = await find("الخدمات", 40); if (svc) { hover(svc); link = await find("الإجازات المرضية", 6); if (!link) { realClick(svc); hover(svc); link = await find("الإجازات المرضية", 8); } } }
+          if (!link) link = textEls("الإجازات المرضية")[0] || null;
+          if (!link) { toastLocal("افتح: الخدمات ← الإجازات المرضية، وبعدها اضغط مرة ثانية"); return srSt(c, "nav"); }
+          hover(link); realClick(link);
+        }
+        await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt } });
+        if (attempt === 1) toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
+        srSt(c, "search");
+        let st = "";
+        for (let i = 0; i < 50 && !/^(done|nofield|form-open)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
+        if (/^(done|nofield|form-open)/.test(st)) return;
+        await srWait(1500);                                                       // ما خلص — نعيد (الصفحة اتغيّرت تحتنا)
       }
-      await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id } });
-      toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
-      srSt(c, "search");
+      return srSt(c, "nofield timeout");
     } finally { srBusy = false; }
   }
   async function srFrame(g) {
