@@ -554,7 +554,8 @@ autoUpdate(() => !!S.openId || !!(S.sehaBusy && S.sehaBusy.size) || !!document.q
 /* ---------- التشغيل ---------- */
 /* ---------- (6/12 تجربة — staff.html?test=1) استفسارات واتساب: مرفوع على صحة من أكثر من ٨ ساعات والمراجع يسأل ----------
    «🔍 افتح في صحة» = الأداة (نسخة التجربة) تبدّل لحساب الفرع في تبويب صحة المفتوح، تفتح الإجازات المرضية، تكتب الهوية وتضغط بحث.
-   «🔔 ذكّر الطبيب» = البوت يرسل تذكير للطبيب (يدوي — بعد ما يتأكد الموظف إنها مرفوعة وبانتظار الطبيب) */
+   «🔔 ذكّر الطبيب» = البوت يرسل تذكير للطبيب (يدوي — بعد ما يتأكد الموظف إنها مرفوعة وبانتظار الطبيب)
+   «✅ أكّد للمراجع» = رسالة واتساب للمراجع إنها مرفوعة ومدقّقة ويلقاها في صحتي. الزرين يتفعّلون بعد 🔍 */
 const TEST_MODE = true;   // (7/12) الاستفسارات صارت للكل (كانت تجربة بـ ?test=1)
 const INQ_HIDE = "saba_inq_hide";
 const inqHidden = () => { try { return JSON.parse(localStorage.getItem(INQ_HIDE) || "{}"); } catch { return {}; } };
@@ -582,7 +583,7 @@ function renderInq() {
       <div class="in"><b title="${esc(x.patientName || "")}">${esc(x.patientName || "—")}</b>
         <small>${esc(x.ref || "")} · ${esc(branchName(x.branch))}${x.status === "held" ? '<span class="st">معلّق</span>' : ""} · سأل ${timeAgo(x.inquiryAt)}</small></div>
       <button class="ib" title="افتح في صحة (يبحث بالهوية)" data-inq-seha="${esc(x.id)}">🔍</button>
-      ${x.status === "done" ? `<button class="ib" title="ذكّر الطبيب يعتمدها" data-inq-remind="${esc(x.id)}">🔔</button>` : ""}
+      ${x.status === "done" ? (lk => `<button class="ib" title="${lk ? "اضغط 🔍 أول" : "ذكّر الطبيب يعتمدها"}" data-inq-remind="${esc(x.id)}"${lk ? " disabled" : ""}>🔔</button><button class="ib" title="${lk ? "اضغط 🔍 أول" : "أكّد للمراجع إنها مرفوعة ومدقّقة (واتساب)"}" data-inq-ok="${esc(x.id)}"${lk ? " disabled" : ""}>✅</button>`)(!S.inqSearched?.has(x.id)) : ""}
       <button class="ib" title="إخفاء" data-inq-hide="${esc(x.id)}">✕</button>
     </div>`).join("") + `</div>`;
 }
@@ -590,21 +591,24 @@ setInterval(() => { if (TEST_MODE) renderInq(); }, 5 * 60000);
 addEventListener("resize", () => { if (TEST_MODE) renderInq(); });          // يدخل طلب جديد بعد ما تكمل ٨ ساعات
 document.addEventListener("click", async e => {
   if (e.target.closest("[data-inq-tog]")) { localStorage.setItem(INQ_MIN, $("#inqBox").classList.contains("min") ? "0" : "1"); return renderInq(); }
-  const b = e.target.closest("[data-inq-seha], [data-inq-remind], [data-inq-hide]"); if (!b) return;
-  const x = (S.inqWa || []).find(y => y.id === (b.dataset.inqSeha || b.dataset.inqRemind || b.dataset.inqHide)); if (!x) return;
+  const b = e.target.closest("[data-inq-seha], [data-inq-remind], [data-inq-ok], [data-inq-hide]"); if (!b || b.disabled) return;
+  const x = (S.inqWa || []).find(y => y.id === (b.dataset.inqSeha || b.dataset.inqRemind || b.dataset.inqOk || b.dataset.inqHide)); if (!x) return;
   if (b.dataset.inqHide) { const H = inqHidden(); H[x.id] = x.inquiryAt; localStorage.setItem(INQ_HIDE, JSON.stringify(H)); return renderInq(); }
   if (b.dataset.inqSeha) {
     const acc = SEHA_ACCOUNTS[x.branch] || null;
     if (!x.idNumber) return toast("ما فيه رقم هوية في الطلب");
+    (S.inqSearched ||= new Set()).add(x.id); renderInq();          // (7/12) 🔔 و ✅ ما يشتغلون إلا بعد البحث
     window.postMessage({ type: "SABA_SEHA_SEARCH", id: String(x.idNumber), account: acc, ref: x.ref || "", name: x.patientName || "", at: Date.now() }, location.origin);
     return toast(`أفتح الطلب في صحة (حساب ${acc ? acc.key : "الفرع"})… لو ما صار شي تأكد إن أداة التجربة شغّالة وصحة مفتوحة`);
   }
-  if (b.dataset.inqRemind) {
+  if (b.dataset.inqRemind || b.dataset.inqOk) {
+    const ok = !!b.dataset.inqOk, first = String(x.patientName || "").trim().split(/\s+/)[0] || "";
+    const text = ok ? `✅ هلا${first ? " " + first : ""}، إجازتك${x.ref ? ` (رقم الطلب ${x.ref})` : ""} مرفوعة ومدقّقة على منصة صحة 🌷\nتقدر تدخل على تطبيق «صحتي» وتلقاها في قسم الإجازات المرضية.` : "تذكير الطبيب";
     b.disabled = true; const old = b.textContent; b.textContent = "⏳";
     try {
-      const id = await api.sendWa({ reqId: "doc:" + x.id, text: "تذكير الطبيب", by: myName() });
+      const id = await api.sendWa({ reqId: ok ? x.id : "doc:" + x.id, text, by: myName() });
       const un = api.watchWa(id, st => {
-        if (st?.sendStatus === "sent") { un?.(); b.textContent = "✓"; toast("✓ انرسل التذكير للطبيب"); }
+        if (st?.sendStatus === "sent") { un?.(); b.textContent = "✓"; toast(ok ? "✓ انرسل التأكيد للمراجع" : "✓ انرسل التذكير للطبيب"); }
         if (st?.sendStatus === "failed") { un?.(); b.disabled = false; b.textContent = old; toast("✗ ما انرسل: " + (st.sendError || "خطأ")); }
       });
     } catch (err) { console.error(err); b.disabled = false; b.textContent = old; toast("ما قدرت أرسل (تأكد من الاتصال)"); }

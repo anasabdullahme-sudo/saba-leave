@@ -16,14 +16,14 @@ import http from "node:http";
 for (const k of ["log", "info", "warn"]) { const o = console[k].bind(console); console[k] = (...a) => { if (typeof a[0] === "string" && /^(Closing (open )?session|Removing old closed session|Opening session|Migrating session|Session already)/i.test(a[0])) return; o(...a); }; }
 import { initGroup, handleGroupMessage, handleAdminMessage, handleMajedMessage, dmAdmin, doctorNames as boardDoctorNames, doctorList as boardDoctorList } from "./group.js";
 import { initAssist, isAssistGroup, onAssistGroup, assistJid } from "./assist.js";
-import { initLicenses } from "./licenses.js";
+import { initLicenses, siteDocs } from "./licenses.js";
 import { selfTest, localTest, setAssist } from "./brain.js";
 import { initRelay, relayOn, isAdminPhone, looksOther, looksLeave, openFor, relayToAdmin, handleAdminRelay } from "./relay.js";
 import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.24.0";
+const VERSION = "2.24.1";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -434,12 +434,39 @@ async function seedDoctors() {
 }
 // رقم طبيب الطلب: بالمعرّف (الأطباء المسجّلين)، وإلا بالاسم الأول لأطباء البوادي غير المسجّلين
 // (مفاتيح الاسم بالشكل "حسام|hussam|hossam")
-const normAr = s => String(s || "").toLowerCase().replace(/[\u064B-\u0652]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ");
+const normAr = s => String(s || "").toLowerCase().replace(/[\u064B-\u0652]/g, "").replace(/[أإآ]/g, "ا").replace(/[ىی]/g, "ي").replace(/ک/g, "ك").replace(/ة/g, "ه").replace(/\s+/g, " ");
+// (7/12) أطباء الموقع المرخّصين (ar/en/seha/alt) — نطابق اسم الطلب/الختم عليهم في كل الفروع
+let licDocs = [];
+const refreshLicDocs = () => siteDocs().then(d => { if (d?.length) licDocs = d; }).catch(() => {});
+const DTITLE = new Set(["dr", "د", "doctor", "دكتور", "دكتوره", "الطبيب", "طبيب", "اخصائي", "اخصائيه", "استشاري", "استشاريه"]);
+const DGEN = new Set(["محمد", "mohammed", "mohamed", "mohammad", "muhammad", "احمد", "ahmed", "ahmad", "علي", "ali", "عبد", "abdel", "abdul", "abd", "ابراهيم", "ibrahim"]);
+const dToks = s => normAr(s).replace(/[^a-z\u0600-\u06FF ]/g, " ").split(" ").map(t => t.replace(/^(ال|al|el)(?=...)/, "")).filter(t => t.length > 1 && !DTITLE.has(t));
+const dLev = (a, b) => { if (Math.abs(a.length - b.length) > 1) return 2; const m = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { let p = m[0]; m[0] = i; for (let j = 1; j <= b.length; j++) { const t = m[j]; m[j] = Math.min(m[j] + 1, m[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t; } } return m[b.length]; };
+const dEq = (a, b) => a === b || (a.length > 3 && b.length > 3 && dLev(a, b) <= 1);
+function licDoctorFor(text) {
+  const hay = [...new Set(dToks(text))]; if (!hay.length) return null;
+  let best = null, bs = 0;
+  for (const d of licDocs) {
+    for (const v of [d.ar, d.en, d.seha, ...(d.alt || [])].filter(Boolean)) {
+      const hit = [...new Set(dToks(v))].filter(t => hay.some(h => dEq(h, t)));
+      const sc = hit.length >= 2 && hit.some(t => !DGEN.has(t) && hay.some(h => !DGEN.has(h) && dEq(h, t))) ? hit.length : 0;
+      if (sc > bs) { bs = sc; best = d; }
+    }
+  }
+  if (best) return best;
+  // اسم واحد مميّز (مثل «إكرامي») — يُقبل إذا ما يطابق إلا طبيب واحد
+  const cands = licDocs.filter(d => [d.ar, d.en, d.seha, ...(d.alt || [])].filter(Boolean).some(v => dToks(v).some(t => !DGEN.has(t) && t.length > 3 && hay.some(h => !DGEN.has(h) && dEq(h, t)))));
+  return cands.length === 1 ? cands[0] : null;
+}
+// رقم طبيب الطلب: بالمعرّف، وإلا بمطابقة اسم الطلب/الختم مع الأطباء المرخّصين (كل الفروع)،
+// وإلا بمفاتيح الاسم لأطباء البوادي غير المسجّلين (مفاتيح الاسم بالشكل "حسام|hussam|hossam")
 function doctorPhoneFor(r) {
   const byId = normPhone(doctorPhones[r.doctorId] || "");
   if (byId) return byId;
+  const txt = `${r.doctorName || ""} ${r.stampDoctor || ""}`;
+  for (const n of [r.stampDoctor, r.doctorName]) { const d = n && licDoctorFor(n); const ph = d && normPhone(doctorPhones[d.id] || ""); if (ph) return ph; }
   if (r.branch !== "bawadi") return "";
-  const hay = " " + normAr(`${r.doctorName || ""} ${r.stampDoctor || ""}`).replace(/[^a-z\u0600-\u06FF ]/g, " ") + " ";
+  const hay = " " + normAr(txt).replace(/[^a-z\u0600-\u06FF ]/g, " ") + " ";
   for (const [k, ph] of Object.entries(doctorPhones)) {
     if (!k.includes("|") && !/[\u0600-\u06FF]/.test(k)) continue;           // مفتاح معرّف عادي
     const hit = k.split("|").map(normAr).filter(Boolean).some(n => hay.includes(" " + n + " ") || hay.includes(" " + n.replace(/ /g, "") + " "));
@@ -448,7 +475,7 @@ function doctorPhoneFor(r) {
   return "";
 }
 function watchDoctors() {
-  seedDoctors();
+  seedDoctors(); refreshLicDocs(); setInterval(refreshLicDocs, 3600e3);
   db.doc("bot/doctors").onSnapshot(d => { doctorPhones = d.get("phones") || {}; doctorNames = d.get("names") || {}; },
     e => log.warn({ err: String(e?.message || e) }, "doctors listener"));
 }

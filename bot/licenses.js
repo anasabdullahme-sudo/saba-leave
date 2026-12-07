@@ -16,7 +16,7 @@ export const branchOf = txt => (BR.find(([, , re]) => re.test(String(txt || ""))
 const brAr = id => (BR.find(b => b[0] === id) || [, ""])[1];
 const SITE = "https://anasabdullahme-sudo.github.io/saba-leave/shared.js";
 let site = { at: 0, docs: [] };
-async function siteDocs() {
+export async function siteDocs() {
   if (Date.now() - site.at < 3600e3 && site.docs.length) return site.docs;
   try {
     const r = await fetch(SITE + "?t=" + Date.now()); const js = await r.text();
