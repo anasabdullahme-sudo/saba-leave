@@ -23,7 +23,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.23.0";
+const VERSION = "2.23.1";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -392,7 +392,8 @@ function startTrackSync() {
         const r = ch.doc.data(), id = ch.doc.id;
         if (!r.idNumber || !r.phone) continue;
         const key = trackKey(r.idNumber, r.phone), item = trackItem(r), json = JSON.stringify(item), prev = trackCache.get(id);
-        if (prev && r.status === "done" && JSON.parse(prev.json).state !== "done" && r.inquiryAt && !r.doneNotifiedAt) notifyDone(ch.doc.ref, r).catch(() => {});
+        // (2.23.1) نبشّر المراجع بس لو الطلب انتقل من «الانتظار» لـ«تم الرفع». من «معلّق» (أو فيه سبب تعليق) ما نرسل شي — ممكن خلصناه عندنا من أيام
+        if (prev && r.status === "done" && JSON.parse(prev.json).state === "pending" && !r.holdReason && r.inquiryAt && !r.doneNotifiedAt) notifyDone(ch.doc.ref, r).catch(() => {});
         if (prev && prev.key === key && prev.json === json) continue;
         trackCache.set(id, { key, json });
         try {
