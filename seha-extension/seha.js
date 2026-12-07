@@ -1256,8 +1256,8 @@
       let diag = "";
       for (let i = 0; i < 50; i++) {
         const t = norm(deepText());
-        // فيه إجازة مفتوحة → «رجوع» للبحث (صحة أصلاً تطلّع خطأ لو النموذج انترك مفتوح شوي، ولازم نبدأ من القائمة)
-        if (isFormPage(t)) { const back = textEls("رجوع").find(visible); if (back) { realClick(back); await srWait(1500); continue; } }
+        // فيه إجازة مفتوحة (ممكن موظف في نصها) → ما نضغط «رجوع» ونضيّع شغله
+        if (isFormPage(t)) { srSt(g, "form-open"); await chrome.storage.local.set({ sabaSearchGo: { ...g, done: true } }); return; }
         const btn = textEls("بحث").map(clickable).find(el => visible(el) && /^(BUTTON|A|INPUT)$/.test(el.tagName))
           || deepAll("button, input[type=submit], input[type=button], a, [role=button]").find(b => visible(b) && norm(b.value || b.textContent) === "بحث");
         // خانة الهوية: من العنوان («رقم هوية / إقامة المريض /المرافق»)، ولو ما لقيناه: أول خانة نص في نموذج البحث (هي أول خانة فوق يمين)
