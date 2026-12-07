@@ -597,9 +597,13 @@ document.addEventListener("click", async e => {
   if (b.dataset.inqSeha) {
     const acc = SEHA_ACCOUNTS[x.branch] || null;
     if (!x.idNumber) return toast("ما فيه رقم هوية في الطلب");
+    // (7/12) البحث يحتاج الأداة 1.11.0 — جهاز عليه نسخة أقدم من المتجر ما يسوي شي، فنقول له بوضوح
+    const vn = v => String(v || "0").split(".").map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
+    if (!extVersion) return toast("أداة «موظفين ← صحة» مو شغّالة في هالجهاز — ثبّتها/فعّلها من كروم وحدّث الصفحة");
+    if (vn(extVersion) < vn("1.11.0")) return toast(`الأداة في هالجهاز نسختها ${extVersion} — البحث يحتاج 1.11.0. حدّثها من chrome://extensions (زر Update) بعد ما تنقبل في المتجر`);
     (S.inqSearched ||= new Set()).add(x.id); renderInq();          // (7/12) 🔔 و ✅ ما يشتغلون إلا بعد البحث
     window.postMessage({ type: "SABA_SEHA_SEARCH", id: String(x.idNumber), account: acc, ref: x.ref || "", name: x.patientName || "", at: Date.now() }, location.origin);
-    return toast(`أفتح الطلب في صحة (حساب ${acc ? acc.key : "الفرع"})… لو ما صار شي تأكد إن أداة التجربة شغّالة وصحة مفتوحة`);
+    return toast(`أفتح الطلب في صحة (حساب ${acc ? acc.key : "الفرع"})…`);
   }
   if (b.dataset.inqRemind || b.dataset.inqOk) {
     const ok = !!b.dataset.inqOk, first = String(x.patientName || "").trim().split(/\s+/)[0] || "";
