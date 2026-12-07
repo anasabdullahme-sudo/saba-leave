@@ -1254,15 +1254,21 @@
         const btn = textEls("بحث").map(clickable).find(el => visible(el) && /^(BUTTON|A|INPUT)$/.test(el.tagName))
           || deepAll("button, input[type=submit], input[type=button], a, [role=button]").find(b => visible(b) && norm(b.value || b.textContent) === "بحث");
         // خانة الهوية: من العنوان («رقم هوية / إقامة المريض /المرافق»)، ولو ما لقيناه: أول خانة نص في نموذج البحث (هي أول خانة فوق يمين)
-        const lab = deepAll("label, span, div, p, h6, small").find(el => el.childElementCount <= 2 && visible(el) && /رقم هويه/.test(norm(el.textContent)) && /المريض/.test(norm(el.textContent)) && norm(el.textContent).length < 60);
+        // العنوان نفسه (الأعمق) — مو الصندوق اللي فيه العنوان والخانة (كان يختار الخانة اللي تحته: تاريخ هجري)
+        const labs = deepAll("label, span, div, p, h6, small").filter(el => el.childElementCount <= 2 && visible(el) && /رقم هويه/.test(norm(el.textContent)) && /المريض/.test(norm(el.textContent)) && norm(el.textContent).length < 60);
+        const lab = labs.find(el => !labs.some(o => o !== el && el.contains(o)));
+        const isDate = x => !!x && /date|calendar|datepicker|hijri|تاريخ/i.test([x.className, x.placeholder, x.name, x.id, x.parentElement?.className, x.parentElement?.parentElement?.className].join(" "));
         let inp = lab && (controlFor(lab) || controlBelow(lab));
-        if (inp && !/^(INPUT|TEXTAREA)$/.test(inp.tagName)) inp = null;
+        if (inp && (!/^(INPUT|TEXTAREA)$/.test(inp.tagName) || isDate(inp))) inp = null;
         if (!inp && btn) {
           let box = btn.parentElement; for (let k = 0; k < 8 && box && !box.querySelector("input"); k++) box = box.parentElement;
-          inp = box ? [...box.querySelectorAll("input")].find(x => visible(x) && !x.disabled && !x.readOnly && /^(text|search|number|tel|)$/.test(x.type) && !/date|تاريخ/i.test((x.className || "") + (x.placeholder || ""))) : null;
+          inp = box ? [...box.querySelectorAll("input")].find(x => visible(x) && !x.disabled && !x.readOnly && /^(text|search|number|tel|)$/.test(x.type) && !isDate(x)) : null;
         }
         diag = `${lab ? "L" : "-"}${inp ? "I" : "-"}${btn ? "B" : "-"} in=${deepAll("input").filter(visible).length} bt=${deepAll("button").filter(visible).length} ${location.hash.slice(0, 30)}`;
         if (inp && (btn || i >= 15)) {                                               // ما لقينا زر «بحث» → Enter في الخانة
+          // نفضّي فلاتر البحث القديمة أول («إعادة تعيين») عشان ما يدوّر بتاريخ أو حالة من قبل
+          const reset = textEls("إعادة تعيين").map(clickable).find(visible) || deepAll("button").find(b => visible(b) && /اعاده تعيين/.test(norm(b.textContent)));
+          if (reset && !g.reset) { realClick(reset); g.reset = true; await srWait(700); continue; }
           try { inp.focus(); } catch {}
           setValue(inp, String(g.id)); await srWait(300);
           if (btn) realClick(btn);
