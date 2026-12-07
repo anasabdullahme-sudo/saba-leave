@@ -1246,11 +1246,13 @@
   async function srFrame(g) {
     if (srBusy || !g || Date.now() - g.at > SR_MAX || g.done || !/sickleave/i.test(location.hostname)) return; srBusy = true;
     try {
+      let diag = "";
       for (let i = 0; i < 50; i++) {
         const t = norm(deepText());
         // فيه إجازة مفتوحة (ممكن موظف في نصها) → ما نضغط «رجوع» ونضيّع شغله
         if (isFormPage(t)) { srSt(g, "form-open"); await chrome.storage.local.set({ sabaSearchGo: { ...g, done: true } }); return; }
-        const btn = textEls("بحث").map(clickable).find(el => visible(el) && /^(BUTTON|A|INPUT)$/.test(el.tagName));
+        const btn = textEls("بحث").map(clickable).find(el => visible(el) && /^(BUTTON|A|INPUT)$/.test(el.tagName))
+          || deepAll("button, input[type=submit], input[type=button], a, [role=button]").find(b => visible(b) && norm(b.value || b.textContent) === "بحث");
         // خانة الهوية: من العنوان («رقم هوية / إقامة المريض /المرافق»)، ولو ما لقيناه: أول خانة نص في نموذج البحث (هي أول خانة فوق يمين)
         const lab = deepAll("label, span, div, p, h6, small").find(el => el.childElementCount <= 2 && visible(el) && /رقم هويه/.test(norm(el.textContent)) && /المريض/.test(norm(el.textContent)) && norm(el.textContent).length < 60);
         let inp = lab && (controlFor(lab) || controlBelow(lab));
@@ -1259,17 +1261,18 @@
           let box = btn.parentElement; for (let k = 0; k < 8 && box && !box.querySelector("input"); k++) box = box.parentElement;
           inp = box ? [...box.querySelectorAll("input")].find(x => visible(x) && !x.disabled && !x.readOnly && /^(text|search|number|tel|)$/.test(x.type) && !/date|تاريخ/i.test((x.className || "") + (x.placeholder || ""))) : null;
         }
-        if (i === 10) srSt(g, `wait:${lab ? "L" : "-"}${inp ? "I" : "-"}${btn ? "B" : "-"}`);
-        if (inp && btn) {
+        diag = `${lab ? "L" : "-"}${inp ? "I" : "-"}${btn ? "B" : "-"} in=${deepAll("input").filter(visible).length} bt=${deepAll("button").filter(visible).length} ${location.hash.slice(0, 30)}`;
+        if (inp && (btn || i >= 15)) {                                               // ما لقينا زر «بحث» → Enter في الخانة
           try { inp.focus(); } catch {}
           setValue(inp, String(g.id)); await srWait(300);
-          realClick(btn);
+          if (btn) realClick(btn);
+          else { for (const type of ["keydown", "keypress", "keyup"]) inp.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })); try { inp.form?.requestSubmit?.(); } catch {} }
           await chrome.storage.local.set({ sabaSearchGo: { ...g, done: true } });
           return srSt(g, "done");
         }
         await srWait(400);
       }
-      srSt(g, "nofield");
+      srSt(g, "nofield " + diag);
     } finally { srBusy = false; }
   }
   chrome.storage.onChanged.addListener((ch, area) => {
@@ -1279,7 +1282,7 @@
     if (TOP && ch.sabaSearchSt?.newValue) {                                          // حالة البحث (من الإطار الداخلي) → تنبيه للموظف
       const st = ch.sabaSearchSt.newValue.step || ""; document.documentElement.dataset.sabaSearch = st;
       if (st === "done") toastLocal("✓ كتبت الهوية وضغطت بحث");
-      else if (st === "nofield") toastLocal("ما لقيت خانة الهوية في صفحة البحث — اكتبها يدوي");
+      else if (st.startsWith("nofield")) toastLocal("ما لقيت خانة الهوية في صفحة البحث — اكتبها يدوي");
       else if (st === "form-open") toastLocal("فيه إجازة مفتوحة في صحة — خلّصها أو اضغط «رجوع»، وبعدها اضغط 🔍 مرة ثانية");
     }
   });
