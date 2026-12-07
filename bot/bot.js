@@ -23,7 +23,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.24.1";
+const VERSION = "2.24.2";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -177,11 +177,14 @@ async function sendWaOne(id) {
       const d = await db.doc(`requests/${o.reqId.slice(4)}`).get(); if (!d.exists) throw new Error("الطلب مو موجود");
       if (d.get("status") !== "done") throw new Error("الطلب مو مرفوع");
       await remindDoctor(d, d.data(), true);
+      await d.ref.update({ inqHandledAt: TS() }).catch(() => {});      // (7/12) يختفي من قائمة الاستفسارات عند الكل
       await ref.update({ sendStatus: "sent", sentAt: TS() });
       log.info({ id, req: o.reqId, by: o.by }, "تذكير للطبيب من اللوحة");
     } catch (e) { await ref.update({ sendStatus: "failed", sendError: String(e?.message || e).slice(0, 200) }).catch(() => {}); log.warn({ id, err: String(e?.message || e) }, "تذكير الطبيب من اللوحة"); }
     return;
   }
+  // (7/12) «✅ أكّد للمراجع» من الاستفسارات: reqId = "ok:<id>" → رسالة للمراجع + يختفي الاستفسار من القائمة
+  const okInq = String(o.reqId || "").startsWith("ok:"); if (okInq) o.reqId = o.reqId.slice(3);
   try {
     const r = (await db.doc(`requests/${o.reqId}`).get()).data();
     if (!r) throw new Error("الطلب مو موجود");
@@ -195,6 +198,7 @@ async function sendWaOne(id) {
       else await sock.sendMessage(w.jid, { document: buf, mimetype: o.file.mime || "application/pdf", fileName: o.file.name || "ملف.pdf", caption: text || undefined });
     } else await sock.sendMessage(w.jid, { text });
     markOut(w.jid, num); if (text) remember(chatKey(w.jid, normPhone(num)), "model", text);
+    if (okInq) await db.doc(`requests/${o.reqId}`).update({ inqHandledAt: TS() }).catch(() => {});
     await ref.update({ sendStatus: "sent", sentAt: TS(), file: FieldValue.delete() });
     log.info({ id, req: o.reqId }, "رسالة من اللوحة انرسلت");
   } catch (e) {

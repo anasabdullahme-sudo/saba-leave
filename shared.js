@@ -1001,7 +1001,7 @@ async function liveBackend(role) {
     },
     watchFix(id, cb) { return FS.onSnapshot(FS.doc(db, "fixes", id), d => cb(d.exists() ? { id: d.id, ...d.data() } : null), () => cb(null)); },
     // (6/12 تجربة) استفسارات واتساب على طلبات: آخر ٣ أيام (فلترة «مرفوع من ٨ ساعات» في اللوحة)
-    watchInquiries(cb) { return FS.onSnapshot(FS.query(col, FS.where("inquiryAt", ">=", FS.Timestamp.fromMillis(Date.now() - 3 * 864e5))), s => cb(s.docs.map(d => { const o = toObj(d), x = d.data(); return { ...o, inquiryAt: x.inquiryAt?.toMillis?.() || 0, doctorRemindedAt: x.doctorRemindedAt?.toMillis?.() || 0 }; })), e => console.warn("inquiries", e)); },
+    watchInquiries(cb) { return FS.onSnapshot(FS.query(col, FS.where("inquiryAt", ">=", FS.Timestamp.fromMillis(Date.now() - 3 * 864e5))), s => cb(s.docs.map(d => { const o = toObj(d), x = d.data(); return { ...o, inquiryAt: x.inquiryAt?.toMillis?.() || 0, doctorRemindedAt: x.doctorRemindedAt?.toMillis?.() || 0, inqHandledAt: x.inqHandledAt?.toMillis?.() || 0 }; })), e => console.warn("inquiries", e)); },
     watchAnsweredFixes(cb) { return FS.onSnapshot(FS.query(FS.collection(db, "fixes"), FS.where("status", "==", "answered")), s => cb(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => console.warn("fixes", e)); },
     applyFix: (fixId, patch, by) => FS.runTransaction(db, async tx => {
       const fr = FS.doc(db, "fixes", fixId), f = await tx.get(fr);
