@@ -669,7 +669,7 @@
     .links{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}
     .lnk{all:unset;cursor:pointer;color:#0082D4}
     .lnk:hover{text-decoration:underline}
-    .fx{background:#F6F1FF;color:#5B3CC4;border:1px solid #E3D8FF}
+    .fx{background:#F6F1FF;color:#5B3CC4;border:2px solid #7B5BE0;font-weight:700;box-shadow:0 0 0 3px #EDE5FF}
     .fxbox{border:1px solid #E3D8FF;background:#FBF9FF;border-radius:12px;padding:10px;display:grid;gap:8px}
     .fxbox .chips{display:flex;flex-wrap:wrap;gap:6px}
     .fxbox label{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;border:1px solid #DCEBF4;background:#fff;border-radius:999px;padding:4px 9px;cursor:pointer}
