@@ -555,7 +555,7 @@ autoUpdate(() => !!S.openId || !!(S.sehaBusy && S.sehaBusy.size) || !!document.q
 /* ---------- (6/12 تجربة — staff.html?test=1) استفسارات واتساب: مرفوع على صحة من أكثر من ٨ ساعات والمراجع يسأل ----------
    «🔍 افتح في صحة» = الأداة (نسخة التجربة) تبدّل لحساب الفرع في تبويب صحة المفتوح، تفتح الإجازات المرضية، تكتب الهوية وتضغط بحث.
    «🔔 ذكّر الطبيب» = البوت يرسل تذكير للطبيب (يدوي — بعد ما يتأكد الموظف إنها مرفوعة وبانتظار الطبيب) */
-const TEST_MODE = new URLSearchParams(location.search).has("test");
+const TEST_MODE = true;   // (7/12) الاستفسارات صارت للكل (كانت تجربة بـ ?test=1)
 const INQ_HIDE = "saba_inq_hide";
 const inqHidden = () => { try { return JSON.parse(localStorage.getItem(INQ_HIDE) || "{}"); } catch { return {}; } };
 function inqList() {

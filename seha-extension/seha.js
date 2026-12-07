@@ -1066,7 +1066,6 @@
     if (isFormPage(t)) { if (force) toastLocal("النموذج مفتوح ✓"); return; }     // النموذج مفتوح
     if (force) { navTries = 0; navNext = 0; }
     if (/حسابات صحه طبي|تسجيل الدخول/.test(t) && !/مرحبا بك/.test(t)) return;   // لسى ما دخل / يختار الحساب
-    if (!currentAccountText()) return;                                          // (1.11.0) ما نسوي شي لين يدخل الموظف حساب فرع
     if (accountState(req).state === "wrong") { if (auto || force) await switchAccount(force); return; }   // الحساب غلط → نبدّله أول
     if (navRef !== req.ref) { navRef = req.ref; navTries = 0; navNext = 0; }
     if (!force && Date.now() < navNext) return;
