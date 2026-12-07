@@ -43,11 +43,24 @@ chrome.runtime.onMessage.addListener((m, sender) => {
 // أداة صحة ما وصلتها قائمة واللوحة مو مفتوحة أبداً → نفتحها مثبّتة بالخلفية (مرة كل دقيقتين بالكثير)
 const BOARD_URL = "https://anasabdullahme-sudo.github.io/saba-leave/staff.html";
 let boardOpenedAt = 0;
+// (1.11.0) كروم «ينيّم» التبويبات اللي ورا (توفير الذاكرة/الطاقة): اللوحة النايمة ما تستقبل أوامر الأداة
+// (تم الرفع، طلب تعديل، القائمة) لين تفتحها. نمنع كروم يشيلها، ولو لقيناها نايمة نصحّيها بإعادة تحميل (بدون ما نفتحها قدامك)
+async function wakeBoards() {
+  try {
+    const tabs = await chrome.tabs.query({ url: "https://anasabdullahme-sudo.github.io/saba-leave/staff*" });
+    for (const t of tabs) {
+      if (t.autoDiscardable !== false) chrome.tabs.update(t.id, { autoDiscardable: false }).catch(() => {});
+      if (t.discarded || t.frozen) chrome.tabs.reload(t.id).catch(() => {});
+    }
+    return tabs.length;
+  } catch { return 0; }
+}
 async function ensureBoard() {
+  if (await wakeBoards()) return;
   if (Date.now() - boardOpenedAt < 120000) return;
   try {
     const tabs = await chrome.tabs.query({ url: "https://anasabdullahme-sudo.github.io/saba-leave/staff*" });
-    if (tabs.length) { for (const t of tabs) if (t.discarded) chrome.tabs.reload(t.id).catch(() => {}); return; }
+    if (tabs.length) return;
     boardOpenedAt = Date.now();
     await chrome.tabs.create({ url: BOARD_URL, pinned: true, active: false });
   } catch { /* */ }
@@ -117,5 +130,9 @@ async function showOutside(ev) {
     chrome.notifications.create("saba-" + ev.id, { type: "basic", iconUrl: "icon128.png", title: `${ev.title || "تحديث"} — د. ${ev.name || ""}`, message: meta || " ", priority: 1 });
   } catch { /* بدون صلاحية الإشعارات */ }
 }
-chrome.alarms.onAlarm.addListener(a => { if (a.name === "saba-alerts") pollAlerts(); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === "saba-alerts") { pollAlerts(); wakeBoards(); } });
+// أي أمر من الأداة للوحة → نتأكد إن اللوحة صاحية قبل
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area === "local" && ["sabaFixReq", "sabaCheck", "sabaAct", "sabaWantQueue", "sabaUnlock", "sabaReq", "sabaSearch"].some(k => ch[k]?.newValue)) wakeBoards();
+});
 chrome.runtime.onStartup.addListener(pollAlerts);
