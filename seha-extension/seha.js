@@ -1248,7 +1248,8 @@
     try {
       for (let i = 0; i < 50; i++) {
         const t = norm(deepText());
-        if (isFormPage(t)) { const back = textEls("رجوع").find(visible); if (back) { realClick(back); await srWait(1500); continue; } }
+        // فيه إجازة مفتوحة (ممكن موظف في نصها) → ما نضغط «رجوع» ونضيّع شغله
+        if (isFormPage(t)) { srSt(g, "form-open"); await chrome.storage.local.set({ sabaSearchGo: { ...g, done: true } }); return; }
         const btn = textEls("بحث").map(clickable).find(el => visible(el) && /^(BUTTON|A|INPUT)$/.test(el.tagName));
         // خانة الهوية: من العنوان («رقم هوية / إقامة المريض /المرافق»)، ولو ما لقيناه: أول خانة نص في نموذج البحث (هي أول خانة فوق يمين)
         const lab = deepAll("label, span, div, p, h6, small").find(el => el.childElementCount <= 2 && visible(el) && /رقم هويه/.test(norm(el.textContent)) && /المريض/.test(norm(el.textContent)) && norm(el.textContent).length < 60);
@@ -1279,6 +1280,7 @@
       const st = ch.sabaSearchSt.newValue.step || ""; document.documentElement.dataset.sabaSearch = st;
       if (st === "done") toastLocal("✓ كتبت الهوية وضغطت بحث");
       else if (st === "nofield") toastLocal("ما لقيت خانة الهوية في صفحة البحث — اكتبها يدوي");
+      else if (st === "form-open") toastLocal("فيه إجازة مفتوحة في صحة — خلّصها أو اضغط «رجوع»، وبعدها اضغط 🔍 مرة ثانية");
     }
   });
   chrome.storage.local.get(["sabaSearch", "sabaSearchAck", "sabaSearchGo"], st => {      // تبويب صحة انفتح بعد الضغطة
