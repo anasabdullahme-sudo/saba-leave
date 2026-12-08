@@ -1310,7 +1310,8 @@
     try { item.box.scrollIntoView({ block: "nearest" }); } catch {}
     await srWait(150); realClick(item.el); return true;
   }
-  const SR_ME = Math.random().toString(36).slice(2);
+  // معرّف التبويب يبقى بعد إعادة التحميل (صحة تعيد تحميل الصفحة بعد تبديل الحساب — لازم نكمل حنا نفسنا)
+  const SR_ME = (() => { try { return sessionStorage.sabaMe ||= Math.random().toString(36).slice(2); } catch { return Math.random().toString(36).slice(2); } })();
   async function srTop(c) {
     if (srBusy || !srFresh(c)) return; srBusy = true;
     try {

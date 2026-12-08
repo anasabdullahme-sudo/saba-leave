@@ -644,7 +644,7 @@ async function runChecks() {
       if (Date.now() - (x.at || 0) > 10 * 60e3) { await done({ status: "error", error: "expired" }); continue; }
       for (let i = 0; i < 10 && !extVersion; i++) await new Promise(r => setTimeout(r, 500));
       if (!extVersion) { await done({ status: "error", error: "no-ext" }); continue; }
-      if (vnum(extVersion) < vnum(x.detail ? "1.12.9" : "1.12.0")) { await done({ status: "error", error: "old-ext" }); continue; }
+      if (vnum(extVersion) < vnum(x.detail ? "1.13.0" : "1.12.0")) { await done({ status: "error", error: "old-ext" }); continue; }
       const tried = [], hits = []; let error = "";
       for (const b of x.accounts || []) {
         const acc = SEHA_ACCOUNTS[b]; if (!acc) continue;
@@ -672,8 +672,8 @@ function startChecker() {
   const beat = () => {
     window.postMessage({ type: "SABA_SEHA_ALIVE_Q" }, location.origin);
     setTimeout(() => {
-      const ok = !!(extVersion && vnum(extVersion) >= vnum("1.12.9") && sAlive && Date.now() - sAlive.at < 3 * 60e3 && sAlive.acct && !sAlive.login);
-      b.textContent = ok ? "🏠 فحص صحة للواتساب شغّال" : "🏠 فحص صحة: " + (!extVersion || vnum(extVersion) < vnum("1.12.9") ? "الأداة تحتاج تحديث" : !sAlive || Date.now() - sAlive.at >= 3 * 60e3 ? "افتح صحة" : "سجّل دخول صحة");
+      const ok = !!(extVersion && vnum(extVersion) >= vnum("1.13.0") && sAlive && Date.now() - sAlive.at < 3 * 60e3 && sAlive.acct && !sAlive.login);
+      b.textContent = ok ? "🏠 فحص صحة للواتساب شغّال" : "🏠 فحص صحة: " + (!extVersion || vnum(extVersion) < vnum("1.13.0") ? "الأداة تحتاج تحديث" : !sAlive || Date.now() - sAlive.at >= 3 * 60e3 ? "افتح صحة" : "سجّل دخول صحة");
       b.style.background = ok ? "#EDE5FF" : "#FFF4E5"; b.style.color = ok ? "#4B2FB0" : "#9A5B00";
       const sig = ok + "|" + (sAlive?.acct || "");
       api.sehaHeartbeat?.({ ok, ext: extVersion || "", acct: String(sAlive?.acct || "").slice(0, 120) }).catch(e => console.warn("sehaAlive", e));
