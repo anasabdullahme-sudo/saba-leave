@@ -204,19 +204,35 @@
     const shown = nx?.querySelector?.(".select2-selection__rendered, .chosen-single > span") || null;
     paint(shown || field, why);
   }
+  // (1.12.2) رقم العيادة جنب كل طبيب في القائمة + «(أسنان أطفال)» لرائد وندى (أثير نقلهم لتخصص «الأسنان أطفال»)
+  const KIDS_TEETH = /رائد شعبان|ندى (الخميسي|الدميري)/;
+  const roomMemo = new Map();
+  function roomTag(li, txt) {
+    if (roomMemo.board !== board) { roomMemo.clear(); roomMemo.board = board; }
+    if (!roomMemo.has(txt)) roomMemo.set(txt, matchAthir(txt));
+    const d = roomMemo.get(txt), room = d ? String(d.room || "").trim() : "";
+    const kids = d && KIDS_TEETH.test(String(d.name));
+    const label = [kids ? "(أسنان أطفال)" : "", room ? `🚪 عيادة ${room}` : ""].filter(Boolean).join("  ");
+    let sp = li.querySelector(":scope > .saba-room");
+    if ((sp?.textContent || "") === label) return;
+    if (!label) { sp?.remove(); return; }
+    if (!sp) { sp = document.createElement("span"); sp.className = "saba-room"; sp.style.cssText = "display:inline-block;text-decoration:none;color:#003765;font-size:11.5px;font-weight:700;margin-inline-start:8px;background:#EAF6FC;border-radius:6px;padding:0 6px"; li.append(sp); }
+    sp.textContent = label;
+  }
   // القائمة لما تنفتح: كل اسم عليه خط + السبب صغير جنبه
   function paintList() {
     if (!board) return;
     for (const li of document.querySelectorAll(".select2-results__option, .chosen-results li, .select2-results li")) {
-      const tag = li.querySelector(":scope > .saba-why"), txt = (li.firstChild?.nodeType === 3 ? li.textContent.replace(tag?.textContent || "", "") : li.textContent.replace(tag?.textContent || "", "")).trim();
+      const tag = li.querySelector(":scope > .saba-why"), txt = [...li.childNodes].filter(n => !(n.nodeType === 1 && /saba-(why|room)/.test(n.className || ""))).map(n => n.textContent).join("").trim();
       if (!/\|/.test(txt)) continue;
+      roomTag(li, txt);
       const why = whyOf(txt);
       if ((li.dataset.sabaWhy || "") === why && (!why || tag)) continue;
       paint(li, why);
       tag?.remove();
       if (why) { const sp = document.createElement("span"); sp.className = "saba-why"; sp.textContent = "  ⛔ " + why; sp.style.cssText = "display:inline-block;text-decoration:none;color:#B4232A;font-size:11.5px;font-weight:600;margin-inline-start:8px;background:#FDECEC;border-radius:6px;padding:0 6px"; li.append(sp); }
     }
-    if (field) for (const o of field.options) { if (!/\|/.test(o.text)) continue; const why = whyOf(o.text.trim()); o.style.color = why ? "#B4232A" : ""; o.title = why ? "⛔ " + why : ""; }
+    if (field) for (const o of field.options) { if (!/\|/.test(o.text)) continue; const why = whyOf(o.text.trim()), rm = matchAthir(o.text.trim())?.room; o.style.color = why ? "#B4232A" : ""; o.title = [why ? "⛔ " + why : "", rm ? `عيادة ${rm}` : ""].filter(Boolean).join(" · "); }
   }
 
   /* ---------- البطاقة جنب خانة الطبيب ---------- */
