@@ -1239,6 +1239,9 @@
     return out;
   }
   /* (1.12.3) نفتح «👁» لكل صف (أحدث 3) ونقرأ التفاصيل (تواريخ الإجازة الحقيقية) ثم نرجع — ما نضغط غير العين */
+  // (1.12.4) زر الرجوع من صفحة تفاصيل الإجازة (👁 يفتح صفحة داخل الإطار، مو نافذة)
+  const srBackBtn = () => deepAll("button, a, [role=button], input[type=button]").filter(visible)
+    .find(b => { const t = norm(b.value || b.textContent || ""); return t.length < 25 && /(^|\s)(رجوع|الرجوع|عوده|العوده|اغلاق|الغاء الرجوع)(\s|$)/.test(t); });
   const srModal = () => deepAll("[role=dialog], mat-dialog-container, .modal.show, .modal.in, .p-dialog, .cdk-overlay-pane, .swal2-popup").filter(visible).pop() || null;
   function srEye(tr) {
     const cands = [...tr.querySelectorAll("button, a, [role=button], i, svg, img, span, mat-icon")].filter(visible);
@@ -1272,8 +1275,9 @@
         const x = m && [...m.querySelectorAll("button, a, [role=button], .close, [aria-label]")].filter(visible).find(b => /^(×|x|✕|إغلاق|اغلاق|رجوع|عودة|close|cancel|إلغاء)$/i.test(srClean(b)) || /close|dismiss|اغلاق|إغلاق/i.test(`${b.className} ${b.getAttribute("aria-label") || ""}`));
         if (x) x.click(); else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         for (let k = 0; k < 10 && srModal(); k++) await srWait(300);
-      } else if (how === "page") {
-        history.back();
+      } else if (how === "page" || how === "inline") {
+        const bk = srBackBtn();
+        if (bk) realClick(bk); else { out[out.length - 1].back = "no-back-btn"; break; }
         for (let k = 0; k < 30; k++) { await srWait(500); const rr = srRead(); if (rr && rr.rows.some(x => x.join(" ").includes(id))) break; }
       }
       if (!srRead()?.rows.some(x => x.join(" ").includes(id))) break;             // القائمة راحت (رجعنا لصفحة فاضية) — نكتفي
@@ -1352,7 +1356,8 @@
           let box = btn.parentElement; for (let k = 0; k < 8 && box && !box.querySelector("input"); k++) box = box.parentElement;
           inp = box ? [...box.querySelectorAll("input")].find(x => visible(x) && !x.disabled && !x.readOnly && /^(text|search|number|tel|)$/.test(x.type) && !isDate(x)) : null;
         }
-        diag = `${lab ? "L" : "-"}${inp ? "I" : "-"}${btn ? "B" : "-"} in=${deepAll("input").filter(visible).length} bt=${deepAll("button").filter(visible).length} ${location.hash.slice(0, 30)}`;
+        diag = `${lab ? "L" : "-"}${inp ? "I" : "-"}${btn ? "B" : "-"} in=${deepAll("input").filter(visible).length} bt=${deepAll("button").filter(visible).length} ${location.hash.slice(0, 30)} [${deepAll("button, a[role=button]").filter(visible).slice(0, 6).map(b => norm(b.textContent).slice(0, 15)).join("|")}] ${location.pathname.slice(0, 40)}`;
+        if (!inp && i >= 3 && (g.backs || 0) < 2) { const bk = srBackBtn(); if (bk) { realClick(bk); g.backs = (g.backs || 0) + 1; await srWait(2500); continue; } }   // (1.12.4) عالقين في صفحة تفاصيل → رجوع للقائمة
         if (inp && (btn || i >= 15)) {                                               // ما لقينا زر «بحث» → Enter في الخانة
           // نفضّي فلاتر البحث القديمة أول («إعادة تعيين») عشان ما يدوّر بتاريخ أو حالة من قبل
           const reset = textEls("إعادة تعيين").map(clickable).find(visible) || deepAll("button").find(b => visible(b) && /اعاده تعيين/.test(norm(b.textContent)));
