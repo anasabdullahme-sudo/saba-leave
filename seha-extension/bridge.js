@@ -50,6 +50,8 @@
 
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && Object.keys(ch).some(k => (k === "sabaDone" || k.startsWith("sabaDone_")) && ch[k].newValue)) forwardDone(); });
   // (1.12.0) نتيجة «فحص صحة» (كمبيوتر البيت) → اللوحة تكتبها والبوت يرسلها لأنس
+  // (1.12.6) خطوات البحث → اللوحة (عشان نعرف وين علق)
+  chrome.storage.onChanged.addListener((ch, area) => { const st = area === "local" && ch.sabaSearchSt?.newValue; if (st?.at && isBoard() && alive()) post({ type: "SABA_SEHA_STEP", at: st.at, step: String(st.step || "").slice(0, 300), t: st.t }); });
   // (1.12.3) نبض صحة → اللوحة (كمبيوتر البيت يكتبه للبوت)
   chrome.storage.onChanged.addListener((ch, area) => { const a = area === "local" && ch.sabaSehaAlive?.newValue; if (a && isBoard() && alive()) post({ type: "SABA_SEHA_ALIVE", ...a }); });
   addEventListener("message", e => { if (e.source === window && e.data?.type === "SABA_SEHA_ALIVE_Q" && isBoard()) chrome.storage.local.get("sabaSehaAlive", d => { if (d?.sabaSehaAlive && alive()) post({ type: "SABA_SEHA_ALIVE", ...d.sabaSehaAlive }); }); });

@@ -1234,8 +1234,9 @@
       await srWait(500);
     }
     const mine = r ? r.rows.filter(x => x.join(" ").includes(id)) : [];
+    srSt(g, `f:rows ${r ? r.rows.length : "-"} mine ${mine.length} ${Math.round((Date.now() - t0) / 1000)}s`);
     const out = { headers: r ? r.headers : [], rows: mine, ...(mine.length || !r ? {} : { note: "other-rows" }) };
-    if (g.detail && mine.length) out.details = await srDetails(id, Math.min(mine.length, 3));
+    if (g.detail && mine.length) out.details = await srDetails(id, Math.min(mine.length, 3), g);
     return out;
   }
   /* (1.12.3) نفتح «👁» لكل صف (أحدث 3) ونقرأ التفاصيل (تواريخ الإجازة الحقيقية) ثم نرجع — ما نضغط غير العين */
@@ -1251,7 +1252,7 @@
     if (!el) el = [...tr.children].pop()?.querySelector("i, svg, img, span, mat-icon") || null;
     return el ? (el.closest("button, a, [role=button]") || el) : null;
   }
-  async function srDetails(id, n) {
+  async function srDetails(id, n, g) {
     const out = [];
     for (let i = 0; i < n; i++) {
       let r = srRead(); const trs = r ? r.els.filter(tr => srClean(tr).includes(id)) : [];
@@ -1269,6 +1270,7 @@
         const t = deepText(); if (t !== txt0 && Math.abs(t.length - txt0.length) > 80) { await srWait(800); txt = deepText(); how = "inline"; break; }
       }
       out.push({ text: String(txt || "").replace(/\s+/g, " ").slice(0, 2500), how: how || "none" });
+      srSt(g, `f:eye ${i + 1}/${n} ${how || "none"} ${String(txt || "").length}`);
       // نرجع للقائمة
       if (how === "modal") {
         const m = srModal();
@@ -1313,7 +1315,9 @@
         await srWait(1200);
       }
       // الإجازات المرضية ← الهوية ← بحث، ونتأكد إنها تمّت (بعد تبديل الحساب صحة أحياناً تنقل للرئيسية متأخر وتشيل الصفحة)
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      const deadline = c.at + (c.mode === "status" ? (c.detail ? 200e3 : 120e3) : 90e3);
+      let last = "";
+      for (let attempt = 1; attempt <= 3 && Date.now() < deadline; attempt++) {
         if (/لا تملك الصلاحيات/.test(document.body.innerText)) { const home = textEls("الصفحة الرئيسية").find(visible); if (home) { realClick(home); await srWait(2000); } }
         if (!document.querySelector('iframe[src*="sickleave"]')) {               // مو في صفحة الإجازات المرضية → الخدمات ← الإجازات المرضية
           const find = async (txt, tries) => { for (let i = 0; i < tries; i++) { const el = textEls(txt).find(visible); if (el) return el; await srWait(250); } return null; };
@@ -1327,7 +1331,8 @@
         if (attempt === 1) toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
         srSt(c, "search");
         let st = "";
-        for (let i = 0; i < (c.mode === "status" ? (c.detail ? 420 : 160) : 50) && !/^(done|nofield|form-open|noperm)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
+        srSt(c, "search " + attempt);
+        for (let i = 0; i < (c.mode === "status" ? (c.detail ? 420 : 160) : 50) && Date.now() < deadline && !/^(done|nofield|form-open|noperm)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
         if (st === "noperm" && attempt < 3) {                                    // صفحة «لا تملك الصلاحيات» → الرئيسية ونعيد من الخدمات
           toastLocal("صحة قالت «لا تملك الصلاحيات» — أرجع للرئيسية وأعيد…");
           const home = textEls("الصفحة الرئيسية").find(visible);
@@ -1336,9 +1341,10 @@
           await srWait(2500); continue;
         }
         if (/^(done|nofield|form-open|noperm)/.test(st)) { if (st !== "done") srRes(c, { error: st }); return; }
+        last = st;
         await srWait(1500);                                                       // ما خلص — نعيد (الصفحة اتغيّرت تحتنا)
       }
-      srRes(c, { error: "timeout" });
+      srRes(c, { error: "timeout " + (last || "") });
       return srSt(c, "nofield timeout");
     } finally { srBusy = false; }
   }
@@ -1376,7 +1382,7 @@
           if (btn) realClick(btn);
           else { for (const type of ["keydown", "keypress", "keyup"]) inp.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })); try { inp.form?.requestSubmit?.(); } catch {} }
           await chrome.storage.local.set({ sabaSearchGo: { ...g, done: true } });
-          if (g.mode === "status") await srRes(g, await srResults(g));
+          if (g.mode === "status") { srSt(g, "f:clicked " + diag); await srRes(g, await srResults(g)); }
           return srSt(g, "done");
         }
         await srWait(400);
