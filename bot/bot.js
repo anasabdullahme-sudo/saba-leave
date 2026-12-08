@@ -24,7 +24,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.25.0";
+const VERSION = "2.25.1";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -805,8 +805,12 @@ async function sehaCheck(c, say) {
 const SEHA_ERR = { login: "صحة في كمبيوتر البيت مو مسجّلة دخول — ادخل فيها وبعدها اطلب مرة ثانية", "form-open": "فيه إجازة مفتوحة في صحة بكمبيوتر البيت — ما لمستها",
   account: "ما قدرت أبدّل الحساب في صحة", nav: "ما لقيت صفحة الإجازات المرضية", nofield: "ما لقيت خانة البحث في صحة", timeout: "صحة ما ردت (بطيئة) — جرّب مرة ثانية",
   "old-ext": "الأداة في كمبيوتر البيت قديمة — تحتاج 1.12.0", "no-ext": "الأداة مو شغّالة في كمبيوتر البيت", expired: "انتهى وقت الطلب (10 دقايق) — كمبيوتر البيت ما استلمه" };
+// (2.25.1) الحالة أول وبالخط العريض، ونشيل «نوع الهوية» و«رقم الهوية» (نفس اللي بحثنا فيه)
+const SEHA_ORDER_COL = [/حال/, /نوع الإجاز|نوع الاجاز/, /تاريخ/, /رمز|رقم الخدم/, /اسم/, /جوال/];
 const sehaRow = (H, row) => (row || []).map((v, i) => [String(H?.[i] || "").trim(), String(v || "").trim()])
-  .filter(([, v]) => v && v.length < 140).map(([h, v]) => h ? `• ${h}: ${v}` : `• ${v}`).join("\n");
+  .filter(([h, v]) => v && v.length < 140 && !/نوع الهوي|رقم الهوي/.test(h))
+  .map(p => [p, SEHA_ORDER_COL.findIndex(re => re.test(p[0]))]).sort((a, b) => (a[1] < 0 ? 99 : a[1]) - (b[1] < 0 ? 99 : b[1])).map(([p]) => p)
+  .map(([h, v]) => !h ? `• ${v}` : /حال/.test(h) ? `• ${h}: *${v}*` : `• ${h}: ${v}`).join("\n");
 function sehaText(x) {
   const R = x.result || {}, who = `${x.name ? x.name + " · " : ""}${x.idNumber}`, err = x.error || R.error;
   const tried = (R.tried || []).map(b => BR_AR[b] || b).join("، ");

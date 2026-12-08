@@ -1215,21 +1215,20 @@
   }
   const srLoading = () => deepAll("mat-spinner, mat-progress-spinner, .spinner, .loader, .loading, [role=progressbar], ngx-spinner, .ngx-spinner-overlay").some(visible);
   async function srResults(g) {
-    const before = JSON.stringify(srRead()), t0 = Date.now();
+    // (1.12.1) ما نقبل إلا صفوف فيها نفس الهوية — قبل كانت الجدول القديم (كل الطلبات) يُقرأ قبل ما توصل نتيجة البحث
+    const id = String(g.id), t0 = Date.now();
     await srWait(1500);
-    let r = null;
-    while (Date.now() - t0 < 30000) {
+    let r = null, empty = 0;
+    while (Date.now() - t0 < 40000) {
       r = srRead();
-      const hit = r && r.rows.some(x => x.join(" ").includes(String(g.id)));
       if (!srLoading()) {
-        if (hit || (r && JSON.stringify(r) !== before)) break;
-        if (!r && Date.now() - t0 > 5000 && /لا توجد|لا يوجد|no data|no records|لم يتم العثور|لا يوجد نتائج/i.test(deepText())) break;
+        if (r && r.rows.some(x => x.join(" ").includes(id))) break;
+        if (!r && /لا توجد|لا يوجد|no data|no records|لم يتم العثور|لا يوجد نتائج/i.test(deepText())) { if (++empty >= 3) break; } else empty = 0;
       }
       await srWait(500);
     }
-    if (!r && Date.now() - t0 >= 30000) return { error: "timeout" };
-    const rows = r ? r.rows : [], mine = rows.filter(x => x.join(" ").includes(String(g.id)));
-    return { headers: r ? r.headers : [], rows: mine.length ? mine : rows };
+    const mine = r ? r.rows.filter(x => x.join(" ").includes(id)) : [];
+    return { headers: r ? r.headers : [], rows: mine, ...(mine.length || !r ? {} : { note: "other-rows" }) };
   }
   const accHas = acc => !!acc && norm(currentAccountText() || "").includes(norm(acc.key));
   async function switchAcc(acc) {
@@ -1274,7 +1273,7 @@
         if (attempt === 1) toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
         srSt(c, "search");
         let st = "";
-        for (let i = 0; i < (c.mode === "status" ? 110 : 50) && !/^(done|nofield|form-open)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
+        for (let i = 0; i < (c.mode === "status" ? 160 : 50) && !/^(done|nofield|form-open)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
         if (/^(done|nofield|form-open)/.test(st)) { if (st !== "done") srRes(c, { error: st }); return; }
         await srWait(1500);                                                       // ما خلص — نعيد (الصفحة اتغيّرت تحتنا)
       }
