@@ -1327,8 +1327,15 @@
         if (attempt === 1) toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
         srSt(c, "search");
         let st = "";
-        for (let i = 0; i < (c.mode === "status" ? (c.detail ? 420 : 160) : 50) && !/^(done|nofield|form-open)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
-        if (/^(done|nofield|form-open)/.test(st)) { if (st !== "done") srRes(c, { error: st }); return; }
+        for (let i = 0; i < (c.mode === "status" ? (c.detail ? 420 : 160) : 50) && !/^(done|nofield|form-open|noperm)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
+        if (st === "noperm" && attempt < 3) {                                    // صفحة «لا تملك الصلاحيات» → الرئيسية ونعيد من الخدمات
+          toastLocal("صحة قالت «لا تملك الصلاحيات» — أرجع للرئيسية وأعيد…");
+          const home = textEls("الصفحة الرئيسية").find(visible);
+          if (home) realClick(home); else location.hash = "#/Dashboard";
+          for (let k = 0; k < 20 && document.querySelector('iframe[src*="sickleave"]'); k++) await srWait(300);
+          await srWait(2500); continue;
+        }
+        if (/^(done|nofield|form-open|noperm)/.test(st)) { if (st !== "done") srRes(c, { error: st }); return; }
         await srWait(1500);                                                       // ما خلص — نعيد (الصفحة اتغيّرت تحتنا)
       }
       srRes(c, { error: "timeout" });
@@ -1343,6 +1350,8 @@
         const t = norm(deepText());
         // فيه إجازة مفتوحة (ممكن موظف في نصها) → ما نضغط «رجوع» ونضيّع شغله
         if (isFormPage(t)) { srSt(g, "form-open"); await chrome.storage.local.set({ sabaSearchGo: { ...g, done: true } }); return; }
+        // (1.12.5) «لا تملك الصلاحيات لإتمام العملية» داخل الإطار (يصير بعد تبديل الحساب) → الإطار العلوي يرجع للرئيسية ويعيد
+        if (/لا تملك الصلاحيات/.test(t)) { if (i >= 4) { srSt(g, "noperm"); return; } await srWait(500); continue; }
         const btn = textEls("بحث").map(clickable).find(el => visible(el) && /^(BUTTON|A|INPUT)$/.test(el.tagName))
           || deepAll("button, input[type=submit], input[type=button], a, [role=button]").find(b => visible(b) && norm(b.value || b.textContent) === "بحث");
         // خانة الهوية: من العنوان («رقم هوية / إقامة المريض /المرافق»)، ولو ما لقيناه: أول خانة نص في نموذج البحث (هي أول خانة فوق يمين)
