@@ -24,7 +24,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.25.1";
+const VERSION = "2.26.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -700,6 +700,92 @@ async function groupRoute(m) {
   if (await isEcgGroup(m.key?.remoteJid).catch(() => false)) return ecgGroup(m);
   return handleGroupMessage(m);
 }
+/* ---------- (2.26.0) صحة تفصيلي: نفتح «👁» ونطابق تاريخ الإجازة مع طلبنا ---------- */
+// تواريخنا «DD/MM/YYYY» ← ميلادي ISO + هجري (أم القرى) عشان نلقاها في تفاصيل صحة بأي صيغة
+const isoOfDmy = s => { const m = latin(String(s || "")).match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : ""; };
+const HIJ = new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" });
+const hijriOf = iso => { try { const p = HIJ.formatToParts(new Date(iso + "T12:00:00Z")), g = t => p.find(x => x.type === t)?.value || ""; return `${g("year")}-${g("month")}-${g("day")}`; } catch { return ""; } };
+const isoAdd = (iso, n) => new Date(Date.parse(iso + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+// الهجري ±يوم (تقويم صحة ممكن يختلف يوم عن أم القرى)
+const ourDates = r => { const iso = isoOfDmy(r.type === "attendance" ? (r.visitDate || r.leaveStart) : r.leaveStart); return iso ? [iso, ...[-1, 0, 1].map(n => hijriOf(isoAdd(iso, n)))].filter(Boolean) : []; };
+function datesIn(text) {
+  const t = latin(String(text || "")).replace(/[\/.]/g, "-"), out = new Set();
+  for (const m of t.matchAll(/(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g)) out.add(`${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`);
+  for (const m of t.matchAll(/(?<!\d)(\d{1,2})-(\d{1,2})-(\d{4})(?!\d)/g)) out.add(`${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`);
+  return [...out];
+}
+const sehaKind = st => /بانتظار|قيد التدقيق|قيد المراجع/.test(st) ? "wait" : /معاد/.test(st) ? "returned" : /مدقق|معتمد|تم التدقيق|مقبول|تم الاعتماد|صادر/.test(st) ? "ok" : /مرفوض|ملغ/.test(st) ? "rejected" : "unknown";
+const SEHA_KIND_AR = { wait: "⏳ بانتظار التدقيق", ok: "✅ مدققة", returned: "↩️ معادة للمدخل", rejected: "⛔ مرفوضة/ملغاة", unknown: "❔" };
+// نتيجة الفحص + طلبنا → وش نسوي
+function sehaVerdict(x, r) {
+  if (!x || x.status !== "done") return { kind: "error" };
+  const R = x.result || {}, hit = (R.hits || [])[0];
+  if (!hit) return R.error ? { kind: "error" } : { kind: "missing" };
+  const si = (hit.headers || []).findIndex(h => /حال/.test(h));
+  const rows = (hit.rows || []).map((row, i) => ({ cells: row.cells || [], det: (hit.details || [])[i]?.text || "" }));
+  const withDet = rows.filter(z => z.det && datesIn(z.det).length);
+  if (!withDet.length) return { kind: "unknown" };                                     // ما قدرنا نقرأ التفاصيل → ما نحكم
+  const our = ourDates(r);
+  const m = our.length ? withDet.find(z => datesIn(z.det).some(d => our.includes(d))) : null;
+  if (!m) return rows.length > withDet.length ? { kind: "unknown" } : { kind: "missing", other: true };   // فيه إجازات بتواريخ ثانية بس
+  const st = si >= 0 ? m.cells[si] : (m.det.match(/(بانتظار[^\s]*\s*\S+|معاد[^\s]*\s*\S+|مدقق\S*|معتمد\S*)/) || [])[0] || "";
+  return { kind: sehaKind(st || m.det), st, dates: datesIn(m.det) };
+}
+/* البوت يكتب طلب الفحص وينتظر النتيجة (للاستفسارات التلقائية) */
+async function runSehaCheck(p, waitMs = 240e3) {
+  const ref = await db.collection("sehaCheck").add({ ...p, status: "queued", notified: p.auto ? true : false, at: TS() });
+  return new Promise(res => {
+    let un = () => {};
+    const t = setTimeout(() => { un(); res(null); }, waitMs);
+    un = ref.onSnapshot(s => { const x = s.data(); if (x && (x.status === "done" || x.status === "error")) { clearTimeout(t); un(); res(x); } }, () => { clearTimeout(t); res(null); });
+  });
+}
+// كمبيوتر البيت جاهز؟ (صفحة الموظفين ?checker=on + الأداة 1.12.3+ + صحة مسجّلة دخول) — نبض كل 3 دقائق
+let sehaAlive = { at: 0, ok: false };
+function watchSehaAlive() { db.doc("sehaAlive/home").onSnapshot(s => { const x = s.data() || {}; sehaAlive = { at: ms(x.at), ok: !!x.ok, acct: x.acct || "" }; }, () => {}); }
+const sehaReady = () => sehaAlive.ok && Date.now() - sehaAlive.at < 8 * 60e3;
+const autoBusy = new Map(), autoCache = new Map();
+/* أول ما يجي استفسار عن طلب «تم الرفع»: نتأكد من صحة (بالتاريخ) ← تذكير الطبيب / «ادخل صحتي» / نرجّعها للانتظار
+   true = انرد عليه وخلصنا (ما تنحط في قائمة الاستفسارات) · false = نكمل الطريقة العادية */
+async function autoSeha(doc, r, jid, senderPhone, hi, text) {
+  const key = doc.id;
+  if (autoBusy.has(key)) return true;                                 // للحين نفحص — ما نرد مرتين
+  let x = autoCache.get(key)?.at > Date.now() - 20 * 60e3 ? autoCache.get(key).x : null;
+  if (!x) {
+    autoBusy.set(key, 1);
+    try {
+      await reply(jid, `${hi} 🌷 لحظة أتأكد من منصة صحة… ⏳`, senderPhone);
+      x = await runSehaCheck({ idNumber: String(r.idNumber || ""), accounts: [r.branch || "bawadi"], name: r.patientName || "", ref: r.ref || "", reqId: key, auto: true, detail: true, leaveStart: r.leaveStart || r.visitDate || "" });
+    } finally { autoBusy.delete(key); }
+    if (x) autoCache.set(key, { at: Date.now(), x });
+  }
+  const v = sehaVerdict(x, r), ref = r.ref || "";
+  log.info({ ref, kind: v.kind, st: v.st }, "صحة: استفسار تلقائي");
+  const mark = extra => doc.ref.update({ sehaState: v.kind, sehaStatus: v.st || "", sehaCheckedAt: TS(), ...extra }).catch(e => log.warn({ err: String(e?.message || e) }, "صحة: تحديث الطلب"));
+  const back = () => mark({ status: "pending", doneAt: null, doneBy: null, reopenN: FieldValue.increment(1), doneNotifiedAt: FieldValue.delete(), openedBy: "", openedAt: null,
+    inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: String(text || "").slice(0, 160) });
+  if (v.kind === "wait") {
+    await remindDoctor(doc, r, false).catch(() => {});
+    await mark({});
+    await reply(jid, `${hi} 🌷\nإجازتك${ref ? ` (${ref})` : ""} مرفوعة على منصة صحة وحالتها *بانتظار تدقيق الطبيب* — أرسلنا له تذكير يعتمدها، وأول ما تنعتمد بتلقاها في تطبيق «صحتي».`, senderPhone);
+    return true;
+  }
+  if (v.kind === "ok") {
+    await mark({});
+    await reply(jid, `${hi} 🌷\nإجازتك${ref ? ` (${ref})` : ""} مرفوعة ومدقّقة على منصة صحة ✅\nادخل تطبيق «صحتي» ← الإجازات المرضية وبتلقاها.`, senderPhone);
+    return true;
+  }
+  if (v.kind === "returned" || v.kind === "missing") {
+    await back();
+    dmAdmin(v.kind === "returned" ? `↩️ صحة رجّعت إجازة ${ref} (${r.patientName || ""}) «معادة للمدخل» — رجّعتها للانتظار في الموقع.`
+      : `🔄 ${ref} (${r.patientName || ""}) سأل عنها وما لقيتها في صحة${v.other ? " (فيه إجازات بتواريخ ثانية بس)" : ""} — رجّعتها للانتظار في الموقع.`).catch(() => {});
+    await reply(jid, v.kind === "returned"
+      ? `${hi} 🌷\nفيه ملاحظة من منصة صحة على إجازتك${ref ? ` (${ref})` : ""}، الفريق يراجعها ويرفعها من جديد، وبتوصلك رسالة أول ما تنرفع.`
+      : `${hi} 🌷\nتأكدنا من منصة صحة وإجازتك${ref ? ` (${ref})` : ""} للحين ما ظهرت فيها — رجّعناها للفريق يرفعها الحين، وبتوصلك رسالة أول ما تنرفع.`, senderPhone);
+    return true;
+  }
+  return false;                                                       // ما قدرنا نتأكد (صحة طلعت/بطيئة/ما انفتحت التفاصيل) → الطريقة العادية
+}
 /* ---------- (2.25.0) قائمة أنس: يرسل هوية / رقم ملف / جوال (أو يعيد توجيه رسالة الكول سنتر) → تصويت بالضغط ----------
    الموقع · صحة (من كمبيوتر البيت) · ECG · بانوراما · تذكير الطبيب · تأكيد للمراجع */
 const MENU = { site: "📄 الإجازة في الموقع", seha: "🏥 الإجازة في صحة", ecg: "🩺 ECG", pano: "🦷 بانوراما", remind: "🔔 ذكّر الطبيب", ok: "✅ أكّد للمراجع إنها مرفوعة" };
@@ -743,7 +829,7 @@ async function adminMenu(m, jid, text) {
   const head = [`🔎 ${name || "مراجع"}`, [id && `🪪 ${id}`, file && `📁 ${file}`, !id && !file && n.phone && `📱 ${n.phone}`].filter(Boolean).join(" · "),
     d0 ? `${r.ref || ""} · ${BR_AR[r.branch] || ""} · ${r.status === "done" ? "مرفوعة" : r.status === "held" ? "معلّقة" : "بالانتظار"}${docs.length > 1 ? ` (+${docs.length - 1} طلب)` : ""}` : "ما فيه إجازة بالموقع"].filter(Boolean).join("\n");
   if (opts.length < 2) { await sock.sendMessage(jid, { text: `${head}\n\nما لقيت شي بهالرقم في الموقع.` }, { quoted: m }); return true; }
-  await sendPoll(jid, head, opts, "menu", { id, file, phone: n.phone, reqIds: docs.slice(0, 3).map(d => d.id), reqId: d0?.id || "", branch: r.branch || "", name, ref: r.ref || "" }, m);
+  await sendPoll(jid, head, opts, "menu", { id, file, phone: n.phone, reqIds: docs.slice(0, 3).map(d => d.id), reqId: d0?.id || "", branch: r.branch || "", name, ref: r.ref || "", type: r.type || "", leaveStart: r.leaveStart || "", visitDate: r.visitDate || "" }, m);
   log.info({ id, file, n: docs.length }, "قائمة أنس");
   return true;
 }
@@ -795,7 +881,7 @@ const SEHA_ORDER = ["bawadi", "haramain", "watanak", "tala", "sulaimaniyah"];
 async function sehaCheck(c, say) {
   if (!c.id) return say("أحتاج رقم الهوية عشان أدوّر في صحة.");
   const accounts = c.branch ? [c.branch] : SEHA_ORDER;
-  const ref = await db.collection("sehaCheck").add({ idNumber: c.id, accounts, name: c.name || "", ref: c.ref || "", status: "queued", notified: false, at: TS() });
+  const ref = await db.collection("sehaCheck").add({ idNumber: c.id, accounts, name: c.name || "", ref: c.ref || "", detail: true, type: c.type || "", leaveStart: c.leaveStart || "", visitDate: c.visitDate || "", status: "queued", notified: false, at: TS() });
   await say(`🏥 أدوّر على ${c.id} في صحة من كمبيوتر البيت ${accounts.length > 1 ? "(ما فيه طلب بالموقع — بجرب كل الحسابات، ياخذ دقايق)" : `(حساب ${BR_AR[c.branch] || c.branch})`}…`);
   setTimeout(async () => {
     const s = await ref.get().catch(() => null);
@@ -804,7 +890,7 @@ async function sehaCheck(c, say) {
 }
 const SEHA_ERR = { login: "صحة في كمبيوتر البيت مو مسجّلة دخول — ادخل فيها وبعدها اطلب مرة ثانية", "form-open": "فيه إجازة مفتوحة في صحة بكمبيوتر البيت — ما لمستها",
   account: "ما قدرت أبدّل الحساب في صحة", nav: "ما لقيت صفحة الإجازات المرضية", nofield: "ما لقيت خانة البحث في صحة", timeout: "صحة ما ردت (بطيئة) — جرّب مرة ثانية",
-  "old-ext": "الأداة في كمبيوتر البيت قديمة — تحتاج 1.12.0", "no-ext": "الأداة مو شغّالة في كمبيوتر البيت", expired: "انتهى وقت الطلب (10 دقايق) — كمبيوتر البيت ما استلمه" };
+  "old-ext": "الأداة في كمبيوتر البيت قديمة — حدّثها (اضغط ↻ عليها في chrome://extensions)", "no-ext": "الأداة مو شغّالة في كمبيوتر البيت", expired: "انتهى وقت الطلب (10 دقايق) — كمبيوتر البيت ما استلمه" };
 // (2.25.1) الحالة أول وبالخط العريض، ونشيل «نوع الهوية» و«رقم الهوية» (نفس اللي بحثنا فيه)
 const SEHA_ORDER_COL = [/حال/, /نوع الإجاز|نوع الاجاز/, /تاريخ/, /رمز|رقم الخدم/, /اسم/, /جوال/];
 const sehaRow = (H, row) => (row || []).map((v, i) => [String(H?.[i] || "").trim(), String(v || "").trim()])
@@ -817,9 +903,18 @@ function sehaText(x) {
   if (err && !(R.hits || []).length) return `🏥 ${who}\n❌ ${SEHA_ERR[String(err).split(" ")[0]] || err}${tried ? `\n(دوّرت في: ${tried})` : ""}`;
   const hits = R.hits || [];
   if (!hits.length) return `🏥 ${who}\nما فيه إجازة بهالهوية في صحة${tried ? ` (دوّرت في: ${tried})` : ""}.`;
-  return [`🏥 ${who} — من صحة:`, ...hits.flatMap(h => (h.rows || []).slice(0, 6).map(row => `\n🏢 حساب ${BR_AR[h.account] || h.account}\n${sehaRow(h.headers, row.cells)}`))].join("\n");
+  const our = ourDates(x);
+  return [`🏥 ${who} — من صحة:`, ...hits.flatMap(h => (h.rows || []).slice(0, 6).map((row, i) => {
+    const det = (h.details || [])[i], ds = det?.text ? datesIn(det.text) : [];
+    const dl = !det ? "" : !ds.length ? "\n👁 ما قدرت أقرأ تواريخ التفاصيل" : `\n👁 تواريخ داخل الإجازة: ${ds.slice(0, 4).join(" · ")}${our.length ? (ds.some(d => our.includes(d)) ? "\n✅ نفس تاريخ طلبنا" : "\n⚠️ مو نفس تاريخ طلبنا") : ""}`;
+    return `\n🏢 حساب ${BR_AR[h.account] || h.account}\n${sehaRow(h.headers, row.cells)}${dl}`;
+  }))].join("\n");
 }
 function watchSehaChecks() {
+  const purge = () => db.collection("sehaCheck").where("at", "<", new Date(Date.now() - 864e5)).limit(200).get()
+    .then(s => Promise.all(s.docs.map(d => d.ref.delete()))).catch(e => log.warn({ err: String(e?.message || e) }, "sehaCheck: تنظيف"));
+  setTimeout(purge, 60e3); setInterval(purge, 6 * 3600e3);
+  watchSehaAlive();
   db.collection("sehaCheck").where("notified", "==", false).onSnapshot(s => {
     for (const d of s.docs) {
       const x = d.data(), age = Date.now() - (ms(x.at) || Date.now());
@@ -894,7 +989,10 @@ async function onIncoming(m) {
     const idM = t.match(/\b[12]\d{9}\b/);
     if (idM && senderPhone) {
       const s = await db.collection("requests").where("idNumber", "==", idM[0]).get();
-      doc = s.docs.filter(d => normPhone(d.get("phone")) === senderPhone).sort((a, b) => ms(b.get("createdAt")) - ms(a.get("createdAt")))[0] || null;
+      const byNew = (a, b) => ms(b.get("createdAt")) - ms(a.get("createdAt"));
+      doc = s.docs.filter(d => normPhone(d.get("phone")) === senderPhone).sort(byNew)[0] || null;
+      // (2.26.0) يسأل من رقم ثاني (قريب/مرافق): نقبل الهوية للطلبات المعلّقة/المرفوعة — الرد (ورابط التعديل) يروح لنفس الرقم اللي سأل
+      if (!doc) doc = s.docs.filter(d => ["held", "done"].includes(d.get("status"))).sort(byNew)[0] || null;
     }
   }
   if (!doc && senderPhone && /^05\d{8}$/.test(senderPhone)) {
@@ -928,12 +1026,17 @@ async function onIncoming(m) {
   const kind = TYPE_AR[r.type] || "طلبك";
   // طلب له أكثر من 24 ساعة وللحين يسأل → البوت يرد عادي، ونسخة للمسؤول يشيك ويرد بنفسه
   const ageH = (now - ms(r.createdAt)) / 3600e3;
-  if (ageH > 24 && !it.social && relayOn() && !isAdminPhone(senderPhone)) {
+  if (ageH > 24 && !it.social && relayOn() && !isAdminPhone(senderPhone) && !(r.status === "done" && sehaReady())) {
     const ST = { pending: "بالانتظار (ما انرفع)", held: "معلّق", done: "انرفع على صحة" + (r.sehaRef ? " — " + r.sehaRef : "") + " (ينتظر اعتماد الطبيب)" };
     const age = ageH < 48 ? Math.round(ageH) + " ساعة" : Math.round(ageH / 24) + " أيام";
     await relay({ ack: false, note: `⏰ طلب ${r.ref || ""} له ${age} — الحالة: ${ST[r.status] || r.status}${r.status === "held" && r.holdNote ? " (" + String(r.holdNote).slice(0, 80) + ")" : ""}${who}` }).catch(e => log.warn({ err: String(e?.message || e) }, "تحويل طلب قديم"));
   }
   const flag = () => doc.ref.update({ inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: (text || "📎 أرسل ملف/صورة").slice(0, 160) }).catch(() => {});
+  // (2.26.0) استفسار عن طلب «تم الرفع» وكمبيوتر البيت جاهز → نتأكد من صحة أول ونرد (ما تنحط في قائمة الاستفسارات)
+  if (r.status === "done" && !it.social && !isAdminPhone(senderPhone) && sehaReady()) {
+    const handled = await autoSeha(doc, r, jid, senderPhone, hi, text).catch(e => { log.warn({ err: String(e?.stack || e) }, "صحة: استفسار تلقائي"); return false; });
+    if (handled) { remember(ck, "user", text || "(صورة)"); return; }
+  }
 
   // ---- عنده تعديل مطلوب؟
   let fix = null, fref = null;

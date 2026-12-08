@@ -497,7 +497,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastTxt"></span><button id="toastBtn" hidden></button></div>
 
 <script type="module">
-import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX } from "./shared.js?v=20261208a";
+import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX } from "./shared.js?v=20261208b";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -625,13 +625,13 @@ const CHECKER_K = "saba_seha_checker";
 const CHECKER = (() => { try { const q = new URLSearchParams(location.search).get("checker"); if (q === "on") localStorage.setItem(CHECKER_K, "1"); if (q === "off") localStorage.removeItem(CHECKER_K); return localStorage.getItem(CHECKER_K) === "1"; } catch { return false; } })();
 const chkQ = new Map(); let chkBusy = false, chkOn = false;
 const vnum = v => String(v || "0").split(".").map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
-function sehaStatusOnce(id, account, name, ref) {
+function sehaStatusOnce(id, account, name, ref, detail) {
   return new Promise(res => {
     const at = Date.now();
     const on = e => { if (e.source !== window || e.data?.type !== "SABA_SEHA_STATUS_RES" || e.data.at !== at) return; removeEventListener("message", on); clearTimeout(t); res(e.data); };
-    const t = setTimeout(() => { removeEventListener("message", on); res({ error: "timeout" }); }, 150e3);
+    const t = setTimeout(() => { removeEventListener("message", on); res({ error: "timeout" }); }, detail ? 240e3 : 150e3);
     addEventListener("message", on);
-    window.postMessage({ type: "SABA_SEHA_SEARCH", id, account, ref, name, at, mode: "status" }, location.origin);
+    window.postMessage({ type: "SABA_SEHA_SEARCH", id, account, ref, name, at, mode: "status", detail: !!detail }, location.origin);
   });
 }
 async function runChecks() {
@@ -644,15 +644,16 @@ async function runChecks() {
       if (Date.now() - (x.at || 0) > 10 * 60e3) { await done({ status: "error", error: "expired" }); continue; }
       for (let i = 0; i < 10 && !extVersion; i++) await new Promise(r => setTimeout(r, 500));
       if (!extVersion) { await done({ status: "error", error: "no-ext" }); continue; }
-      if (vnum(extVersion) < vnum("1.12.0")) { await done({ status: "error", error: "old-ext" }); continue; }
+      if (vnum(extVersion) < vnum(x.detail ? "1.12.3" : "1.12.0")) { await done({ status: "error", error: "old-ext" }); continue; }
       const tried = [], hits = []; let error = "";
       for (const b of x.accounts || []) {
         const acc = SEHA_ACCOUNTS[b]; if (!acc) continue;
         tried.push(b);
-        const r = await sehaStatusOnce(String(x.idNumber), acc, x.name || "", x.ref || "");
+        const r = await sehaStatusOnce(String(x.idNumber), acc, x.name || "", x.ref || "", x.detail);
         if (r.error) { error = String(r.error); if (/^(login|form-open)/.test(error)) break; continue; }
         error = "";
-        if (r.rows?.length) { hits.push({ account: b, headers: (r.headers || []).map(String).slice(0, 20), rows: r.rows.slice(0, 10).map(c => ({ cells: (c || []).map(v => String(v).slice(0, 200)).slice(0, 20) })) }); break; }
+        if (r.rows?.length) { hits.push({ account: b, headers: (r.headers || []).map(String).slice(0, 20), rows: r.rows.slice(0, 10).map(c => ({ cells: (c || []).map(v => String(v).slice(0, 200)).slice(0, 20) })),
+          details: (r.details || []).slice(0, 3).map(d => ({ text: String(d?.text || "").slice(0, 2500), how: String(d?.how || d?.err || "") })) }); break; }
       }
       await done({ status: hits.length || !error ? "done" : "error", result: { tried, hits, ...(error ? { error } : {}) }, ...(!hits.length && error ? { error } : {}) });
     }
@@ -665,6 +666,21 @@ function startChecker() {
   b.style.cssText = "position:fixed;bottom:10px;left:10px;z-index:50;background:#EDE5FF;color:#4B2FB0;border-radius:10px;padding:5px 10px;font-size:12px;font-weight:600;box-shadow:0 1px 4px #0002";
   document.body.append(b);
   api.watchSehaChecks(list => { list.forEach(x => chkQ.set(x.id, x)); runChecks(); });
+  // (2.26.0) نبض للبوت كل 3 دقائق: جاهز = الأداة 1.12.3+ وصحة مفتوحة ومسجّلة دخول (آخر نبض منها أقل من 3 دقائق)
+  let sAlive = null, lastBeat = "";
+  addEventListener("message", e => { if (e.source === window && e.data?.type === "SABA_SEHA_ALIVE") sAlive = e.data; });
+  const beat = () => {
+    window.postMessage({ type: "SABA_SEHA_ALIVE_Q" }, location.origin);
+    setTimeout(() => {
+      const ok = !!(extVersion && vnum(extVersion) >= vnum("1.12.3") && sAlive && Date.now() - sAlive.at < 3 * 60e3 && sAlive.acct && !sAlive.login);
+      b.textContent = ok ? "🏠 فحص صحة للواتساب شغّال" : "🏠 فحص صحة: " + (!extVersion || vnum(extVersion) < vnum("1.12.3") ? "الأداة تحتاج تحديث" : !sAlive || Date.now() - sAlive.at >= 3 * 60e3 ? "افتح صحة" : "سجّل دخول صحة");
+      b.style.background = ok ? "#EDE5FF" : "#FFF4E5"; b.style.color = ok ? "#4B2FB0" : "#9A5B00";
+      const sig = ok + "|" + (sAlive?.acct || "");
+      api.sehaHeartbeat?.({ ok, ext: extVersion || "", acct: String(sAlive?.acct || "").slice(0, 120) }).catch(e => console.warn("sehaAlive", e));
+      lastBeat = sig;
+    }, 1500);
+  };
+  setTimeout(beat, 5000); setInterval(beat, 3 * 60e3);
 }
 function start() {
   if (S.unsub) return;

@@ -1200,17 +1200,23 @@
   const srWait = ms => new Promise(r => setTimeout(r, ms));
   const srFresh = c => !!c && c.at && Date.now() - c.at < SR_MAX && !c.done;
   const srSt = (c, step) => chrome.storage.local.set({ sabaSearchSt: { at: c.at, step, t: Date.now() } });
+  // (1.12.3) نبض صحة: الصفحة مفتوحة ومسجّلة دخول؟ (كمبيوتر البيت يقول للبوت إنه جاهز يفحص الاستفسارات)
+  if (TOP && /(^|\.)seha\.sa$/i.test(location.hostname) && !/sickleave/i.test(location.hostname)) {
+    const beat = () => { try { if (chrome.runtime?.id) chrome.storage.local.set({ sabaSehaAlive: { at: Date.now(), acct: String(currentAccountText() || "").slice(0, 120), login: /Account\/Login/i.test(location.hash) } }); } catch { /* الأداة انعادت */ } };
+    setTimeout(beat, 4000); setInterval(beat, 60000);
+  }
   // (1.12.0) وضع «حالة» (فحص صحة للواتساب من كمبيوتر البيت): النتيجة ترجع للوحة بدل ما نوقف للموظف
   const srRes = (c, o) => c?.mode === "status" ? chrome.storage.local.set({ sabaSearchRes: { at: c.at, ...o, t: Date.now() } }) : null;
   const srClean = el => String(el?.innerText || el?.textContent || "").replace(/\s+/g, " ").trim();
   function srRead() {
     for (const tb of deepAll("table").filter(visible)) {
-      const rows = [...tb.querySelectorAll("tbody tr")].map(tr => [...tr.children].map(srClean)).filter(r => r.join("").trim() && r.length > 1);
-      if (rows.length) { let H = [...tb.querySelectorAll("thead th, thead td")].map(srClean); if (!H.length) H = [...tb.querySelectorAll("tr th")].map(srClean); return { headers: H, rows }; }
+      const trs = [...tb.querySelectorAll("tbody tr")].filter(tr => tr.children.length > 1 && srClean(tr));
+      const rows = trs.map(tr => [...tr.children].map(srClean));
+      if (rows.length) { let H = [...tb.querySelectorAll("thead th, thead td")].map(srClean); if (!H.length) H = [...tb.querySelectorAll("tr th")].map(srClean); return { headers: H, rows, els: trs }; }
     }
     const CELL = "[role=cell], [role=gridcell], mat-cell, .mat-cell, .mat-mdc-cell";
     const rws = deepAll("[role=row], mat-row, .mat-row, .mat-mdc-row").filter(r => visible(r) && r.querySelector(CELL));
-    if (rws.length) return { headers: deepAll("[role=columnheader], mat-header-cell, .mat-header-cell, .mat-mdc-header-cell").filter(visible).map(srClean), rows: rws.map(r => [...r.querySelectorAll(CELL)].map(srClean)) };
+    if (rws.length) return { headers: deepAll("[role=columnheader], mat-header-cell, .mat-header-cell, .mat-mdc-header-cell").filter(visible).map(srClean), rows: rws.map(r => [...r.querySelectorAll(CELL)].map(srClean)), els: rws };
     return null;
   }
   const srLoading = () => deepAll("mat-spinner, mat-progress-spinner, .spinner, .loader, .loading, [role=progressbar], ngx-spinner, .ngx-spinner-overlay").some(visible);
@@ -1228,7 +1234,51 @@
       await srWait(500);
     }
     const mine = r ? r.rows.filter(x => x.join(" ").includes(id)) : [];
-    return { headers: r ? r.headers : [], rows: mine, ...(mine.length || !r ? {} : { note: "other-rows" }) };
+    const out = { headers: r ? r.headers : [], rows: mine, ...(mine.length || !r ? {} : { note: "other-rows" }) };
+    if (g.detail && mine.length) out.details = await srDetails(id, Math.min(mine.length, 3));
+    return out;
+  }
+  /* (1.12.3) نفتح «👁» لكل صف (أحدث 3) ونقرأ التفاصيل (تواريخ الإجازة الحقيقية) ثم نرجع — ما نضغط غير العين */
+  const srModal = () => deepAll("[role=dialog], mat-dialog-container, .modal.show, .modal.in, .p-dialog, .cdk-overlay-pane, .swal2-popup").filter(visible).pop() || null;
+  function srEye(tr) {
+    const cands = [...tr.querySelectorAll("button, a, [role=button], i, svg, img, span, mat-icon")].filter(visible);
+    const sig = el => `${el.className?.baseVal ?? el.className ?? ""} ${el.getAttribute?.("title") || ""} ${el.getAttribute?.("aria-label") || ""} ${el.getAttribute?.("mattooltip") || ""} ${el.getAttribute?.("src") || ""} ${el.tagName === "MAT-ICON" ? el.textContent : ""}`;
+    let el = cands.find(e => /eye|view|visibility|عرض|تفاصيل|preview|show/i.test(sig(e)));
+    if (!el) el = cands.filter(e => /^(BUTTON|A)$/.test(e.tagName) || e.getAttribute?.("role") === "button").pop();
+    if (!el) el = [...tr.children].pop()?.querySelector("i, svg, img, span, mat-icon") || null;
+    return el ? (el.closest("button, a, [role=button]") || el) : null;
+  }
+  async function srDetails(id, n) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      let r = srRead(); const trs = r ? r.els.filter(tr => srClean(tr).includes(id)) : [];
+      const tr = trs[i]; if (!tr) break;
+      const eye = srEye(tr); if (!eye) { out.push({ err: "no-eye" }); break; }
+      const url0 = location.href, txt0 = deepText();
+      eye.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); eye.click();
+      let txt = "", how = "", t0 = Date.now();
+      while (Date.now() - t0 < 15000) {
+        await srWait(500);
+        if (srLoading()) continue;
+        const m = srModal();
+        if (m && srClean(m).length > 30) { await srWait(800); txt = srClean(srModal() || m); how = "modal"; break; }
+        if (location.href !== url0) { await srWait(1500); if (!srLoading()) { txt = deepText(); how = "page"; break; } }
+        const t = deepText(); if (t !== txt0 && Math.abs(t.length - txt0.length) > 80) { await srWait(800); txt = deepText(); how = "inline"; break; }
+      }
+      out.push({ text: String(txt || "").replace(/\s+/g, " ").slice(0, 2500), how: how || "none" });
+      // نرجع للقائمة
+      if (how === "modal") {
+        const m = srModal();
+        const x = m && [...m.querySelectorAll("button, a, [role=button], .close, [aria-label]")].filter(visible).find(b => /^(×|x|✕|إغلاق|اغلاق|رجوع|عودة|close|cancel|إلغاء)$/i.test(srClean(b)) || /close|dismiss|اغلاق|إغلاق/i.test(`${b.className} ${b.getAttribute("aria-label") || ""}`));
+        if (x) x.click(); else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        for (let k = 0; k < 10 && srModal(); k++) await srWait(300);
+      } else if (how === "page") {
+        history.back();
+        for (let k = 0; k < 30; k++) { await srWait(500); const rr = srRead(); if (rr && rr.rows.some(x => x.join(" ").includes(id))) break; }
+      }
+      if (!srRead()?.rows.some(x => x.join(" ").includes(id))) break;             // القائمة راحت (رجعنا لصفحة فاضية) — نكتفي
+    }
+    return out;
   }
   const accHas = acc => !!acc && norm(currentAccountText() || "").includes(norm(acc.key));
   async function switchAcc(acc) {
@@ -1269,11 +1319,11 @@
           if (!link) { toastLocal("افتح: الخدمات ← الإجازات المرضية، وبعدها اضغط مرة ثانية"); srRes(c, { error: "nav" }); return srSt(c, "nav"); }
           hover(link); realClick(link);
         }
-        await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt, mode: c.mode || "" } });
+        await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt, mode: c.mode || "", detail: !!c.detail } });
         if (attempt === 1) toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
         srSt(c, "search");
         let st = "";
-        for (let i = 0; i < (c.mode === "status" ? 160 : 50) && !/^(done|nofield|form-open)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
+        for (let i = 0; i < (c.mode === "status" ? (c.detail ? 420 : 160) : 50) && !/^(done|nofield|form-open)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
         if (/^(done|nofield|form-open)/.test(st)) { if (st !== "done") srRes(c, { error: st }); return; }
         await srWait(1500);                                                       // ما خلص — نعيد (الصفحة اتغيّرت تحتنا)
       }

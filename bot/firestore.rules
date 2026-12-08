@@ -116,6 +116,10 @@ service cloud.firestore {
     }
 
     // (2.25.0) صحة من كمبيوتر البيت: البوت ينشئ الطلب، صفحة الموظفين (?checker=on) تحجزه وتكتب النتيجة
+    // (2.26.0) نبض كمبيوتر البيت (جاهز يفحص صحة؟)
+    match /sehaAlive/{id} {
+      allow read, write: if isStaff();
+    }
     match /sehaCheck/{id} {
       allow read: if isStaff();
       allow create, delete: if false;

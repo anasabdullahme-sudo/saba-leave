@@ -1010,6 +1010,7 @@ async function liveBackend(role) {
       tx.update(r, { status: "working", startedAt: FS.serverTimestamp() }); return true;
     }),
     finishSehaCheck: (id, patch) => FS.updateDoc(FS.doc(db, "sehaCheck", id), { ...patch, doneAt: FS.serverTimestamp() }),
+    sehaHeartbeat: p => FS.setDoc(FS.doc(db, "sehaAlive", "home"), { ...p, at: FS.serverTimestamp() }),
     watchAnsweredFixes(cb) { return FS.onSnapshot(FS.query(FS.collection(db, "fixes"), FS.where("status", "==", "answered")), s => cb(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => console.warn("fixes", e)); },
     applyFix: (fixId, patch, by) => FS.runTransaction(db, async tx => {
       const fr = FS.doc(db, "fixes", fixId), f = await tx.get(fr);
@@ -1212,6 +1213,7 @@ function demoBackend() {
     watchSehaChecks() { return () => {}; },
     async claimSehaCheck() { return false; },
     async finishSehaCheck() {},
+    async sehaHeartbeat() {},
     watchAnsweredFixes(cb) { const run = () => cb(loadFx().filter(x => x.status === "answered")); listeners.push(run); run(); return () => {}; },
     async applyFix(fixId, patch, by) {
       const fx = loadFx(), f = fx.find(x => x.id === fixId); if (!f || f.status !== "answered") return false;
