@@ -1236,7 +1236,6 @@
     const mine = r ? r.rows.filter(x => x.join(" ").includes(id)) : [];
     srSt(g, `f:rows ${r ? r.rows.length : "-"} mine ${mine.length} ${Math.round((Date.now() - t0) / 1000)}s`);
     const out = { headers: r ? r.headers : [], rows: mine, ...(mine.length || !r ? {} : { note: "other-rows" }) };
-    if (g.detail && mine.length) out.details = await srDetails(id, Math.min(mine.length, 3), g);
     return out;
   }
   /* (1.12.3) نفتح «👁» لكل صف (أحدث 3) ونقرأ التفاصيل (تواريخ الإجازة الحقيقية) ثم نرجع — ما نضغط غير العين */
@@ -1252,40 +1251,29 @@
     if (!el) el = [...tr.children].pop()?.querySelector("i, svg, img, span, mat-icon") || null;
     return el ? (el.closest("button, a, [role=button]") || el) : null;
   }
-  async function srDetails(id, n, g) {
-    const out = [];
-    for (let i = 0; i < n; i++) {
-      let r = srRead(); const trs = r ? r.els.filter(tr => srClean(tr).includes(id)) : [];
-      const tr = trs[i]; if (!tr) break;
-      const eye = srEye(tr); if (!eye) { out.push({ err: "no-eye" }); break; }
-      const url0 = location.href, txt0 = deepText();
-      eye.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); eye.click();
-      let txt = "", how = "", t0 = Date.now();
-      while (Date.now() - t0 < 15000) {
-        await srWait(500);
-        if (srLoading()) continue;
-        const m = srModal();
-        if (m && srClean(m).length > 30) { await srWait(800); txt = srClean(srModal() || m); how = "modal"; break; }
-        if (location.href !== url0) { await srWait(1500); if (!srLoading()) { txt = deepText(); how = "page"; break; } }
-        const t = deepText(); if (t !== txt0 && Math.abs(t.length - txt0.length) > 80) { await srWait(800); txt = deepText(); how = "inline"; break; }
-      }
-      out.push({ text: String(txt || "").replace(/\s+/g, " ").slice(0, 2500), how: how || "none" });
-      srSt(g, `f:eye ${i + 1}/${n} ${how || "none"} ${String(txt || "").length}`);
-      // نرجع للقائمة
-      if (how === "modal") {
-        const m = srModal();
-        const x = m && [...m.querySelectorAll("button, a, [role=button], .close, [aria-label]")].filter(visible).find(b => /^(×|x|✕|إغلاق|اغلاق|رجوع|عودة|close|cancel|إلغاء)$/i.test(srClean(b)) || /close|dismiss|اغلاق|إغلاق/i.test(`${b.className} ${b.getAttribute("aria-label") || ""}`));
-        if (x) x.click(); else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        for (let k = 0; k < 10 && srModal(); k++) await srWait(300);
-      } else if (how === "page" || how === "inline") {
-        const bk = srBackBtn();
-        if (bk) realClick(bk); else { out[out.length - 1].back = "no-back-btn"; break; }
-        for (let k = 0; k < 30; k++) { await srWait(500); const rr = srRead(); if (rr && rr.rows.some(x => x.join(" ").includes(id))) break; }
-      }
-      if (!srRead()?.rows.some(x => x.join(" ").includes(id))) break;             // القائمة راحت (رجعنا لصفحة فاضية) — نكتفي
+  const srDet = (g, k, o) => chrome.storage.local.set({ sabaDetailRes: { at: g.at, idx: k, how: o.how || "", err: o.err || "", text: String(o.text || "").replace(/\s+/g, " ").slice(0, 2500), t: Date.now() }, sabaDetail: { at: g.at, idx: k, done: true, t: Date.now() } });
+  async function srDetailOne(g, k) {
+    const id = String(g.id), r = srRead(), trs = r ? r.els.filter(tr => srClean(tr).includes(id)) : [];
+    const tr = trs[k]; if (!tr) return srDet(g, k, { err: "no-row" });
+    const eye = srEye(tr); if (!eye) return srDet(g, k, { err: "no-eye" });
+    const txt0 = deepText(), t0 = Date.now();
+    realClick(eye);
+    while (Date.now() - t0 < 15000) {                                           // نفس الصفحة (نافذة/تغيّر داخلي) — لو انفتحت صفحة جديدة هالسكربت يموت والجديد يكمل
+      await srWait(500);
+      if (srLoading()) continue;
+      const m = srModal();
+      if (m && srClean(m).length > 30) { await srWait(800); return srDet(g, k, { text: srClean(srModal() || m), how: "modal" }); }
+      const t = deepText(); if (t !== txt0 && Math.abs(t.length - txt0.length) > 80) { await srWait(1200); return srDet(g, k, { text: deepText(), how: "inline" }); }
     }
-    return out;
+    return srDet(g, k, { err: "no-change" });
   }
+  // صفحة التفاصيل انفتحت كصفحة جديدة داخل الإطار → نقرأها هنا
+  if (!TOP && /sickleave/i.test(location.hostname)) setTimeout(() => { try { chrome.storage.local.get("sabaDetail", async d => {
+    const j = d?.sabaDetail; if (!j || j.done || Date.now() - j.t > 40000) return;
+    const t0 = Date.now(); let t = "";
+    while (Date.now() - t0 < 15000) { await srWait(600); if (srLoading()) continue; t = deepText(); if (t.length > 300) { await srWait(1200); t = deepText(); break; } }
+    srDet({ at: j.at }, j.idx, t ? { text: t, how: "page" } : { err: "empty" });
+  }); } catch { /* الأداة انعادت */ } }, 300);
   const accHas = acc => !!acc && norm(currentAccountText() || "").includes(norm(acc.key));
   async function switchAcc(acc) {
     let item = pickAccountItem(acc);
@@ -1315,37 +1303,59 @@
         await srWait(1200);
       }
       // الإجازات المرضية ← الهوية ← بحث، ونتأكد إنها تمّت (بعد تبديل الحساب صحة أحياناً تنقل للرئيسية متأخر وتشيل الصفحة)
-      const deadline = c.at + (c.mode === "status" ? (c.detail ? 200e3 : 120e3) : 90e3);
-      let last = "";
-      for (let attempt = 1; attempt <= 3 && Date.now() < deadline; attempt++) {
-        if (/لا تملك الصلاحيات/.test(document.body.innerText)) { const home = textEls("الصفحة الرئيسية").find(visible); if (home) { realClick(home); await srWait(2000); } }
-        if (!document.querySelector('iframe[src*="sickleave"]')) {               // مو في صفحة الإجازات المرضية → الخدمات ← الإجازات المرضية
-          const find = async (txt, tries) => { for (let i = 0; i < tries; i++) { const el = textEls(txt).find(visible); if (el) return el; await srWait(250); } return null; };
-          let link = textEls("الإجازات المرضية").find(visible);
-          if (!link) { const svc = await find("الخدمات", 40); if (svc) { hover(svc); link = await find("الإجازات المرضية", 6); if (!link) { realClick(svc); hover(svc); link = await find("الإجازات المرضية", 8); } } }
-          if (!link) link = textEls("الإجازات المرضية")[0] || null;
-          if (!link) { toastLocal("افتح: الخدمات ← الإجازات المرضية، وبعدها اضغط مرة ثانية"); srRes(c, { error: "nav" }); return srSt(c, "nav"); }
-          hover(link); realClick(link);
+      const deadline = c.at + (c.mode === "status" ? (c.detail ? 240e3 : 120e3) : 90e3);
+      const sideLink = () => textEls("الإجازات المرضية").find(visible) || null;
+      // (1.12.7) نرجع لقائمة الإجازات بالضغط على «الإجازات المرضية» (يطلع من صفحة 👁) — وضع «حالة» بس (كمبيوتر البيت)
+      const toList = async () => { const l = sideLink(); if (!l) return; hover(l); realClick(l); await srWait(3000); };
+      const go = async (detIdx) => {
+        let last = "";
+        for (let attempt = 1; attempt <= 3 && Date.now() < deadline; attempt++) {
+          if (/لا تملك الصلاحيات/.test(document.body.innerText)) { const home = textEls("الصفحة الرئيسية").find(visible); if (home) { realClick(home); await srWait(2000); } }
+          if (!document.querySelector('iframe[src*="sickleave"]')) {               // مو في صفحة الإجازات المرضية → الخدمات ← الإجازات المرضية
+            const find = async (txt, tries) => { for (let i = 0; i < tries; i++) { const el = textEls(txt).find(visible); if (el) return el; await srWait(250); } return null; };
+            let link = sideLink();
+            if (!link) { const svc = await find("الخدمات", 40); if (svc) { hover(svc); link = await find("الإجازات المرضية", 6); if (!link) { realClick(svc); hover(svc); link = await find("الإجازات المرضية", 8); } } }
+            if (!link) link = textEls("الإجازات المرضية")[0] || null;
+            if (!link) return "nav";
+            hover(link); realClick(link);
+          } else if (c.mode === "status" && attempt === 1 && detIdx === 0) await toList();   // ممكن الإطار واقف على صفحة تفاصيل من فحص قبل
+          srSt(c, `search ${attempt}${detIdx ? " #" + detIdx : ""}`);
+          await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt, mode: c.mode || "", detail: !!c.detail, detIdx } });
+          if (attempt === 1 && !detIdx) toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
+          let st = "";
+          for (let i = 0; i < (c.mode === "status" ? 160 : 50) && Date.now() < deadline && !/^(done|nofield|form-open|noperm)/.test(st); i++) { await srWait(400); const x = (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}; st = x.at === c.at ? x.step || "" : ""; }
+          if (st === "noperm" && attempt < 3) {                                    // صفحة «لا تملك الصلاحيات» → الرئيسية ونعيد من الخدمات
+            toastLocal("صحة قالت «لا تملك الصلاحيات» — أرجع للرئيسية وأعيد…");
+            const home = textEls("الصفحة الرئيسية").find(visible);
+            if (home) realClick(home); else location.hash = "#/Dashboard";
+            for (let k = 0; k < 20 && document.querySelector('iframe[src*="sickleave"]'); k++) await srWait(300);
+            await srWait(2500); continue;
+          }
+          if (/^(done|nofield|form-open|noperm)/.test(st)) return st;
+          last = st;
+          await srWait(1500);                                                       // ما خلص — نعيد (الصفحة اتغيّرت تحتنا)
         }
-        await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt, mode: c.mode || "", detail: !!c.detail } });
-        if (attempt === 1) toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
-        srSt(c, "search");
-        let st = "";
-        srSt(c, "search " + attempt);
-        for (let i = 0; i < (c.mode === "status" ? (c.detail ? 420 : 160) : 50) && Date.now() < deadline && !/^(done|nofield|form-open|noperm)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
-        if (st === "noperm" && attempt < 3) {                                    // صفحة «لا تملك الصلاحيات» → الرئيسية ونعيد من الخدمات
-          toastLocal("صحة قالت «لا تملك الصلاحيات» — أرجع للرئيسية وأعيد…");
-          const home = textEls("الصفحة الرئيسية").find(visible);
-          if (home) realClick(home); else location.hash = "#/Dashboard";
-          for (let k = 0; k < 20 && document.querySelector('iframe[src*="sickleave"]'); k++) await srWait(300);
-          await srWait(2500); continue;
+        return "timeout " + (last || "");
+      };
+      let st = await go(0);
+      if (st === "nav") { toastLocal("افتح: الخدمات ← الإجازات المرضية، وبعدها اضغط مرة ثانية"); srRes(c, { error: "nav" }); return srSt(c, "nav"); }
+      if (st !== "done") { srRes(c, { error: st }); return st.startsWith("timeout") ? srSt(c, "nofield timeout") : undefined; }
+      if (c.mode === "status" && c.detail) {
+        // (1.12.7) 👁 ممكن تفتح صفحة جديدة داخل الإطار (السكربت القديم يموت) → السكربت الجديد يقرأ التفاصيل، وإحنا نرجع للقائمة ونعيد للصف اللي بعده
+        const part = (await chrome.storage.local.get("sabaSearchPart")).sabaSearchPart || {};
+        const res = part.at === c.at ? { headers: part.headers || [], rows: part.rows || [], ...(part.note ? { note: part.note } : {}) } : { headers: [], rows: [] };
+        const n = Math.min(3, res.rows.length), details = [];
+        for (let i = 0; i < n; i++) {
+          if (i > 0) { await toList(); const s2 = await go(i); if (s2 !== "done") { details.push({ err: s2 }); break; } }
+          let d = null;
+          for (let k = 0; k < 50 && !d && Date.now() < deadline; k++) { await srWait(500); const x = (await chrome.storage.local.get("sabaDetailRes")).sabaDetailRes; if (x && x.at === c.at && x.idx === i) d = x; }
+          details.push(d ? { text: d.text || "", how: d.how || d.err || "" } : { err: "no-detail" });
+          srSt(c, `f:detail ${i + 1}/${n} ${d ? (d.how || d.err) + " " + String(d.text || "").length : "none"}`);
         }
-        if (/^(done|nofield|form-open|noperm)/.test(st)) { if (st !== "done") srRes(c, { error: st }); return; }
-        last = st;
-        await srWait(1500);                                                       // ما خلص — نعيد (الصفحة اتغيّرت تحتنا)
+        if (n) await toList();
+        srRes(c, { ...res, details });
       }
-      srRes(c, { error: "timeout " + (last || "") });
-      return srSt(c, "nofield timeout");
+      return;
     } finally { srBusy = false; }
   }
   async function srFrame(g) {
@@ -1382,7 +1392,16 @@
           if (btn) realClick(btn);
           else { for (const type of ["keydown", "keypress", "keyup"]) inp.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })); try { inp.form?.requestSubmit?.(); } catch {} }
           await chrome.storage.local.set({ sabaSearchGo: { ...g, done: true } });
-          if (g.mode === "status") { srSt(g, "f:clicked " + diag); await srRes(g, await srResults(g)); }
+          if (g.mode === "status") {
+            srSt(g, "f:clicked " + diag);
+            const out = await srResults(g);
+            if (!g.detail) await srRes(g, out);
+            else {
+              await chrome.storage.local.set({ sabaSearchPart: { at: g.at, ...out } });
+              const k = g.detIdx || 0;
+              if (out.rows.length > k) { await chrome.storage.local.set({ sabaDetail: { at: g.at, idx: k, t: Date.now() } }); srSt(g, "done"); await srDetailOne(g, k); return; }
+            }
+          }
           return srSt(g, "done");
         }
         await srWait(400);
