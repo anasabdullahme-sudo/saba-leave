@@ -1251,7 +1251,21 @@
     if (!el) el = [...tr.children].pop()?.querySelector("i, svg, img, span, mat-icon") || null;
     return el ? (el.closest("button, a, [role=button]") || el) : null;
   }
-  const srDet = (g, k, o) => chrome.storage.local.set({ sabaDetailRes: { at: g.at, idx: k, how: o.how || "", err: o.err || "", text: String(o.text || "").replace(/\s+/g, " ").slice(0, 2500), t: Date.now() }, sabaDetail: { at: g.at, idx: k, done: true, t: Date.now() } });
+  // (1.12.8) صفحة التفاصيل كلها خانات (القيم مو نص) → نقرأ العنوان وجنبه [القيمة]
+  function srPageText() {
+    const out = [];
+    const walk = n => {
+      if (n.nodeType === 3) { const t = n.textContent.replace(/\s+/g, " ").trim(); if (t) out.push(t); return; }
+      if (n.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|SVG)$/i.test(n.tagName) || n.id === "saba-seha-host") return;
+      if (n.tagName === "INPUT" || n.tagName === "TEXTAREA") { if (!/^(hidden|checkbox|radio|button|submit)$/i.test(n.type || "")) out.push(`[${String(n.value || "").trim()}]`); return; }
+      if (n.tagName === "SELECT") { out.push(`[${n.selectedOptions?.[0]?.text?.trim() || ""}]`); return; }
+      if (n.shadowRoot) walk(n.shadowRoot);
+      for (const c of n.childNodes) walk(c);
+    };
+    try { walk(document.body); } catch { /* */ }
+    return out.join(" ");
+  }
+  const srDet = (g, k, o) => chrome.storage.local.set({ sabaDetailRes: { at: g.at, idx: k, how: o.how || "", err: o.err || "", text: String(o.text || "").replace(/\s+/g, " ").slice(0, 3500), t: Date.now() }, sabaDetail: { at: g.at, idx: k, done: true, t: Date.now() } });
   async function srDetailOne(g, k) {
     const id = String(g.id), r = srRead(), trs = r ? r.els.filter(tr => srClean(tr).includes(id)) : [];
     const tr = trs[k]; if (!tr) return srDet(g, k, { err: "no-row" });
@@ -1262,8 +1276,8 @@
       await srWait(500);
       if (srLoading()) continue;
       const m = srModal();
-      if (m && srClean(m).length > 30) { await srWait(800); return srDet(g, k, { text: srClean(srModal() || m), how: "modal" }); }
-      const t = deepText(); if (t !== txt0 && Math.abs(t.length - txt0.length) > 80) { await srWait(1200); return srDet(g, k, { text: deepText(), how: "inline" }); }
+      if (m && srClean(m).length > 30) { await srWait(800); return srDet(g, k, { text: srPageText(), how: "modal" }); }
+      const t = deepText(); if (t !== txt0 && Math.abs(t.length - txt0.length) > 80) { await srWait(1200); return srDet(g, k, { text: srPageText(), how: "inline" }); }
     }
     return srDet(g, k, { err: "no-change" });
   }
@@ -1271,7 +1285,7 @@
   if (!TOP && /sickleave/i.test(location.hostname)) setTimeout(() => { try { chrome.storage.local.get("sabaDetail", async d => {
     const j = d?.sabaDetail; if (!j || j.done || Date.now() - j.t > 40000) return;
     const t0 = Date.now(); let t = "";
-    while (Date.now() - t0 < 15000) { await srWait(600); if (srLoading()) continue; t = deepText(); if (t.length > 300) { await srWait(1200); t = deepText(); break; } }
+    while (Date.now() - t0 < 15000) { await srWait(600); if (srLoading()) continue; t = deepText(); if (t.length > 300) { for (let k = 0; k < 10 && !/\[\d{4}-\d{2}-\d{2}\]|\[\d{2}[-\/]\d{2}[-\/]\d{4}\]/.test(srPageText()); k++) await srWait(500); t = srPageText(); break; } }
     srDet({ at: j.at }, j.idx, t ? { text: t, how: "page" } : { err: "empty" });
   }); } catch { /* الأداة انعادت */ } }, 300);
   const accHas = acc => !!acc && norm(currentAccountText() || "").includes(norm(acc.key));

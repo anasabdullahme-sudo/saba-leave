@@ -24,7 +24,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.26.1";
+const VERSION = "2.26.2";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -714,8 +714,12 @@ function datesIn(text) {
   for (const m of t.matchAll(/(?<!\d)(\d{1,2})-(\d{1,2})-(\d{4})(?!\d)/g)) out.add(`${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`);
   return [...out];
 }
-const sehaKind = st => /بانتظار|قيد التدقيق|قيد المراجع/.test(st) ? "wait" : /معاد/.test(st) ? "returned" : /مدقق|معتمد|تم التدقيق|مقبول|تم الاعتماد|صادر/.test(st) ? "ok" : /مرفوض|ملغ/.test(st) ? "rejected" : "unknown";
-const SEHA_KIND_AR = { wait: "⏳ بانتظار التدقيق", ok: "✅ مدققة", returned: "↩️ معادة للمدخل", rejected: "⛔ مرفوضة/ملغاة", unknown: "❔" };
+// (2.26.2) صفحة 👁 تجي «العنوان [القيمة]» — نأخذ تواريخ الإجازة من خاناتها (مو تاريخ الميلاد/الرفع)
+const SEHA_DATE_LABELS = ["من تاريخ ميلادي", "من تاريخ هجري", "تاريخ المراجعة ميلادي", "تاريخ المراجعة هجري", "تاريخ الإجازة المرضية ميلادي", "تاريخ الإجازة المرضية هجري"];
+const sehaField = (det, label) => { const m = String(det || "").match(new RegExp(label.replace(/\s+/g, "\\s*") + "\\s*\\[([^\\]]*)\\]")); return m ? m[1].trim() : ""; };
+const leaveDatesIn = det => { const ds = SEHA_DATE_LABELS.flatMap(l => datesIn(sehaField(det, l))); return ds.length ? [...new Set(ds)] : datesIn(det); };
+const sehaKind = st => /بانتظار|قيد التدقيق|قيد المراجع/.test(st) ? "wait" : /معاد/.test(st) ? "returned" : /مدقق|معتمد|تم التدقيق|مقبول|تم الاعتماد|صادر|مكتمل/.test(st) ? "ok" : /مرفوض|ملغ/.test(st) ? "rejected" : "unknown";
+const SEHA_KIND_AR = { wait: "⏳ بانتظار التدقيق", ok: "✅ مكتملة/مدققة", returned: "↩️ معادة للمدخل", rejected: "⛔ مرفوضة/ملغاة", unknown: "❔" };
 // نتيجة الفحص + طلبنا → وش نسوي
 function sehaVerdict(x, r) {
   if (!x || x.status !== "done") return { kind: "error" };
@@ -723,13 +727,13 @@ function sehaVerdict(x, r) {
   if (!hit) return R.error ? { kind: "error" } : { kind: "missing" };
   const si = (hit.headers || []).findIndex(h => /حال/.test(h));
   const rows = (hit.rows || []).map((row, i) => ({ cells: row.cells || [], det: (hit.details || [])[i]?.text || "" }));
-  const withDet = rows.filter(z => z.det && datesIn(z.det).length);
+  const withDet = rows.filter(z => z.det && leaveDatesIn(z.det).length);
   if (!withDet.length) return { kind: "unknown" };                                     // ما قدرنا نقرأ التفاصيل → ما نحكم
   const our = ourDates(r);
-  const m = our.length ? withDet.find(z => datesIn(z.det).some(d => our.includes(d))) : null;
+  const m = our.length ? withDet.find(z => leaveDatesIn(z.det).some(d => our.includes(d))) : null;
   if (!m) return rows.length > withDet.length ? { kind: "unknown" } : { kind: "missing", other: true };   // فيه إجازات بتواريخ ثانية بس
   const st = si >= 0 ? m.cells[si] : (m.det.match(/(بانتظار[^\s]*\s*\S+|معاد[^\s]*\s*\S+|مدقق\S*|معتمد\S*)/) || [])[0] || "";
-  return { kind: sehaKind(st || m.det), st, dates: datesIn(m.det) };
+  return { kind: sehaKind(st || m.det), st, dates: leaveDatesIn(m.det) };
 }
 /* البوت يكتب طلب الفحص وينتظر النتيجة (للاستفسارات التلقائية) */
 async function runSehaCheck(p, waitMs = 180e3) {
@@ -909,8 +913,9 @@ function sehaText(x) {
   if (!hits.length) return `🏥 ${who}\nما فيه إجازة بهالهوية في صحة${tried ? ` (دوّرت في: ${tried})` : ""}.`;
   const our = ourDates(x);
   return [`🏥 ${who} — من صحة:`, ...hits.flatMap(h => (h.rows || []).slice(0, 6).map((row, i) => {
-    const det = (h.details || [])[i], ds = det?.text ? datesIn(det.text) : [];
-    const dl = !det ? "" : !ds.length ? "\n👁 ما قدرت أقرأ تواريخ التفاصيل" : `\n👁 تواريخ داخل الإجازة: ${ds.slice(0, 4).join(" · ")}${our.length ? (ds.some(d => our.includes(d)) ? "\n✅ نفس تاريخ طلبنا" : "\n⚠️ مو نفس تاريخ طلبنا") : ""}`;
+    const det = (h.details || [])[i], tx = det?.text || "", ds = tx ? leaveDatesIn(tx) : [];
+    const fr = sehaField(tx, "من تاريخ ميلادي") || sehaField(tx, "تاريخ المراجعة ميلادي"), to = sehaField(tx, "الى تاريخ ميلادي") || sehaField(tx, "إلى تاريخ ميلادي"), days = sehaField(tx, "منحه إجازة مرضية لمدة") || sehaField(tx, "منحة إجازة مرضية لمدة");
+    const dl = !det ? "" : !ds.length ? "\n👁 ما قدرت أقرأ تواريخ التفاصيل" : `\n👁 الإجازة: ${fr ? `من ${fr}${to ? ` إلى ${to}` : ""}${days ? ` (${days} يوم)` : ""}` : ds.slice(0, 4).join(" · ")}${our.length ? (ds.some(d => our.includes(d)) ? "\n✅ نفس تاريخ طلبنا" : "\n⚠️ مو نفس تاريخ طلبنا") : ""}`;
     return `\n🏢 حساب ${BR_AR[h.account] || h.account}\n${sehaRow(h.headers, row.cells)}${dl}`;
   }))].join("\n");
 }

@@ -653,7 +653,7 @@ async function runChecks() {
         if (r.error) { error = String(r.error); if (/^(login|form-open)/.test(error)) break; continue; }
         error = "";
         if (r.rows?.length) { hits.push({ account: b, headers: (r.headers || []).map(String).slice(0, 20), rows: r.rows.slice(0, 10).map(c => ({ cells: (c || []).map(v => String(v).slice(0, 200)).slice(0, 20) })),
-          details: (r.details || []).slice(0, 3).map(d => ({ text: String(d?.text || "").slice(0, 2500), how: String(d?.how || d?.err || "") })) }); break; }
+          details: (r.details || []).slice(0, 3).map(d => ({ text: String(d?.text || "").slice(0, 3500), how: String(d?.how || d?.err || "") })) }); break; }
       }
       await done({ status: hits.length || !error ? "done" : "error", result: { tried, hits, ...(error ? { error } : {}) }, ...(!hits.length && error ? { error } : {}) });
     }
