@@ -24,7 +24,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.26.2";
+const VERSION = "2.26.3";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -725,8 +725,12 @@ function sehaVerdict(x, r) {
   if (!x || x.status !== "done") return { kind: "error" };
   const R = x.result || {}, hit = (R.hits || [])[0];
   if (!hit) return R.error ? { kind: "error" } : { kind: "missing" };
-  const si = (hit.headers || []).findIndex(h => /حال/.test(h));
+  const si = (hit.headers || []).findIndex(h => /حالة الطلب|^الحالة/.test(h)) >= 0 ? (hit.headers || []).findIndex(h => /حالة الطلب|^الحالة/.test(h)) : (hit.headers || []).findIndex(h => /حال/.test(h) && !/الدفع/.test(h));
   const rows = (hit.rows || []).map((row, i) => ({ cells: row.cells || [], det: (hit.details || [])[i]?.text || "" }));
+  // (2.26.3) رمز الخدمة (PSL) حقنا موجود في الجدول → هي إجازتنا بالضبط
+  const psl = String(r.sehaRef || "").trim().toUpperCase();
+  const pr = Number.isInteger(hit.pslRow) ? rows[hit.pslRow] : psl ? rows.find(z => z.cells.some(v => String(v).trim().toUpperCase() === psl)) : null;
+  if (pr) { const st = si >= 0 ? pr.cells[si] : pr.cells.join(" "); return { kind: sehaKind(st), st, psl: true }; }
   const withDet = rows.filter(z => z.det && leaveDatesIn(z.det).length);
   if (!withDet.length) return { kind: "unknown" };                                     // ما قدرنا نقرأ التفاصيل → ما نحكم
   const our = ourDates(r);
@@ -762,7 +766,7 @@ async function autoSeha(doc, r, jid, senderPhone, hi, text) {
     autoBusy.set(key, 1);
     try {
       await reply(jid, `${hi} 🌷 لحظة أتأكد من منصة صحة… ⏳`, senderPhone);
-      x = await runSehaCheck({ idNumber: String(r.idNumber || ""), accounts: [r.branch || "bawadi"], name: r.patientName || "", ref: r.ref || "", reqId: key, auto: true, detail: true, leaveStart: r.leaveStart || r.visitDate || "" });
+      x = await runSehaCheck({ idNumber: String(r.idNumber || ""), accounts: [r.branch || "bawadi"], name: r.patientName || "", ref: r.ref || "", reqId: key, auto: true, detail: true, psl: String(r.sehaRef || "").trim(), leaveStart: r.leaveStart || r.visitDate || "" });
     } finally { autoBusy.delete(key); }
     if (x) autoCache.set(key, { at: Date.now(), x });
     sehaOutcome(!!x && x.status === "done" && !x.result?.error);
@@ -837,7 +841,7 @@ async function adminMenu(m, jid, text) {
   const head = [`🔎 ${name || "مراجع"}`, [id && `🪪 ${id}`, file && `📁 ${file}`, !id && !file && n.phone && `📱 ${n.phone}`].filter(Boolean).join(" · "),
     d0 ? `${r.ref || ""} · ${BR_AR[r.branch] || ""} · ${r.status === "done" ? "مرفوعة" : r.status === "held" ? "معلّقة" : "بالانتظار"}${docs.length > 1 ? ` (+${docs.length - 1} طلب)` : ""}` : "ما فيه إجازة بالموقع"].filter(Boolean).join("\n");
   if (opts.length < 2) { await sock.sendMessage(jid, { text: `${head}\n\nما لقيت شي بهالرقم في الموقع.` }, { quoted: m }); return true; }
-  await sendPoll(jid, head, opts, "menu", { id, file, phone: n.phone, reqIds: docs.slice(0, 3).map(d => d.id), reqId: d0?.id || "", branch: r.branch || "", name, ref: r.ref || "", type: r.type || "", leaveStart: r.leaveStart || "", visitDate: r.visitDate || "" }, m);
+  await sendPoll(jid, head, opts, "menu", { id, file, phone: n.phone, reqIds: docs.slice(0, 3).map(d => d.id), reqId: d0?.id || "", branch: r.branch || "", name, ref: r.ref || "", type: r.type || "", leaveStart: r.leaveStart || "", visitDate: r.visitDate || "", psl: String(r.sehaRef || "").trim() }, m);
   log.info({ id, file, n: docs.length }, "قائمة أنس");
   return true;
 }
@@ -889,7 +893,7 @@ const SEHA_ORDER = ["bawadi", "haramain", "watanak", "tala", "sulaimaniyah"];
 async function sehaCheck(c, say) {
   if (!c.id) return say("أحتاج رقم الهوية عشان أدوّر في صحة.");
   const accounts = c.branch ? [c.branch] : SEHA_ORDER;
-  const ref = await db.collection("sehaCheck").add({ idNumber: c.id, accounts, name: c.name || "", ref: c.ref || "", detail: true, type: c.type || "", leaveStart: c.leaveStart || "", visitDate: c.visitDate || "", status: "queued", notified: false, at: TS() });
+  const ref = await db.collection("sehaCheck").add({ idNumber: c.id, accounts, name: c.name || "", ref: c.ref || "", detail: true, psl: c.psl || "", type: c.type || "", leaveStart: c.leaveStart || "", visitDate: c.visitDate || "", status: "queued", notified: false, at: TS() });
   await say(`🏥 أدوّر على ${c.id} في صحة من كمبيوتر البيت ${accounts.length > 1 ? "(ما فيه طلب بالموقع — بجرب كل الحسابات، ياخذ دقايق)" : `(حساب ${BR_AR[c.branch] || c.branch})`}…`);
   setTimeout(async () => {
     const s = await ref.get().catch(() => null);
@@ -915,7 +919,8 @@ function sehaText(x) {
   return [`🏥 ${who} — من صحة:`, ...hits.flatMap(h => (h.rows || []).slice(0, 6).map((row, i) => {
     const det = (h.details || [])[i], tx = det?.text || "", ds = tx ? leaveDatesIn(tx) : [];
     const fr = sehaField(tx, "من تاريخ ميلادي") || sehaField(tx, "تاريخ المراجعة ميلادي"), to = sehaField(tx, "الى تاريخ ميلادي") || sehaField(tx, "إلى تاريخ ميلادي"), days = sehaField(tx, "منحه إجازة مرضية لمدة") || sehaField(tx, "منحة إجازة مرضية لمدة");
-    const dl = !det ? "" : !ds.length ? "\n👁 ما قدرت أقرأ تواريخ التفاصيل" : `\n👁 الإجازة: ${fr ? `من ${fr}${to ? ` إلى ${to}` : ""}${days ? ` (${days} يوم)` : ""}` : ds.slice(0, 4).join(" · ")}${our.length ? (ds.some(d => our.includes(d)) ? "\n✅ نفس تاريخ طلبنا" : "\n⚠️ مو نفس تاريخ طلبنا") : ""}`;
+    const doc = sehaField(tx, "اسم الطبيب المعالج"), pslHit = Number.isInteger(h.pslRow) && h.pslRow === i;
+    const dl = pslHit ? "\n✅ نفس رمز الخدمة حق طلبنا" : !det ? "" : !ds.length ? "\n👁 ما قدرت أقرأ تواريخ التفاصيل" : `\n👁 الإجازة: ${fr ? `من ${fr}${to ? ` إلى ${to}` : ""}${days ? ` (${days} يوم)` : ""}` : ds.slice(0, 4).join(" · ")}${doc ? `\n👨‍⚕️ ${doc}` : ""}${our.length ? (ds.some(d => our.includes(d)) ? "\n✅ نفس تاريخ طلبنا" : "\n⚠️ مو نفس تاريخ طلبنا") : ""}`;
     return `\n🏢 حساب ${BR_AR[h.account] || h.account}\n${sehaRow(h.headers, row.cells)}${dl}`;
   }))].join("\n");
 }

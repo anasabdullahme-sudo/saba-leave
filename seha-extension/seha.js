@@ -1244,11 +1244,13 @@
     .find(b => { const t = norm(b.value || b.textContent || ""); return t.length < 25 && /(^|\s)(رجوع|الرجوع|عوده|العوده|اغلاق|الغاء الرجوع)(\s|$)/.test(t); });
   const srModal = () => deepAll("[role=dialog], mat-dialog-container, .modal.show, .modal.in, .p-dialog, .cdk-overlay-pane, .swal2-popup").filter(visible).pop() || null;
   function srEye(tr) {
+    // (1.12.9) صحة: <a title="عرض" onclick="Show(..)"><i class="fa fa-eye"> — ولا نلمس «تعديل» (Create) أو «طباعة» (Print) أبد
+    const exact = tr.querySelector('a[onclick^="Show"], a[title="عرض"]') || tr.querySelector("i.fa-eye")?.closest("a, button");
+    if (exact) return exact;
     const cands = [...tr.querySelectorAll("button, a, [role=button], i, svg, img, span, mat-icon")].filter(visible);
     const sig = el => `${el.className?.baseVal ?? el.className ?? ""} ${el.getAttribute?.("title") || ""} ${el.getAttribute?.("aria-label") || ""} ${el.getAttribute?.("mattooltip") || ""} ${el.getAttribute?.("src") || ""} ${el.tagName === "MAT-ICON" ? el.textContent : ""}`;
     let el = cands.find(e => /eye|view|visibility|عرض|تفاصيل|preview|show/i.test(sig(e)));
-    if (!el) el = cands.filter(e => /^(BUTTON|A)$/.test(e.tagName) || e.getAttribute?.("role") === "button").pop();
-    if (!el) el = [...tr.children].pop()?.querySelector("i, svg, img, span, mat-icon") || null;
+    if (!el) el = cands.filter(e => (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute?.("role") === "button") && !/تعديل|طباعه|طباعة|print|pencil|edit|Create|Print/i.test(sig(e) + " " + (e.getAttribute?.("onclick") || ""))).pop();
     return el ? (el.closest("button, a, [role=button]") || el) : null;
   }
   // (1.12.8) صفحة التفاصيل كلها خانات (القيم مو نص) → نقرأ العنوان وجنبه [القيمة]
@@ -1288,7 +1290,13 @@
     while (Date.now() - t0 < 15000) { await srWait(600); if (srLoading()) continue; t = deepText(); if (t.length > 300) { for (let k = 0; k < 10 && !/\[\d{4}-\d{2}-\d{2}\]|\[\d{2}[-\/]\d{2}[-\/]\d{4}\]/.test(srPageText()); k++) await srWait(500); t = srPageText(); break; } }
     srDet({ at: j.at }, j.idx, t ? { text: t, how: "page" } : { err: "empty" });
   }); } catch { /* الأداة انعادت */ } }, 300);
-  const accHas = acc => !!acc && norm(currentAccountText() || "").includes(norm(acc.key));
+  // (1.12.9) نفس المنشأة لها دورين (مدخل/مدقق) — صفحة البحث تبع «مدخل الإجازات المرضية»
+  const currentRoleText = () => [...document.querySelectorAll("body *")]
+    .filter(el => el.childElementCount === 0 && !el.closest("#saba-seha-host"))
+    .map(el => ({ el, r: el.getBoundingClientRect(), t: el.textContent.trim() }))
+    .filter(x => x.r.top >= 0 && x.r.top < 110 && x.r.width > 0 && /^(مدخل|مدقق)/.test(x.t) && !/منشأة|منشاه/.test(x.el.parentElement?.textContent || ""))
+    .map(x => x.t).join(" | ");
+  const accHas = acc => { if (!acc || !norm(currentAccountText() || "").includes(norm(acc.key))) return false; const r = norm(currentRoleText()); return !acc.role || !r || r.includes(norm(acc.role).split(" ")[0]); };
   async function switchAcc(acc) {
     let item = pickAccountItem(acc);
     if (!item) {
@@ -1302,9 +1310,16 @@
     try { item.box.scrollIntoView({ block: "nearest" }); } catch {}
     await srWait(150); realClick(item.el); return true;
   }
+  const SR_ME = Math.random().toString(36).slice(2);
   async function srTop(c) {
     if (srBusy || !srFresh(c)) return; srBusy = true;
     try {
+      // (1.12.9) أكثر من تبويب صحة مفتوح → واحد بس يشتغل
+      await srWait(Math.random() * 400);
+      const lk = (await chrome.storage.local.get("sabaSearchLock")).sabaSearchLock;
+      if (lk && lk.at === c.at && lk.me !== SR_ME) return;
+      await chrome.storage.local.set({ sabaSearchLock: { at: c.at, me: SR_ME } }); await srWait(300);
+      if ((await chrome.storage.local.get("sabaSearchLock")).sabaSearchLock?.me !== SR_ME) return;
       await chrome.storage.local.set({ sabaSearchAck: { at: c.at } });
       try { chrome.runtime.sendMessage({ type: "SABA_FOCUS_ME" }); } catch {}
       for (let i = 0; i < 20 && !currentAccountText(); i++) await srWait(500);
@@ -1334,7 +1349,7 @@
             hover(link); realClick(link);
           } else if (c.mode === "status" && attempt === 1 && detIdx === 0) await toList();   // ممكن الإطار واقف على صفحة تفاصيل من فحص قبل
           srSt(c, `search ${attempt}${detIdx ? " #" + detIdx : ""}`);
-          await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt, mode: c.mode || "", detail: !!c.detail, detIdx } });
+          await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt, mode: c.mode || "", detail: !!c.detail, detIdx, psl: c.psl || "" } });
           if (attempt === 1 && !detIdx) toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
           let st = "";
           for (let i = 0; i < (c.mode === "status" ? 160 : 50) && Date.now() < deadline && !/^(done|nofield|form-open|noperm)/.test(st); i++) { await srWait(400); const x = (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}; st = x.at === c.at ? x.step || "" : ""; }
@@ -1358,7 +1373,10 @@
         // (1.12.7) 👁 ممكن تفتح صفحة جديدة داخل الإطار (السكربت القديم يموت) → السكربت الجديد يقرأ التفاصيل، وإحنا نرجع للقائمة ونعيد للصف اللي بعده
         const part = (await chrome.storage.local.get("sabaSearchPart")).sabaSearchPart || {};
         const res = part.at === c.at ? { headers: part.headers || [], rows: part.rows || [], ...(part.note ? { note: part.note } : {}) } : { headers: [], rows: [] };
-        const n = Math.min(3, res.rows.length), details = [];
+        const psl = String(c.psl || "").trim().toUpperCase();
+        const pslRow = psl ? res.rows.findIndex(r => r.some(v => String(v).trim().toUpperCase() === psl)) : -1;
+        if (pslRow >= 0) res.pslRow = pslRow;                                     // (1.12.9) رمز الخدمة حقنا موجود في الجدول → هي نفسها، ما نحتاج نفتح 👁
+        const n = pslRow >= 0 ? 0 : Math.min(3, res.rows.length), details = [];
         for (let i = 0; i < n; i++) {
           if (i > 0) { await toList(); const s2 = await go(i); if (s2 !== "done") { details.push({ err: s2 }); break; } }
           let d = null;
@@ -1366,7 +1384,7 @@
           details.push(d ? { text: d.text || "", how: d.how || d.err || "" } : { err: "no-detail" });
           srSt(c, `f:detail ${i + 1}/${n} ${d ? (d.how || d.err) + " " + String(d.text || "").length : "none"}`);
         }
-        if (n) await toList();
+        await toList();
         srRes(c, { ...res, details });
       }
       return;
@@ -1413,7 +1431,9 @@
             else {
               await chrome.storage.local.set({ sabaSearchPart: { at: g.at, ...out } });
               const k = g.detIdx || 0;
-              if (out.rows.length > k) { await chrome.storage.local.set({ sabaDetail: { at: g.at, idx: k, t: Date.now() } }); srSt(g, "done"); await srDetailOne(g, k); return; }
+              const psl = String(g.psl || "").trim().toUpperCase();
+              const hasPsl = psl && out.rows.some(r => r.some(v => String(v).trim().toUpperCase() === psl));
+              if (out.rows.length > k && !hasPsl) { await chrome.storage.local.set({ sabaDetail: { at: g.at, idx: k, t: Date.now() } }); srSt(g, "done"); await srDetailOne(g, k); return; }
             }
           }
           return srSt(g, "done");
