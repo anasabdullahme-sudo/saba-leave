@@ -24,7 +24,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.26.0";
+const VERSION = "2.26.1";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -732,7 +732,7 @@ function sehaVerdict(x, r) {
   return { kind: sehaKind(st || m.det), st, dates: datesIn(m.det) };
 }
 /* البوت يكتب طلب الفحص وينتظر النتيجة (للاستفسارات التلقائية) */
-async function runSehaCheck(p, waitMs = 240e3) {
+async function runSehaCheck(p, waitMs = 180e3) {
   const ref = await db.collection("sehaCheck").add({ ...p, status: "queued", notified: p.auto ? true : false, at: TS() });
   return new Promise(res => {
     let un = () => {};
@@ -743,7 +743,10 @@ async function runSehaCheck(p, waitMs = 240e3) {
 // كمبيوتر البيت جاهز؟ (صفحة الموظفين ?checker=on + الأداة 1.12.3+ + صحة مسجّلة دخول) — نبض كل 3 دقائق
 let sehaAlive = { at: 0, ok: false };
 function watchSehaAlive() { db.doc("sehaAlive/home").onSnapshot(s => { const x = s.data() || {}; sehaAlive = { at: ms(x.at), ok: !!x.ok, acct: x.acct || "" }; }, () => {}); }
-const sehaReady = () => sehaAlive.ok && Date.now() - sehaAlive.at < 8 * 60e3;
+// (2.26.1) قاطع: فحصين فشلوا ورا بعض → نوقف الفحص التلقائي 30 دقيقة (ما نخلي المراجع ينتظر على الفاضي)
+let sehaFails = 0, sehaPauseUntil = 0;
+const sehaOutcome = ok => { if (ok) { sehaFails = 0; return; } if (++sehaFails >= 2) { sehaPauseUntil = Date.now() + 30 * 60e3; sehaFails = 0; log.warn("صحة: وقفت الفحص التلقائي 30 دقيقة (فشل متكرر)"); } };
+const sehaReady = () => sehaAlive.ok && Date.now() - sehaAlive.at < 8 * 60e3 && Date.now() > sehaPauseUntil;
 const autoBusy = new Map(), autoCache = new Map();
 /* أول ما يجي استفسار عن طلب «تم الرفع»: نتأكد من صحة (بالتاريخ) ← تذكير الطبيب / «ادخل صحتي» / نرجّعها للانتظار
    true = انرد عليه وخلصنا (ما تنحط في قائمة الاستفسارات) · false = نكمل الطريقة العادية */
@@ -758,6 +761,7 @@ async function autoSeha(doc, r, jid, senderPhone, hi, text) {
       x = await runSehaCheck({ idNumber: String(r.idNumber || ""), accounts: [r.branch || "bawadi"], name: r.patientName || "", ref: r.ref || "", reqId: key, auto: true, detail: true, leaveStart: r.leaveStart || r.visitDate || "" });
     } finally { autoBusy.delete(key); }
     if (x) autoCache.set(key, { at: Date.now(), x });
+    sehaOutcome(!!x && x.status === "done" && !x.result?.error);
   }
   const v = sehaVerdict(x, r), ref = r.ref || "";
   log.info({ ref, kind: v.kind, st: v.st }, "صحة: استفسار تلقائي");
@@ -920,6 +924,7 @@ function watchSehaChecks() {
       const x = d.data(), age = Date.now() - (ms(x.at) || Date.now());
       if (age > 864e5) { d.ref.update({ notified: true }).catch(() => {}); continue; }
       if (x.status !== "done" && x.status !== "error") continue;
+      sehaOutcome(x.status === "done" && !x.result?.error);
       d.ref.update({ notified: true }).then(() => dmAdmin(sehaText(x))).catch(e => log.warn({ err: String(e?.message || e) }, "صحة: رد"));
     }
   }, e => log.warn({ err: String(e?.message || e) }, "sehaCheck listener"));
