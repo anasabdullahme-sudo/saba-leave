@@ -497,7 +497,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastTxt"></span><button id="toastBtn" hidden></button></div>
 
 <script type="module">
-import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX } from "./shared.js?v=20261207a";
+import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX } from "./shared.js?v=20261208a";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -618,6 +618,54 @@ document.addEventListener("click", async e => {
     } catch (err) { console.error(err); b.disabled = false; b.textContent = old; toast("ما قدرت أرسل (تأكد من الاتصال)"); }
   }
 });
+/* ---------- (2.25.0) كمبيوتر البيت: «🏥 الإجازة في صحة» من قائمة أنس في الواتساب ----------
+   افتح staff.html?checker=on مرة وحدة في كمبيوتر البيت (ينحفظ فيه) · ?checker=off يوقفه.
+   البوت يكتب طلب ← هالصفحة تحجزه ← الأداة تبحث بالهوية في صحة وتقرأ النتيجة ← نكتبها والبوت يرسلها لأنس */
+const CHECKER_K = "saba_seha_checker";
+const CHECKER = (() => { try { const q = new URLSearchParams(location.search).get("checker"); if (q === "on") localStorage.setItem(CHECKER_K, "1"); if (q === "off") localStorage.removeItem(CHECKER_K); return localStorage.getItem(CHECKER_K) === "1"; } catch { return false; } })();
+const chkQ = new Map(); let chkBusy = false, chkOn = false;
+const vnum = v => String(v || "0").split(".").map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
+function sehaStatusOnce(id, account, name, ref) {
+  return new Promise(res => {
+    const at = Date.now();
+    const on = e => { if (e.source !== window || e.data?.type !== "SABA_SEHA_STATUS_RES" || e.data.at !== at) return; removeEventListener("message", on); clearTimeout(t); res(e.data); };
+    const t = setTimeout(() => { removeEventListener("message", on); res({ error: "timeout" }); }, 150e3);
+    addEventListener("message", on);
+    window.postMessage({ type: "SABA_SEHA_SEARCH", id, account, ref, name, at, mode: "status" }, location.origin);
+  });
+}
+async function runChecks() {
+  if (chkBusy) return; chkBusy = true;
+  try {
+    for (const [id, x] of [...chkQ]) {
+      chkQ.delete(id);
+      if (!(await api.claimSehaCheck(id).catch(() => false))) continue;           // جهاز ثاني أخذه
+      const done = p => api.finishSehaCheck(id, p).catch(e => console.warn("sehaCheck", e));
+      if (Date.now() - (x.at || 0) > 10 * 60e3) { await done({ status: "error", error: "expired" }); continue; }
+      for (let i = 0; i < 10 && !extVersion; i++) await new Promise(r => setTimeout(r, 500));
+      if (!extVersion) { await done({ status: "error", error: "no-ext" }); continue; }
+      if (vnum(extVersion) < vnum("1.12.0")) { await done({ status: "error", error: "old-ext" }); continue; }
+      const tried = [], hits = []; let error = "";
+      for (const b of x.accounts || []) {
+        const acc = SEHA_ACCOUNTS[b]; if (!acc) continue;
+        tried.push(b);
+        const r = await sehaStatusOnce(String(x.idNumber), acc, x.name || "", x.ref || "");
+        if (r.error) { error = String(r.error); if (/^(login|form-open)/.test(error)) break; continue; }
+        error = "";
+        if (r.rows?.length) { hits.push({ account: b, headers: (r.headers || []).map(String).slice(0, 20), rows: r.rows.slice(0, 10).map(c => ({ cells: (c || []).map(v => String(v).slice(0, 200)).slice(0, 20) })) }); break; }
+      }
+      await done({ status: hits.length || !error ? "done" : "error", result: { tried, hits, ...(error ? { error } : {}) }, ...(!hits.length && error ? { error } : {}) });
+    }
+  } finally { chkBusy = false; if (chkQ.size) setTimeout(runChecks, 500); }
+}
+function startChecker() {
+  if (!CHECKER || chkOn || !api.watchSehaChecks) return; chkOn = true;
+  const b = document.createElement("div");
+  b.textContent = "🏠 فحص صحة للواتساب شغّال"; b.title = "هالجهاز يستقبل طلبات «🏥 الإجازة في صحة» من الواتساب (staff.html?checker=off يوقفه)";
+  b.style.cssText = "position:fixed;bottom:10px;left:10px;z-index:50;background:#EDE5FF;color:#4B2FB0;border-radius:10px;padding:5px 10px;font-size:12px;font-weight:600;box-shadow:0 1px 4px #0002";
+  document.body.append(b);
+  api.watchSehaChecks(list => { list.forEach(x => chkQ.set(x.id, x)); runChecks(); });
+}
 function start() {
   if (S.unsub) return;
   buildNav();
@@ -630,6 +678,7 @@ function start() {
     S.bot = st; renderBot();
   });
   if (TEST_MODE) api.watchInquiries?.(list => { S.inqWa = list; renderInq(); });
+  startChecker();
   api.watchAnsweredFixes?.(list => { S.answered = new Map(list.map(f => [f.reqId, f])); list.forEach(applyAnswered); renderHeld(); });
   let prevIds = null, doneTimer;
   // الاتصال المباشر انقطع (مثلاً خلص حد Firebase)؟ نعيد الاتصال لحالنا كل دقيقة، ولا نرسل للأداة قائمة قديمة

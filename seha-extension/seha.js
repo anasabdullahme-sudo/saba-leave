@@ -1200,6 +1200,37 @@
   const srWait = ms => new Promise(r => setTimeout(r, ms));
   const srFresh = c => !!c && c.at && Date.now() - c.at < SR_MAX && !c.done;
   const srSt = (c, step) => chrome.storage.local.set({ sabaSearchSt: { at: c.at, step, t: Date.now() } });
+  // (1.12.0) وضع «حالة» (فحص صحة للواتساب من كمبيوتر البيت): النتيجة ترجع للوحة بدل ما نوقف للموظف
+  const srRes = (c, o) => c?.mode === "status" ? chrome.storage.local.set({ sabaSearchRes: { at: c.at, ...o, t: Date.now() } }) : null;
+  const srClean = el => String(el?.innerText || el?.textContent || "").replace(/\s+/g, " ").trim();
+  function srRead() {
+    for (const tb of deepAll("table").filter(visible)) {
+      const rows = [...tb.querySelectorAll("tbody tr")].map(tr => [...tr.children].map(srClean)).filter(r => r.join("").trim() && r.length > 1);
+      if (rows.length) { let H = [...tb.querySelectorAll("thead th, thead td")].map(srClean); if (!H.length) H = [...tb.querySelectorAll("tr th")].map(srClean); return { headers: H, rows }; }
+    }
+    const CELL = "[role=cell], [role=gridcell], mat-cell, .mat-cell, .mat-mdc-cell";
+    const rws = deepAll("[role=row], mat-row, .mat-row, .mat-mdc-row").filter(r => visible(r) && r.querySelector(CELL));
+    if (rws.length) return { headers: deepAll("[role=columnheader], mat-header-cell, .mat-header-cell, .mat-mdc-header-cell").filter(visible).map(srClean), rows: rws.map(r => [...r.querySelectorAll(CELL)].map(srClean)) };
+    return null;
+  }
+  const srLoading = () => deepAll("mat-spinner, mat-progress-spinner, .spinner, .loader, .loading, [role=progressbar], ngx-spinner, .ngx-spinner-overlay").some(visible);
+  async function srResults(g) {
+    const before = JSON.stringify(srRead()), t0 = Date.now();
+    await srWait(1500);
+    let r = null;
+    while (Date.now() - t0 < 30000) {
+      r = srRead();
+      const hit = r && r.rows.some(x => x.join(" ").includes(String(g.id)));
+      if (!srLoading()) {
+        if (hit || (r && JSON.stringify(r) !== before)) break;
+        if (!r && Date.now() - t0 > 5000 && /لا توجد|لا يوجد|no data|no records|لم يتم العثور|لا يوجد نتائج/i.test(deepText())) break;
+      }
+      await srWait(500);
+    }
+    if (!r && Date.now() - t0 >= 30000) return { error: "timeout" };
+    const rows = r ? r.rows : [], mine = rows.filter(x => x.join(" ").includes(String(g.id)));
+    return { headers: r ? r.headers : [], rows: mine.length ? mine : rows };
+  }
   const accHas = acc => !!acc && norm(currentAccountText() || "").includes(norm(acc.key));
   async function switchAcc(acc) {
     let item = pickAccountItem(acc);
@@ -1220,12 +1251,12 @@
       await chrome.storage.local.set({ sabaSearchAck: { at: c.at } });
       try { chrome.runtime.sendMessage({ type: "SABA_FOCUS_ME" }); } catch {}
       for (let i = 0; i < 20 && !currentAccountText(); i++) await srWait(500);
-      if (!currentAccountText()) { toastLocal("سجّل دخولك في صحة واختر الحساب، وبعدها اضغط «افتح في صحة» مرة ثانية"); return srSt(c, "login"); }
+      if (!currentAccountText()) { toastLocal("سجّل دخولك في صحة واختر الحساب، وبعدها اضغط «افتح في صحة» مرة ثانية"); srRes(c, { error: "login" }); return srSt(c, "login"); }
       if (c.account && !accHas(c.account)) {
         toastLocal(`أبدّل الحساب إلى: ${c.account.key}…`);
-        if (!(await switchAcc(c.account))) { toastLocal(`ما لقيت حساب «${c.account.key}» في قائمتك — بدّله يدوياً واضغط مرة ثانية`); return srSt(c, "account"); }
+        if (!(await switchAcc(c.account))) { toastLocal(`ما لقيت حساب «${c.account.key}» في قائمتك — بدّله يدوياً واضغط مرة ثانية`); srRes(c, { error: "account" }); return srSt(c, "account"); }
         for (let i = 0; i < 40 && !accHas(c.account); i++) await srWait(300);
-        if (!accHas(c.account)) { toastLocal("الحساب ما تبدّل — جرّب مرة ثانية"); return srSt(c, "account"); }
+        if (!accHas(c.account)) { toastLocal("الحساب ما تبدّل — جرّب مرة ثانية"); srRes(c, { error: "account" }); return srSt(c, "account"); }
         await srWait(1200);
       }
       // الإجازات المرضية ← الهوية ← بحث، ونتأكد إنها تمّت (بعد تبديل الحساب صحة أحياناً تنقل للرئيسية متأخر وتشيل الصفحة)
@@ -1236,17 +1267,18 @@
           let link = textEls("الإجازات المرضية").find(visible);
           if (!link) { const svc = await find("الخدمات", 40); if (svc) { hover(svc); link = await find("الإجازات المرضية", 6); if (!link) { realClick(svc); hover(svc); link = await find("الإجازات المرضية", 8); } } }
           if (!link) link = textEls("الإجازات المرضية")[0] || null;
-          if (!link) { toastLocal("افتح: الخدمات ← الإجازات المرضية، وبعدها اضغط مرة ثانية"); return srSt(c, "nav"); }
+          if (!link) { toastLocal("افتح: الخدمات ← الإجازات المرضية، وبعدها اضغط مرة ثانية"); srRes(c, { error: "nav" }); return srSt(c, "nav"); }
           hover(link); realClick(link);
         }
-        await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt } });
+        await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt, mode: c.mode || "" } });
         if (attempt === 1) toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
         srSt(c, "search");
         let st = "";
-        for (let i = 0; i < 50 && !/^(done|nofield|form-open)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
-        if (/^(done|nofield|form-open)/.test(st)) return;
+        for (let i = 0; i < (c.mode === "status" ? 110 : 50) && !/^(done|nofield|form-open)/.test(st); i++) { await srWait(400); st = ((await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}).at === c.at ? (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt.step || "" : ""; }
+        if (/^(done|nofield|form-open)/.test(st)) { if (st !== "done") srRes(c, { error: st }); return; }
         await srWait(1500);                                                       // ما خلص — نعيد (الصفحة اتغيّرت تحتنا)
       }
+      srRes(c, { error: "timeout" });
       return srSt(c, "nofield timeout");
     } finally { srBusy = false; }
   }
@@ -1281,6 +1313,7 @@
           if (btn) realClick(btn);
           else { for (const type of ["keydown", "keypress", "keyup"]) inp.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })); try { inp.form?.requestSubmit?.(); } catch {} }
           await chrome.storage.local.set({ sabaSearchGo: { ...g, done: true } });
+          if (g.mode === "status") await srRes(g, await srResults(g));
           return srSt(g, "done");
         }
         await srWait(400);

@@ -115,6 +115,14 @@ service cloud.firestore {
       }
     }
 
+    // (2.25.0) صحة من كمبيوتر البيت: البوت ينشئ الطلب، صفحة الموظفين (?checker=on) تحجزه وتكتب النتيجة
+    match /sehaCheck/{id} {
+      allow read: if isStaff();
+      allow create, delete: if false;
+      allow update: if isStaff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'result', 'error', 'by', 'startedAt', 'doneAt'])
+        && request.resource.data.status in ['working', 'done', 'error'];
+    }
     match /outbox/{id} {
       allow get: if isStaff();
       allow list, update, delete: if false;

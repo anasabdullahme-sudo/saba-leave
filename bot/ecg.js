@@ -14,6 +14,7 @@ import { downloadMediaMessage } from "baileys";
 import { Jimp, loadFont, measureText } from "jimp";
 import { SANS_32_BLACK, SANS_64_BLACK, SANS_128_BLACK } from "jimp/fonts";
 import JSZip from "jszip";
+import { sendPoll, onPoll } from "./polls.js";
 import ExcelJS from "exceljs";
 let sharp = null; try { sharp = (await import("sharp")).default; sharp.concurrency(1); } catch { /* بدونها: jimp (أبطأ) */ }
 
@@ -49,6 +50,11 @@ export function fileNums(text) {
 }
 
 export function initEcg(ctx) {
+  onPoll("pano", async (opt, c) => {
+    const ch = choices[c.code]; if (!ch) return sendTo("anas", { text: "🦷 انتهى وقت هالاختيار — اطلب البانوراما من جديد." });
+    const pick = opt === "📦 الكل" ? ch.files.map((_, i) => i) : [(c.labels || []).indexOf(opt)].filter(i => i >= 0);
+    for (const i of pick) { const f = ch.files[i]; const [buf] = await bucket().file(f.path).download(); await sendPano(ch.num, buf, f.at); }
+  });
   C = ctx;
   C.db.doc("bot/ecg_conf").get().then(d => { conf = { jid: "", purge: [], ...(d.data() || {}) }; ecgJid = conf.jid || ""; }).catch(() => {});
   loadMonth(monthOf(Date.now())).catch(() => {});
@@ -323,6 +329,12 @@ async function reqDone(result) {
     const code = "K" + short().slice(0, 3), files = [];
     for (let i = 0; i < all.length; i++) { const path = `pano/req/${code}-${i}.jpg`; await bucket().file(path).save(all[i].buf); files.push({ at: all[i].at, path }); }
     choices[code] = { num, at: Date.now(), files }; saveReq();
+    // (2.25.0) تصويت بالضغط بدل «رد برقم الخيار»
+    if (files.length <= 11) {
+      const labels = files.map((f, i) => `📅 ${fmtAt(f.at)}${files.slice(0, i).some(g => fmtAt(g.at) === fmtAt(f.at)) ? ` (${i + 1})` : ""}`);
+      try { await sendPoll(jidOf("anas"), `🦷 بانوراما ${num}: فيه ${all.length} صور — أي تاريخ؟`, [...labels, "📦 الكل"], "pano", { code, labels }); continue; }
+      catch (e) { C.log.warn({ err: String(e?.message || e) }, "بانوراما: تصويت"); }
+    }
     const N = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"];
     await sendTo("anas", { text: [`🦷 بانوراما ${num}: فيه ${all.length} صور — أي تاريخ؟  #${code}`, ...files.map((f, i) => `${N[i] || i + 1 + "."} ${fmtAt(f.at)}`), "رد برقم الخيار (أو «الكل»)."].join("\n") }).catch(() => {});
   }
@@ -738,3 +750,18 @@ async function importExport(buf) {
     (noNum.length ? `\n• بدون رقم (${noNum.length}) — أرسلتها لكم، ردّوا على كل صورة برقمها: ${noNum.map(x => `${x.by} ${hm(x.at)}`).join(" | ")}` : "");
 }
 export { resolvePending as _resolve, purgeDue as _purge, conf as _conf };
+/* (2.25.0) قائمة أنس (تصويت واتساب): ECG / بانوراما برقم الملف */
+export async function ecgFor(num) {
+  const now = Date.now(), out = [];
+  for (const mk of [...new Set([monthOf(now), monthOf(now - 32 * 864e5)])]) {
+    const o = await loadMonth(mk).catch(() => ({ items: [] }));
+    for (const it of o.items) {
+      if (it.kind === "other" || it.kind === "invoice") continue;
+      const n = it.num || numFor(it, o.items)?.num || "";
+      if (n !== num) continue;
+      try { const [buf] = await bucket().file(it.path).download(); out.push({ buf: await stamp(buf, num), at: it.at, by: it.by }); } catch { /* انحذفت */ }
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+export const panoRequest = (num, say) => requestPano([num], say);

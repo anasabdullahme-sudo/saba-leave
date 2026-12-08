@@ -10,7 +10,8 @@ import { initializeApp, cert, getApp } from "firebase-admin/app";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getSecurityRules } from "firebase-admin/security-rules";
 import { initHrVac, onTeamImage as hrImage } from "./hrvac.js";
-import { initEcg, isEcgGroup, onGroup as ecgGroup, onTeamDM as ecgDM, panoHttp } from "./ecg.js";
+import { initEcg, isEcgGroup, onGroup as ecgGroup, onTeamDM as ecgDM, panoHttp, ecgFor, panoRequest, fileNums } from "./ecg.js";
+import { initPolls, onPoll, sendPoll, onPollVote } from "./polls.js";
 import http from "node:http";
 // (2.15.3) مكتبة التشفير حق الواتساب تطبع مفاتيح الجلسة كاملة في سجل Railway («Closing session: SessionEntry {...privKey...}») — نخفيها
 for (const k of ["log", "info", "warn"]) { const o = console[k].bind(console); console[k] = (...a) => { if (typeof a[0] === "string" && /^(Closing (open )?session|Removing old closed session|Opening session|Migrating session|Session already)/i.test(a[0])) return; o(...a); }; }
@@ -23,7 +24,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.24.2";
+const VERSION = "2.25.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -73,7 +74,10 @@ async function connect() {
     // رسائل القروب اللي وصلت والبوت طافي (append) — نعالج الأحدث من 6 ساعات
     if (type === "append") { for (const m of messages || []) { const ts = Number(m.messageTimestamp || 0) * 1000; if (m.key?.remoteJid?.endsWith("@g.us") && !m.key.fromMe && Date.now() - ts < 6 * 3600e3) groupRoute(m).catch(() => {}); } return; }
     if (type !== "notify") return;
-    for (const m of messages || []) bufferIncoming(m);
+    for (const m of messages || []) {
+      if (m.message?.pollUpdateMessage) { onPollVote(m).catch(e => log.warn({ err: String(e?.message || e) }, "تصويت")); continue; }   // (2.25.0) ضغطة على تصويت
+      bufferIncoming(m);
+    }
   });
   sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
     if (qr) {
@@ -696,6 +700,132 @@ async function groupRoute(m) {
   if (await isEcgGroup(m.key?.remoteJid).catch(() => false)) return ecgGroup(m);
   return handleGroupMessage(m);
 }
+/* ---------- (2.25.0) قائمة أنس: يرسل هوية / رقم ملف / جوال (أو يعيد توجيه رسالة الكول سنتر) → تصويت بالضغط ----------
+   الموقع · صحة (من كمبيوتر البيت) · ECG · بانوراما · تذكير الطبيب · تأكيد للمراجع */
+const MENU = { site: "📄 الإجازة في الموقع", seha: "🏥 الإجازة في صحة", ecg: "🩺 ECG", pano: "🦷 بانوراما", remind: "🔔 ذكّر الطبيب", ok: "✅ أكّد للمراجع إنها مرفوعة" };
+const agoAr = t => { if (!t) return ""; const mn = Math.round((Date.now() - t) / 60e3); return mn < 1 ? "الحين" : mn < 60 ? `قبل ${mn} دقيقة` : mn < 48 * 60 ? `قبل ${Math.round(mn / 60)} ساعة` : `قبل ${Math.round(mn / 1440)} يوم`; };
+const dmy = t => { if (!t) return ""; const d = new Date(t + 3 * 3600e3); return `${d.getUTCDate()}/${d.getUTCMonth() + 1}`; };
+function menuNums(text, fwd) {
+  const t = latin(text);
+  const id = (t.match(/(?<!\d)[12]\d{9}(?!\d)/) || [])[0] || "";
+  const pm = t.match(/(?<!\d)(?:\+?966\s?|0)(5\d{8})(?!\d)/), phone = pm ? "0" + pm[1] : "";
+  const file = fileNums(t.replace(/(?<!\d)\d{8,}(?!\d)/g, " "))[0] || "";
+  if (!id && !file && !phone) return null;
+  const letters = t.replace(/[\d\s+\-_.,،:;#()\/]/g, "").length;      // رسالة كلها أرقام (أو محوّلة من الكول سنتر) — مو كلام عادي فيه رقم
+  if (!fwd && letters > 40) return null;
+  return { id, file, phone };
+}
+async function menuReqs(n) {
+  const col = db.collection("requests"), qs = [];
+  if (n.id) qs.push(col.where("idNumber", "==", n.id).get(), col.where("companionId", "==", n.id).get());
+  if (n.file) qs.push(col.where("fileNo", "==", n.file).get());
+  if (!qs.length && n.phone) qs.push(col.where("phone", "==", n.phone).get());
+  const all = new Map();
+  for (const s of await Promise.all(qs)) for (const d of s.docs) all.set(d.id, d);
+  return [...all.values()].filter(d => !isDupe(d.data())).sort((a, b) => ms(b.get("createdAt")) - ms(a.get("createdAt")));
+}
+const stLine = r => r.status === "done" ? `✅ مرفوعة على صحة — ${r.doneBy || "—"} ${agoAr(ms(r.doneAt))}${r.sehaRef ? ` (${r.sehaRef})` : ""}`
+  : r.status === "held" ? `⏸ معلّقة${r.holdNote || r.holdReason ? ": " + String(r.holdNote || r.holdReason).slice(0, 90) : ""}${r.heldBy ? ` — ${r.heldBy}` : ""}`
+  : `⏳ بالانتظار (ما انرفعت) — وصلت ${agoAr(ms(r.createdAt))}`;
+async function adminMenu(m, jid, text) {
+  const ci = m.message?.extendedTextMessage?.contextInfo || {};
+  if (ci.quotedMessage) return false;                                   // رد على رسالة = شي ثاني (استفسار مراجع، ترخيص…)
+  const n = menuNums(text, !!(ci.isForwarded || ci.forwardingScore > 0));
+  if (!n) return false;
+  const docs = await menuReqs(n), d0 = docs[0], r = d0?.data() || {};
+  const id = n.id || r.idNumber || "";
+  const file = n.file || docs.map(d => latin(String(d.get("fileNo") || "")).trim()).find(x => /^\d{7}$/.test(x)) || "";
+  const name = String(r.patientName || "").trim();
+  const opts = [MENU.site];
+  if (id) opts.push(MENU.seha);
+  if (file) opts.push(MENU.ecg, MENU.pano);
+  if (r.status === "done") opts.push(MENU.remind, MENU.ok);
+  const head = [`🔎 ${name || "مراجع"}`, [id && `🪪 ${id}`, file && `📁 ${file}`, !id && !file && n.phone && `📱 ${n.phone}`].filter(Boolean).join(" · "),
+    d0 ? `${r.ref || ""} · ${BR_AR[r.branch] || ""} · ${r.status === "done" ? "مرفوعة" : r.status === "held" ? "معلّقة" : "بالانتظار"}${docs.length > 1 ? ` (+${docs.length - 1} طلب)` : ""}` : "ما فيه إجازة بالموقع"].filter(Boolean).join("\n");
+  if (opts.length < 2) { await sock.sendMessage(jid, { text: `${head}\n\nما لقيت شي بهالرقم في الموقع.` }, { quoted: m }); return true; }
+  await sendPoll(jid, head, opts, "menu", { id, file, phone: n.phone, reqIds: docs.slice(0, 3).map(d => d.id), reqId: d0?.id || "", branch: r.branch || "", name, ref: r.ref || "" }, m);
+  log.info({ id, file, n: docs.length }, "قائمة أنس");
+  return true;
+}
+async function menuPick(opt, c, { say }) {
+  if (opt === MENU.site) {
+    if (!c.reqIds?.length) return say(`📄 ما فيه إجازة بالموقع لـ ${c.id || c.file || c.phone}.`);
+    const ds = await Promise.all(c.reqIds.map(i => db.doc(`requests/${i}`).get()));
+    const out = ds.filter(d => d.exists).map(d => {
+      const r = d.data(), dates = r.type === "attendance" ? (r.visitDate || r.leaveStart || "") : [r.leaveStart, r.leaveEnd].filter(Boolean).join(" ← ");
+      return [`📄 ${r.ref || ""} · ${TYPE_ADM[r.type] || ""} · ${BR_AR[r.branch] || ""}`,
+        `👤 ${r.patientName || "—"}${r.doctorName ? ` · 👨‍⚕️ ${r.doctorName}` : ""}`,
+        dates ? `📅 ${dates}${r.leaveDays ? ` (${r.leaveDays})` : ""}` : "",
+        stLine(r),
+        r.status === "done" ? `🔔 تذكير الطبيب: ${ms(r.doctorRemindedAt) ? agoAr(ms(r.doctorRemindedAt)) : "ما انرسل"}` : ""].filter(Boolean).join("\n");
+    });
+    return say(out.join("\n\n") || "ما لقيت الطلب.");
+  }
+  if (opt === MENU.remind || opt === MENU.ok) {
+    const d = await db.doc(`requests/${c.reqId}`).get();
+    if (!d.exists) return say("الطلب مو موجود");
+    const r = d.data();
+    if (r.status !== "done") return say(`الطلب ${r.ref || ""} مو مرفوع — ${stLine(r)}`);
+    if (opt === MENU.remind) {
+      await remindDoctor(d, r, true);
+      await d.ref.update({ inqHandledAt: TS() }).catch(() => {});
+      return say(`✅ انرسل التذكير للطبيب (${r.doctorName || "—"}) — ${r.ref || ""}`);
+    }
+    const first = String(r.patientName || "").trim().split(/\s+/)[0] || "";
+    const text = `✅ هلا${first ? " " + first : ""}، إجازتك${r.ref ? ` (رقم الطلب ${r.ref})` : ""} مرفوعة ومدقّقة على منصة صحة 🌷\nتقدر تدخل على تطبيق «صحتي» وتلقاها في قسم الإجازات المرضية.`;
+    const ref = await db.collection("outbox").add({ reqId: "ok:" + d.id, text, by: "أنس (واتساب)", sendStatus: "queued", at: TS() });
+    const st = await new Promise(res => {
+      let un = () => {};
+      const t = setTimeout(() => { un(); res({ sendStatus: "timeout" }); }, 120e3);
+      un = ref.onSnapshot(s => { const v = s.data()?.sendStatus; if (v === "sent" || v === "failed") { clearTimeout(t); un(); res(s.data()); } }, () => {});
+    });
+    return say(st.sendStatus === "sent" ? `✅ انرسل التأكيد لـ ${r.patientName || "المراجع"} (${r.phone || ""})` : st.sendStatus === "failed" ? `❌ ما انرسل: ${st.sendError || ""}` : "⏳ للحين ينرسل…");
+  }
+  if (opt === MENU.ecg) {
+    const list = await ecgFor(c.file);
+    if (!list.length) return say(`🩺 ما فيه ECG محفوظ لملف ${c.file} (الشهر هذا واللي قبله).`);
+    for (const x of list) await say({ image: x.buf, mimetype: "image/jpeg", caption: `🩺 ECG ${c.file} — ${dmy(x.at)}${x.by ? ` · ${x.by}` : ""}` });
+    return;
+  }
+  if (opt === MENU.pano) return panoRequest(c.file, say);
+  if (opt === MENU.seha) return sehaCheck(c, say);
+}
+/* صحة من كمبيوتر البيت: البوت يكتب طلب في sehaCheck ← صفحة الموظفين في البيت (?checker=on) تعطيه للأداة ← النتيجة ترجع هنا */
+const SEHA_ORDER = ["bawadi", "haramain", "watanak", "tala", "sulaimaniyah"];
+async function sehaCheck(c, say) {
+  if (!c.id) return say("أحتاج رقم الهوية عشان أدوّر في صحة.");
+  const accounts = c.branch ? [c.branch] : SEHA_ORDER;
+  const ref = await db.collection("sehaCheck").add({ idNumber: c.id, accounts, name: c.name || "", ref: c.ref || "", status: "queued", notified: false, at: TS() });
+  await say(`🏥 أدوّر على ${c.id} في صحة من كمبيوتر البيت ${accounts.length > 1 ? "(ما فيه طلب بالموقع — بجرب كل الحسابات، ياخذ دقايق)" : `(حساب ${BR_AR[c.branch] || c.branch})`}…`);
+  setTimeout(async () => {
+    const s = await ref.get().catch(() => null);
+    if (s?.get("status") === "queued") say("⚠️ كمبيوتر البيت ما استلم للحين — تأكد إن صفحة الموظفين مفتوحة فيه وصحة مسجّلة دخول. الطلب ينتظر 10 دقايق.");
+  }, 90e3);
+}
+const SEHA_ERR = { login: "صحة في كمبيوتر البيت مو مسجّلة دخول — ادخل فيها وبعدها اطلب مرة ثانية", "form-open": "فيه إجازة مفتوحة في صحة بكمبيوتر البيت — ما لمستها",
+  account: "ما قدرت أبدّل الحساب في صحة", nav: "ما لقيت صفحة الإجازات المرضية", nofield: "ما لقيت خانة البحث في صحة", timeout: "صحة ما ردت (بطيئة) — جرّب مرة ثانية",
+  "old-ext": "الأداة في كمبيوتر البيت قديمة — تحتاج 1.12.0", "no-ext": "الأداة مو شغّالة في كمبيوتر البيت", expired: "انتهى وقت الطلب (10 دقايق) — كمبيوتر البيت ما استلمه" };
+const sehaRow = (H, row) => (row || []).map((v, i) => [String(H?.[i] || "").trim(), String(v || "").trim()])
+  .filter(([, v]) => v && v.length < 140).map(([h, v]) => h ? `• ${h}: ${v}` : `• ${v}`).join("\n");
+function sehaText(x) {
+  const R = x.result || {}, who = `${x.name ? x.name + " · " : ""}${x.idNumber}`, err = x.error || R.error;
+  const tried = (R.tried || []).map(b => BR_AR[b] || b).join("، ");
+  if (err && !(R.hits || []).length) return `🏥 ${who}\n❌ ${SEHA_ERR[String(err).split(" ")[0]] || err}${tried ? `\n(دوّرت في: ${tried})` : ""}`;
+  const hits = R.hits || [];
+  if (!hits.length) return `🏥 ${who}\nما فيه إجازة بهالهوية في صحة${tried ? ` (دوّرت في: ${tried})` : ""}.`;
+  return [`🏥 ${who} — من صحة:`, ...hits.flatMap(h => (h.rows || []).slice(0, 6).map(row => `\n🏢 حساب ${BR_AR[h.account] || h.account}\n${sehaRow(h.headers, row.cells)}`))].join("\n");
+}
+function watchSehaChecks() {
+  db.collection("sehaCheck").where("notified", "==", false).onSnapshot(s => {
+    for (const d of s.docs) {
+      const x = d.data(), age = Date.now() - (ms(x.at) || Date.now());
+      if (age > 864e5) { d.ref.update({ notified: true }).catch(() => {}); continue; }
+      if (x.status !== "done" && x.status !== "error") continue;
+      d.ref.update({ notified: true }).then(() => dmAdmin(sehaText(x))).catch(e => log.warn({ err: String(e?.message || e) }, "صحة: رد"));
+    }
+  }, e => log.warn({ err: String(e?.message || e) }, "sehaCheck listener"));
+}
+
 async function onIncoming(m) {
   const jid = m.key?.remoteJid || "";
   if (!m.key?.fromMe && jid.endsWith("@g.us")) return groupRoute(m);              // قروب ECG (صور التخطيط) أو قروب الاستقبال (تحديثات الأطباء)
@@ -717,6 +847,7 @@ async function onIncoming(m) {
   if ((team || admin) && text && !media && await ecgDM(m, team || "anas", text).catch(e => { log.warn({ err: String(e?.message || e) }, "ECG رد"); return false; })) return;
   if (await handleAdminRelay(m, senderPhone, text).catch(e => { log.warn({ err: String(e?.message || e) }, "رد المسؤول للمراجع"); return false; })) return;   // رد المسؤول على استفسار مراجع
   if (admin && text && await answerAdminFile(m, text).catch(e => { log.warn({ err: String(e?.message || e) }, "ملف المسؤول"); return false; })) return;   // «نعم/لا» على «أحط الملف في الموقع؟»
+  if (team === "anas" || isAdminPhone(senderPhone)) { if (text && !media && await adminMenu(m, jid, text).catch(e => { log.warn({ err: String(e?.message || e) }, "قائمة أنس"); return false; })) return; }   // (2.25.0) هوية/ملف/جوال → تصويت
   // (2.18.4) أنس رد (سحب) على ملف/صورة أرسلها هو: «هذا امجد» → ربط الترخيص بالطبيب (بدل ما يروح للمساعد ويفهمه غلط)
   if (admin && text && LIC) {
     const ci = m.message?.extendedTextMessage?.contextInfo, qm = ci?.quotedMessage;
@@ -1292,6 +1423,7 @@ async function main() {
     onSent: (jid, phone, text) => { const k = chatKey(jid, normPhone(phone || "")); loadChat(k).then(() => remember(k, "model", text)); lastReply.set(jid, Date.now()); } });
   initHrVac({ db, log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });
   initEcg({ db, log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });
+  initPolls({ log, getSock: () => sock }); onPoll("menu", menuPick); watchSehaChecks();
   // (2.15.0) سيرفر صغير: جهاز الأشعة (SabaPano) يسأل البوت عن طلبات البانوراما ويرجّع الصور — يحتاج «Generate Domain» في Railway + PANO_KEY
   if (!globalThis.__sabaHttp) {
     globalThis.__sabaHttp = http.createServer((req, res) => panoHttp(req, res).catch(e => { log.warn({ err: String(e?.message || e) }, "pano http"); try { if (!res.headersSent) { res.writeHead(500); res.end("error"); } } catch {} }));

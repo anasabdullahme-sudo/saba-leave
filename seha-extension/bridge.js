@@ -31,7 +31,7 @@
     if (m.type === "SABA_EXT_PING") announce();
     // (1.11.0) «🔍 افتح في صحة» من الاستفسارات: تبويب صحة المفتوح ياخذها، ولو ما فيه تبويب صحة يرد خلال ٣ ثواني نفتح واحد
     if (m.type === "SABA_SEHA_SEARCH" && m.id && isBoard()) {
-      const c = { id: String(m.id), account: m.account || null, ref: m.ref || "", name: m.name || "", at: m.at || Date.now() };
+      const c = { id: String(m.id), account: m.account || null, ref: m.ref || "", name: m.name || "", at: m.at || Date.now(), mode: m.mode === "status" ? "status" : "" };
       chrome.storage.local.set({ sabaSearch: c, sabaSearchGo: null });
       setTimeout(() => { if (!alive()) return; chrome.storage.local.get("sabaSearchAck", s => { if (s?.sabaSearchAck?.at !== c.at) { try { chrome.runtime.sendMessage({ type: "SABA_OPEN_SEHA" }); } catch {} } }); }, 3000);
     }
@@ -49,6 +49,8 @@
   });
 
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && Object.keys(ch).some(k => (k === "sabaDone" || k.startsWith("sabaDone_")) && ch[k].newValue)) forwardDone(); });
+  // (1.12.0) نتيجة «فحص صحة» (كمبيوتر البيت) → اللوحة تكتبها والبوت يرسلها لأنس
+  chrome.storage.onChanged.addListener((ch, area) => { const r = area === "local" && ch.sabaSearchRes?.newValue; if (r?.at && isBoard() && alive()) post({ type: "SABA_SEHA_STATUS_RES", ...r }); });
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.sabaWantQueue?.newValue && isBoard() && alive()) post({ type: "SABA_QUEUE_REQ" }); });   // الأداة تطلب قائمة جديدة
   chrome.storage.onChanged.addListener((ch, area) => { const o = area === "local" && ch.sabaOpenReq?.newValue; if (o?.id && isBoard() && alive() && Date.now() - (o.at || 0) < 15000) post({ type: "SABA_OPEN_REQ", id: o.id }); });   // (1.9.8) الأداة: افتح هالطلب للتأكيد
   chrome.storage.onChanged.addListener((ch, area) => { const c = area === "local" && ch.sabaCheck?.newValue; if (c && isBoard() && alive()) post({ type: "SABA_CHECK", id: c.id, at: c.at }); });   // الأداة تسأل: انرفع؟
