@@ -1219,7 +1219,7 @@
     if (rws.length) return { headers: deepAll("[role=columnheader], mat-header-cell, .mat-header-cell, .mat-mdc-header-cell").filter(visible).map(srClean), rows: rws.map(r => [...r.querySelectorAll(CELL)].map(srClean)), els: rws };
     return null;
   }
-  const srLoading = () => deepAll("mat-spinner, mat-progress-spinner, .spinner, .loader, .loading, [role=progressbar], ngx-spinner, .ngx-spinner-overlay").some(visible);
+  const srLoading = () => deepAll("mat-spinner, mat-progress-spinner, .spinner, .loader, .loading, [role=progressbar], ngx-spinner, .ngx-spinner-overlay, .dataTables_processing").some(visible);
   async function srResults(g) {
     // (1.12.1) ما نقبل إلا صفوف فيها نفس الهوية — قبل كانت الجدول القديم (كل الطلبات) يُقرأ قبل ما توصل نتيجة البحث
     const id = String(g.id), t0 = Date.now();
@@ -1229,7 +1229,7 @@
       r = srRead();
       if (!srLoading()) {
         if (r && r.rows.some(x => x.join(" ").includes(id))) break;
-        if (!r && /لا توجد|لا يوجد|no data|no records|لم يتم العثور|لا يوجد نتائج/i.test(deepText())) { if (++empty >= 3) break; } else empty = 0;
+        if (!r && (deepAll(".dataTables_empty").some(visible) || /لم يعثر على|لا توجد|لا يوجد|no data|no records|لم يتم العثور|لا يوجد نتائج/i.test(deepText()))) { if (++empty >= 3) break; } else empty = 0;   // صحة: «لم يعثر على أية سجلات»
       }
       await srWait(500);
     }
@@ -1334,7 +1334,9 @@
       }
       // الإجازات المرضية ← الهوية ← بحث، ونتأكد إنها تمّت (بعد تبديل الحساب صحة أحياناً تنقل للرئيسية متأخر وتشيل الصفحة)
       const deadline = c.at + (c.mode === "status" ? (c.detail ? 240e3 : 120e3) : 90e3);
-      const sideLink = () => textEls("الإجازات المرضية").find(visible) || null;
+      // (1.13.1) عنصر القائمة الجانبية (مو مسار الصفحة فوق «breadcrumb» — هذاك ما يسوي شي)
+      const sideLink = () => [...document.querySelectorAll('[role=menuitem], .ant-menu-item')].find(el => visible(el) && el.textContent.trim() === "الإجازات المرضية")
+        || textEls("الإجازات المرضية").find(el => visible(el) && !el.closest(".breadcrumb, .breadcrumb-item, nz-breadcrumb")) || null;
       // (1.12.7) نرجع لقائمة الإجازات بالضغط على «الإجازات المرضية» (يطلع من صفحة 👁) — وضع «حالة» بس (كمبيوتر البيت)
       const toList = async () => { const l = sideLink(); if (!l) return; hover(l); realClick(l); await srWait(3000); };
       const go = async (detIdx) => {
