@@ -119,3 +119,56 @@ async function showOutside(ev) {
 }
 chrome.alarms.onAlarm.addListener(a => { if (a.name === "saba-alerts") pollAlerts(); });
 chrome.runtime.onStartup.addListener(pollAlerts);
+
+/* ---------- (1.13.2) تبويب واحد بس من كل نوع في نفس الكروم (كل النوافذ): لوحة الموظفين، أثير، صحة ----------
+   كل لوحة زيادة مفتوحة = اتصال مباشر زيادة بقاعدة البيانات = قراءات زيادة (من أسباب خلوص الحد).
+   يبقى التبويب اللي الموظف عليه الحين (أو آخر واحد استخدمه)، والباقي ينقفل — بس لو مو ظاهر قدام أحد في نافذته،
+   واللوحة الزيادة ما انلمست دقيقة، وأثير/صحة الزيادة ما انلمسوا ١٠ دقايق (عشان ما يضيع نموذج نصّه معبّى).
+   صحة ما نقفل منها شي وقت رفع إجازة أو بحث شغّال. جهاز الطبيب ما نلمسه. */
+const dupKind = u => {
+  try {
+    const x = new URL(u);
+    if (x.hostname === "anasabdullahme-sudo.github.io" && /^\/saba-leave\/staff(\.html)?$/.test(x.pathname)) return "board";
+    if (/(^|\.)athir\.net$/.test(x.hostname)) return "athir";
+    if (/(^|\.)seha\.sa$/.test(x.hostname)) return "seha";
+  } catch { /* */ }
+  return "";
+};
+const DUP_IDLE = { board: 60e3, athir: 10 * 60e3, seha: 10 * 60e3 };
+// نوع كل تبويب: الصفحة نفسها (alert.js) تبلّغ عن نفسها، ويتخزّن لين ينقفل التبويب أو يروح لصفحة ثانية
+const kindsGet = async () => { try { return (await chrome.storage.session.get("sabaTabKinds")).sabaTabKinds || {}; } catch { return {}; } };
+let kindsChain = Promise.resolve();
+const kindsSet = (id, k) => { kindsChain = kindsChain.then(async () => { const m = await kindsGet(); if (k) m[id] = k; else delete m[id]; await chrome.storage.session.set({ sabaTabKinds: m }).catch(() => {}); }); return kindsChain; };
+chrome.runtime.onMessage.addListener((m, sender) => { if (m?.type === "SABA_TAB_KIND" && sender?.tab?.id != null && !sender.frameId) { kindsSet(sender.tab.id, dupKind(m.url || "")).then(dedupSoon); } });
+chrome.tabs.onRemoved.addListener(id => kindsSet(id, ""));
+let dupBusy = false, dupT = 0;
+const dedupSoon = () => { clearTimeout(dupT); dupT = setTimeout(dedupTabs, 5000); };
+async function dedupTabs() {
+  if (dupBusy) return; dupBusy = true;
+  try {
+    const st = await chrome.storage.local.get(["sabaDoctorMe", "sabaReq", "sabaSearch"]);
+    if (st.sabaDoctorMe) return;
+    const sehaBusy = (st.sabaReq && Date.now() - (st.sabaReq.sentAt || 0) < 10 * 60000) || (st.sabaSearch && Date.now() - (st.sabaSearch.at || 0) < 5 * 60000);
+    const focused = await chrome.windows.getLastFocused().catch(() => null);
+    const groups = {};
+    const kinds = await kindsGet();
+    for (const t of await chrome.tabs.query({})) {
+      const k = t.id != null && !t.incognito && (t.url ? dupKind(t.url) : kinds[t.id]);
+      if (k) (groups[k] ||= []).push(t);
+    }
+    const score = t => (t.active && focused && t.windowId === focused.id ? 4e13 : 0) + (t.active ? 2e13 : 0) + (t.lastAccessed || 0) + t.id / 1e9;
+    for (const [k, list] of Object.entries(groups)) {
+      if (list.length < 2 || (k === "seha" && sehaBusy)) continue;
+      const keep = list.reduce((a, t) => score(t) > score(a) ? t : a);
+      for (const t of list) {
+        if (t.id === keep.id || t.active || t.audible) continue;                     // الظاهر في نافذته ما نقفله
+        if (Date.now() - (t.lastAccessed || 0) < DUP_IDLE[k]) continue;
+        await chrome.tabs.remove(t.id).catch(() => {});
+      }
+    }
+  } catch { /* */ } finally { dupBusy = false; }
+}
+chrome.tabs.onUpdated.addListener((id, ch) => { if (ch.status === "complete" || ch.url) dedupSoon(); });
+chrome.tabs.onActivated.addListener(dedupSoon);
+chrome.alarms.create("saba-dedup", { periodInMinutes: 1 });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === "saba-dedup") dedupTabs(); });

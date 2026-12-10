@@ -4,6 +4,9 @@
 // - أداة صحة تنزاح فوق التنبيهات ولا تنغطى، وترجع مكانها لما تروح
 (() => {
   if (window.top !== window) return;
+  // (1.13.2) نقول للخلفية وش نوع هالتبويب (لوحة/أثير/صحة) عشان تقفل التبويبات المكررة — الإضافة ما تشوف روابط التبويبات بدون صلاحية زيادة
+  const kind = () => { try { chrome.runtime.sendMessage({ type: "SABA_TAB_KIND", url: location.href }); } catch { /* الإضافة تحدّثت */ } };
+  kind(); addEventListener("hashchange", kind);
   let host = null, wrap = null;
   const COLORS = { red: ["#E5383B", "#B4232A"], green: ["#0E9F6E", "#0A7A55"], orange: ["#E59A1A", "#9A5B00"], blue: ["#0082D4", "#0B5FA5"] };
   const STICKY = new Set(["stop", "free", "resume"]);           // المهمة: تبقى 3 دقايق

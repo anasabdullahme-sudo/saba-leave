@@ -314,6 +314,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
       <span id="demoPill" class="demo-pill" hidden>وضع تجريبي</span>
       <span class="who" id="who" title="اسم هالجهاز"></span>
       <button class="bot-pill team" data-team="anas" title="أرسل رسالة أو ملف لأنس على الواتساب">💬 أنس</button>
+      <button class="bot-pill team" id="inqBtn" title="استفسارات المراجعين على الواتساب (تتحمّل لما تضغط — توفير قراءات)">💬 الاستفسارات</button>
       <button class="bot-pill team" id="inBtn" title="ملفات أرسلها أنس للبوت">📥 الوارد<b id="inN" hidden></b></button>
       <button class="bot-pill" id="botPill" title="بوت الواتساب لطلبات التعديل"><i></i><span>واتساب</span></button>
       <button class="admin-btn" id="btnClean" hidden>تنظيف الصور</button>
@@ -497,7 +498,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastTxt"></span><button id="toastBtn" hidden></button></div>
 
 <script type="module">
-import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX } from "./shared.js?v=20261208b";
+import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX } from "./shared.js?v=20261210a";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -559,11 +560,22 @@ autoUpdate(() => !!S.openId || !!(S.sehaBusy && S.sehaBusy.size) || !!document.q
 const TEST_MODE = true;   // (7/12) الاستفسارات صارت للكل (كانت تجربة بـ ?test=1)
 const INQ_HIDE = "saba_inq_hide";
 const inqHidden = () => { try { return JSON.parse(localStorage.getItem(INQ_HIDE) || "{}"); } catch { return {}; } };
+const msOf = v => typeof v === "number" ? v : v?.toMillis?.() || 0;
+// (10/12) المصدر: اللي تحمّل بزر «💬 الاستفسارات» + الطلبات المعلّقة/المنتظرة اللي عندنا أصلاً من القائمة المباشرة (بدون قراءات زيادة)
+function inqSrc() {
+  const m = new Map((S.inqWa || []).map(x => [x.id, x]));
+  for (const x of [...(S.held || []), ...(S.pending || [])]) {
+    const old = m.get(x.id);
+    if (x.inquiryAt || old) m.set(x.id, { ...(old || {}), ...x, inquiryAt: msOf(x.inquiryAt) || old?.inquiryAt || 0, inqHandledAt: msOf(x.inqHandledAt) || old?.inqHandledAt || 0 });
+  }
+  // كان «تم الرفع» وقت التحميل ورجع للانتظار/التعليق → الحالة الحية هي اللي تمشي (فوق)؛ ولو انرفع بعد التحميل نشيله من الحالة القديمة
+  return [...m.values()];
+}
 function inqList() {
   // الاستفسار مربوط برقم الطلب نفسه (البوت يحطه على الطلب اللي ذكر رقمه، أو آخر طلب للمراجع) — ونحسبه بس لو جا بعد ما صار الطلب بحالته الحين:
   // «تم الرفع» من ٨ ساعات وأكثر وسأل بعد الرفع · أو «معلّق» وسأل بعد التعليق. طلب قديم مدقّق ما يختلط بطلب جديد
   const now = Date.now(), H = inqHidden();
-  return (S.inqWa || []).filter(x => {
+  return inqSrc().filter(x => {
     if (!x.inquiryAt || H[x.id] >= x.inquiryAt || x.inqHandledAt >= x.inquiryAt) return false;   // (7/12) انرسل تأكيد/تذكير → يختفي عند الكل
     if (x.status === "done") return x.doneAt && now - x.doneAt >= 8 * 3600e3 && x.inquiryAt > x.doneAt;
     if (x.status === "held") return x.inquiryAt > (x.heldAt || x.createdAt || 0);
@@ -578,7 +590,7 @@ function renderInq() {
   document.body.style.paddingLeft = L.length && !min && innerWidth > 1100 ? "290px" : "";      // القوائم ما تنغطى تحت القائمة الجانبية
   if (!L.length) { box.innerHTML = ""; return; }
   box.classList.toggle("min", min);
-  box.innerHTML = `<div class="ih" data-inq-tog="1"><span>💬 استفسارات (${L.length})</span><span>${box.classList.contains("min") ? "▸" : "▾"}</span></div><div class="il">` + L.map(x => `
+  box.innerHTML = `<div class="ih" data-inq-tog="1"><span>💬 استفسارات (${L.length})</span><span><button class="ib" data-inq-ref="1" title="${S.inqAt ? "آخر تحديث " + timeAgo(S.inqAt) + " — " : ""}حدّث القائمة">↻</button> ${box.classList.contains("min") ? "▸" : "▾"}</span></div><div class="il">` + L.map(x => `
     <div class="ir">
       <div class="in"><b title="${esc(x.patientName || "")}">${esc(x.patientName || "—")}</b>
         <small>${esc(x.ref || "")} · ${esc(branchName(x.branch))}${x.status === "held" ? '<span class="st">معلّق</span>' : ""} · سأل ${timeAgo(x.inquiryAt)}</small></div>
@@ -587,12 +599,24 @@ function renderInq() {
       <button class="ib" title="إخفاء" data-inq-hide="${esc(x.id)}">✕</button>
     </div>`).join("") + `</div>`;
 }
+let inqLoading = false;
+async function loadInq(show) {
+  if (inqLoading || !api.loadInquiries) return; inqLoading = true;
+  const b = $("#inqBtn"); if (b) { b.disabled = true; b.textContent = "⏳ الاستفسارات"; }
+  try {
+    S.inqWa = await api.loadInquiries(); S.inqAt = Date.now();
+    localStorage.setItem(INQ_MIN, "0"); renderInq();
+    if (show) toast(inqList().length ? `💬 ${inqList().length} استفسار يحتاج متابعة` : "✓ ما فيه استفسارات تحتاج متابعة");
+  } catch (err) { console.warn("inquiries", err); toast("ما قدرت أجيب الاستفسارات (تأكد من الاتصال)"); }
+  finally { inqLoading = false; if (b) { b.disabled = false; b.textContent = "💬 الاستفسارات"; } }
+}
 setInterval(() => { if (TEST_MODE) renderInq(); }, 5 * 60000);
 addEventListener("resize", () => { if (TEST_MODE) renderInq(); });          // يدخل طلب جديد بعد ما تكمل ٨ ساعات
 document.addEventListener("click", async e => {
+  if (e.target.closest("#inqBtn, [data-inq-ref]")) return loadInq(true);
   if (e.target.closest("[data-inq-tog]")) { localStorage.setItem(INQ_MIN, $("#inqBox").classList.contains("min") ? "0" : "1"); return renderInq(); }
   const b = e.target.closest("[data-inq-seha], [data-inq-remind], [data-inq-ok], [data-inq-hide]"); if (!b || b.disabled) return;
-  const x = (S.inqWa || []).find(y => y.id === (b.dataset.inqSeha || b.dataset.inqRemind || b.dataset.inqOk || b.dataset.inqHide)); if (!x) return;
+  const x = inqSrc().find(y => y.id === (b.dataset.inqSeha || b.dataset.inqRemind || b.dataset.inqOk || b.dataset.inqHide)); if (!x) return;
   if (b.dataset.inqHide) { const H = inqHidden(); H[x.id] = x.inquiryAt; localStorage.setItem(INQ_HIDE, JSON.stringify(H)); return renderInq(); }
   if (b.dataset.inqSeha) {
     const acc = SEHA_ACCOUNTS[x.branch] || null;
@@ -693,7 +717,7 @@ function start() {
     }
     S.bot = st; renderBot();
   });
-  if (TEST_MODE) api.watchInquiries?.(list => { S.inqWa = list; renderInq(); });
+  // (10/12) ما فيه مراقبة مباشرة للاستفسارات (توفير قراءات) — زر «💬 الاستفسارات» يحمّلها، والمعلّقة تطلع لحالها من القائمة المباشرة
   startChecker();
   api.watchAnsweredFixes?.(list => { S.answered = new Map(list.map(f => [f.reqId, f])); list.forEach(applyAnswered); renderHeld(); });
   let prevIds = null, doneTimer;
@@ -733,7 +757,7 @@ function start() {
     reroute(list);
     archiveExactDupes(list);
     syncLocks(list); lostMine(ids); syncSehaReqs();
-    renderCounts(); renderPending(); renderHeld(); postQueue();
+    renderCounts(); renderPending(); renderHeld(); postQueue(); if (TEST_MODE) renderInq();
     if (S.wantOpen && liveReq(S.wantOpen)) { const w = S.wantOpen; S.wantOpen = null; setTimeout(() => openFromTool(w), 300); }
     if (doneMsgQueue) handleSehaDone(doneMsgQueue);
     if (S.openId) {

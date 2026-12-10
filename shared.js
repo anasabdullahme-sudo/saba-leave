@@ -1001,7 +1001,12 @@ async function liveBackend(role) {
     },
     watchFix(id, cb) { return FS.onSnapshot(FS.doc(db, "fixes", id), d => cb(d.exists() ? { id: d.id, ...d.data() } : null), () => cb(null)); },
     // (6/12 تجربة) استفسارات واتساب على طلبات: آخر ٣ أيام (فلترة «مرفوع من ٨ ساعات» في اللوحة)
-    watchInquiries(cb) { return FS.onSnapshot(FS.query(col, FS.where("inquiryAt", ">=", FS.Timestamp.fromMillis(Date.now() - 3 * 864e5))), s => cb(s.docs.map(d => { const o = toObj(d), x = d.data(); return { ...o, inquiryAt: x.inquiryAt?.toMillis?.() || 0, doctorRemindedAt: x.doctorRemindedAt?.toMillis?.() || 0, inqHandledAt: x.inqHandledAt?.toMillis?.() || 0 }; })), e => console.warn("inquiries", e)); },
+    // (10/12) توفير قراءات: الاستفسارات تتحمّل مرة وحدة لما الموظف يضغط «💬 الاستفسارات» — كانت مراقبة مباشرة في كل لوحة مفتوحة
+    // (كل تعديل على أي طلب فيه استفسار = قراءة عند كل لوحة) وهي من أسباب خلوص حد القراءات من ٧/١٢
+    async loadInquiries() {
+      const s = await FS.getDocs(FS.query(col, FS.where("inquiryAt", ">=", FS.Timestamp.fromMillis(Date.now() - 3 * 864e5))));
+      return s.docs.map(d => { const o = toObj(d), x = d.data(); return { ...o, inquiryAt: x.inquiryAt?.toMillis?.() || 0, doctorRemindedAt: x.doctorRemindedAt?.toMillis?.() || 0, inqHandledAt: x.inqHandledAt?.toMillis?.() || 0 }; });
+    },
     /* (2.25.0) صحة من كمبيوتر البيت (?checker=on): طلبات البوت → الأداة → النتيجة */
     watchSehaChecks(cb) { return FS.onSnapshot(FS.query(FS.collection(db, "sehaCheck"), FS.where("status", "==", "queued")), s => cb(s.docs.map(d => ({ id: d.id, ...d.data(), at: d.data().at?.toMillis?.() || 0 }))), e => console.warn("sehaCheck", e)); },
     claimSehaCheck: id => FS.runTransaction(db, async tx => {
@@ -1209,7 +1214,7 @@ function demoBackend() {
       return id;
     },
     watchFix(id, cb) { const run = () => cb(loadFx().find(x => x.id === id) || null); listeners.push(run); run(); return () => { listeners = listeners.filter(f => f !== run); }; },
-    watchInquiries(cb) { const run = () => cb((load() || []).filter(x => x.inquiryAt)); listeners.push(run); run(); return () => listeners = listeners.filter(f => f !== run); },
+    async loadInquiries() { return (load() || []).filter(x => x.inquiryAt); },
     watchSehaChecks() { return () => {}; },
     async claimSehaCheck() { return false; },
     async finishSehaCheck() {},
