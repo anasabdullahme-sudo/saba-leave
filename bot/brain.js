@@ -264,7 +264,8 @@ function guardActs(list, T2) {
   }
   // «فلان بدل فلان» → البديل ياخذ شفتات الغايب لين يرجع (لو الذكاء نساها)
   for (const { subName, absName } of substitutions(T2)) {
-    const sub = resolveName(subName, A.docs(), A.norm) || findDocLoose(subName), abs = resolveName(absName, A.docs(), A.norm) || findDocLoose(absName);
+    const pre = x => { const w = String(x).split(/\s+/); for (let k = Math.min(3, w.length); k >= 1; k--) { const d = resolveName(w.slice(0, k).join(" "), A.docs(), A.norm); if (d) return d; } return null; };   // (3.0.1) اسم الغايب من أول كلماته
+    const sub = resolveName(subName, A.docs(), A.norm) || findDocLoose(subName), abs = resolveName(absName, A.docs(), A.norm) || pre(absName) || findDocLoose(absName);
     if (!sub || !abs || sub.id === abs.id) continue;
     if (out.some(a => a.type === "schedule" && a.doctor_id === sub.id)) continue;
     const sh = (abs.shifts || []).map(x => ({ start_time: hh(x.s), end_time: hh(x.e) }));
@@ -537,6 +538,7 @@ function segsFor(d, txt) {
   return out;
 }
 // مدى الإجازة من نص: «من 23 إلى 28 نوفمبر» / «23-11-2026 إلى 25-11-2026» / «من ٢٣ الى ٢٥ يرجع ٢٦»
+const TIMEW = /^(ص|م|صباحا|صباحاً|صباح|مساء|مساءا|مساءً|العصر|عصرا|الظهر|ظهرا|الصبح|الفجر|بالليل|الليل|ليلا|am|pm)$/i;
 function rangeIn(txt, ref) {
   const t = lat(txt); ref = ref || A.nowR().iso; let m;
   const full = [...t.matchAll(/\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}/g)].map(x => toISO(x[0], ref)).filter(Boolean);
@@ -548,7 +550,7 @@ function rangeIn(txt, ref) {
   }
   if (start && end) { /* خلاص */ }
   else if (full.length >= 2) { start = full[0]; end = full[1]; }
-  else if ((m = /(?:من|بين)?\s*(\d{1,2})(?:\s*([\p{L}]+))?\s*(?:الى|إلى|لين|لغاية|حتى|ل|-|–|و)\s*(\d{1,2})(?!\d|[-\/.:]\d)(?:\s*([\p{L}]+))?/u.exec(t))) {
+  else if ((m = /(?:من|بين)?\s*(\d{1,2})(?:\s*([\p{L}]+))?\s*(?:الى|إلى|لين|لغاية|حتى|ل|-|–|و)\s*(\d{1,2})(?!\d|[-\/.:]\d)(?:\s*([\p{L}]+))?/u.exec(t)) && !TIMEW.test(m[2] || "") && !TIMEW.test(m[4] || "")) {   // (3.0.1) «من ٩ص إلى ١٢م» وقت، مو تواريخ
     const mon2 = monthNum(m[4]) || monthNum(m[2]), mon1 = monthNum(m[2]) || mon2;
     const today = ref, y = +ref.slice(0, 4);
     let M1 = mon1, M2 = mon2;
@@ -564,6 +566,7 @@ function rangeIn(txt, ref) {
 function fillVac(a, reply, user) {
   if (a.type !== "vacation" || (ISO(a.start_date) && ISO(a.end_date))) return a;
   const o = { ...a };
+  if (ISO(o.start_date) && !ISO(o.end_date) && !ISO(o.return_date) && isOpenEnded(user)) return o;   // (3.0.1) مفتوحة: ما ندوّر نهاية (كان ياخذ «من ٩ص إلى ١٢م» تواريخ)
   if (!ISO(o.end_date) && ISO(o.return_date)) o.end_date = A.isoPlus(o.return_date, -1);
   if (ISO(o.start_date) && ISO(o.end_date)) return o;
   const d = o.doctor_id ? docOf(o.doctor_id) : null;
@@ -675,9 +678,12 @@ function fillShifts(a, user, reply = "") {
   const r = fillShiftsIn(a, d, user); if (r !== a || !reply) return r;
   return fillShiftsIn(a, d, reply);                                               // (2.19.4) كلام أنس بدون ص/م → من رد الذكاء (يكتبها 11:00–14:00 و 17:30–22:30)
 }
+// (3.0.1) «… ولما يرجع، يونس يرجع لدوامه العادي من ١م إلى ٤:٣٠م» — الأوقات بعد هالكلام مو من الدوام الجديد
+const AFTER_RET = /(و?لما|و?بعد ما|و?اذا|و?إذا)\s*(يرجع|ترجع|تخلص|يخلص)|(يرجع|ترجع)\s*(ل|على\s*|الى\s*)?دوام|دوام(ه|ها)\s*(العادي|الاصلي|الأصلي|الطبيعي|القديم)|شيل\s*دوام/;
+const beforeRet = line => { const i = String(line || "").search(AFTER_RET); return i > 0 ? line.slice(0, i) : line; };
 function fillShiftsIn(a, d, user) {
   for (const seg of segsFor(d, user)) {
-    let ts = timesIn(seg[0] || ""); if (ts.length < 4 || ts.length % 2) continue;
+    let ts = timesIn(beforeRet(seg[0] || "")); if (ts.length < 4 || ts.length % 2) continue;
     const pairs = []; for (let i = 0; i < ts.length; i += 2) pairs.push({ start_time: ts[i], end_time: ts[i + 1] });
     if ((shiftsOf(a) || []).length < pairs.length) return { ...a, shifts: pairs, from: pairs[0].start_time, until: pairs[0].end_time };
     return a;
@@ -1345,5 +1351,14 @@ export async function localTest(version) {
   const bad = cases.filter(([q, ok]) => { try { return !ok(planOf(q, t.iso, t.wd, 12)); } catch { return true; } });
   if (bad.length) await A.dmAdmin(`⚠️ اختبار القراءة المحلي بعد التحديث (${version}): ${bad.length} من ${cases.length} ما طلعت صح — Claude لازم يشوفها:\n` + bad.map(([q]) => "• " + q.split("\n")[0].slice(0, 60)).join("\n"));
   A.log?.info?.({ version, local: `${cases.length - bad.length}/${cases.length}` }, "اختبار محلي");
+}
+// (3.0.1) للمقارنة: نفس فهم رسالة الخاص (السياق + الذكاء + القواعد بعده) — محاولة وحدة، بدون تاريخ محادثة، بدون تنفيذ ولا حفظ
+export async function understand(text, quoted = "") {
+  const user = (quoted ? `[يرد على: «${String(quoted).slice(0, 2500)}»]\n` : "") + text;
+  const { system } = await buildCtx();
+  const out = await callAI(system, [{ role: "user", parts: [{ text: user }] }]);
+  if (!out) return null;
+  const actions = weekActs(prepActs(out, text, quoted), text).map(a => ({ ...a, __sh: shiftsOf(a), __doc: a.doctor_id ? docOf(a.doctor_id) || null : null }));
+  return { reply: String(out.reply || ""), understood: String(out.understood || ""), actions };
 }
 export const _t = { changesBlock, dayView, durOf, shiftsOf, fillShifts, prepActs, pickOpt, withDur, check, describe, askDurText, timesIn, fillBack };

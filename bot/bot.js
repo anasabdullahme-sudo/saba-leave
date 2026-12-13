@@ -10,6 +10,7 @@ import { initializeApp, cert, getApp } from "firebase-admin/app";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getSecurityRules } from "firebase-admin/security-rules";
 import { initHrVac, onTeamImage as hrImage } from "./hrvac.js";
+import { initCompare, isPackDoc, onPackDoc, compareText, COMPARE_RE } from "./compare.js";
 import { initEcg, isEcgGroup, onGroup as ecgGroup, onTeamDM as ecgDM, panoHttp, ecgFor, panoRequest, fileNums } from "./ecg.js";
 import { initPolls, onPoll, sendPoll, onPollVote } from "./polls.js";
 import { ai, aiReady, initAI, aiStats } from "./ai.js";
@@ -26,7 +27,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.0.0";
+const VERSION = "3.0.1";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -653,6 +654,7 @@ function bufferIncoming(m) {
     m._teamChecked = true;
     senderPhoneOf(m).then(async ph => {
       const who = teamOf(ph);
+      if (who === "anas" && isPackDoc(m)) return onPackDoc(m).catch(e => log.warn({ err: String(e?.message || e) }, "مقارنة"));   // (3.0.1) حزمة المقارنة
       if (who && await ecgDM(m, who).catch(e => { log.warn({ err: String(e?.message || e) }, "ECG ملف"); return false; })) return;   // شيت ECG / تصدير دردشة ECG
       if (who && msg.imageMessage && !ctxQ && !/^#?P[A-Z0-9]{3}\b/i.test(capT) && await hrImage(m, who).catch(e => { log.warn({ err: String(e?.message || e) }, "إجازة الموارد"); return false; })) return;   // صورة إجازة معتمدة → صفحة الأطباء
       // أنس: رد (سحب) على رسالة أو «P7KQ …» = رد على استفسار مراجع → للمراجع، غير كذا نسأله يرفعه للموقع؟
@@ -965,6 +967,7 @@ async function onIncoming(m) {
   if ((team || admin) && text && !media && await ecgDM(m, team || "anas", text).catch(e => { log.warn({ err: String(e?.message || e) }, "ECG رد"); return false; })) return;
   if (await handleAdminRelay(m, senderPhone, text).catch(e => { log.warn({ err: String(e?.message || e) }, "رد المسؤول للمراجع"); return false; })) return;   // رد المسؤول على استفسار مراجع
   if (admin && text && await answerAdminFile(m, text).catch(e => { log.warn({ err: String(e?.message || e) }, "ملف المسؤول"); return false; })) return;   // «نعم/لا» على «أحط الملف في الموقع؟»
+  if (team === "anas" && text && !media && text.length < 25 && COMPARE_RE.test(text.replace(/[ةه]$/, "ه").trim())) { await compareText(jid).catch(() => {}); return; }   // (3.0.1) «مقارنة» → الشرح
   if (team === "anas" || isAdminPhone(senderPhone)) { if (text && !media && await adminMenu(m, jid, text).catch(e => { log.warn({ err: String(e?.message || e) }, "قائمة أنس"); return false; })) return; }   // (2.25.0) هوية/ملف/جوال → تصويت
   // (2.18.4) أنس رد (سحب) على ملف/صورة أرسلها هو: «هذا امجد» → ربط الترخيص بالطبيب (بدل ما يروح للمساعد ويفهمه غلط)
   if (admin && text && LIC) {
@@ -1547,6 +1550,7 @@ async function main() {
   if (!globalThis.__patchTimer) globalThis.__patchTimer = setInterval(applyPatches, 20 * 60000);   // تعديلات بتاريخ (طبيب يباشر بكرة) تنطبق في يومها
   initRelay({ db, log, admin: process.env.ADMIN_PHONE || "", getSock: () => sock,
     onSent: (jid, phone, text) => { const k = chatKey(jid, normPhone(phone || "")); loadChat(k).then(() => remember(k, "model", text)); lastReply.set(jid, Date.now()); } });
+  initCompare({ log, getSock: () => sock });
   initHrVac({ db, log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });
   initEcg({ db, log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });
   initPolls({ log, getSock: () => sock }); onPoll("menu", menuPick); watchSehaChecks();

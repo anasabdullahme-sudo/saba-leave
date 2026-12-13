@@ -9,6 +9,7 @@ import { altsOf, shiftsFor as shFor, setAlts, putDays, planOf, weekSch, startOf,
 import { ai, aiReady, aiStats } from "./ai.js";
 import { initMenu, sendMenu, MENU_RE } from "./menu.js";
 import { readStats } from "./store.js";
+import { nowMs } from "./clock.js";
 import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid } from "./rules.js";
 import { sendPoll, onPoll } from "./polls.js";
 
@@ -122,7 +123,7 @@ const norm = s => latin(s).toLowerCase()
   .replace(/[^\p{L}\p{N}\s:]/gu, " ").replace(/\s+/g, " ").trim();
 const subjKey = s => norm(s).replace(/[^a-z0-9؀-ۿ]/g, "");
 function nowR() {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" }).formatToParts(new Date(nowMs())).map(x => [x.type, x.value]));
   return { iso: `${p.year}-${p.month}-${p.day}`, m: +p.hour * 60 + +p.minute, wd: { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[p.weekday] };
 }
 const hm = m => { const h = Math.floor(m / 60) % 24, mi = m % 60; return `${h % 12 || 12}${mi ? ":" + String(mi).padStart(2, "0") : ""}${h < 12 ? "ص" : "م"}`; };
@@ -150,6 +151,7 @@ function matchDoctor(name, dept) {
 }
 
 /* ---------- الفهم بالذكاء (Gemini) ---------- */
+const ONE_DAY = /(^|\s)(اليوم|الليله|غدا|بكره|بكرا|باكر|كل)(\s|$)|(^|\s)يوم\s+(ال)?(سبت|احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس)/;   // (3.0.1) يوم في فرع ثاني
 const KINDS = ["stop", "resume", "free", "appointments_only", "busy", "absent_today", "late", "leaves_at", "starts_at", "present", "vacation", "returns", "info_change", "leaves_branch", "new_doctor", "moved", "schedule_change", "none"];
 const PROMPT = `أنت تقرأ رسالة من قروب واتساب لموظفين استقبال عيادات سابا (فرع البوادي، جدة). الرسايل باللهجة السعودية/المصرية عن حالة الأطباء.
 استخرج الأحداث عن الأطباء فقط. لكل حدث:
@@ -250,26 +252,33 @@ function vacRange(text) {
   if (!/اجاز/.test(n) || /كل يوم|كل اسبوع/.test(n)) return null;
   const WD = "(?:ال)?(احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت)", wd = w => DAYW.find(([k]) => k === w)?.[1];
   const dm = s => { const m = /(\d{1,2})x(\d{1,2})/.exec(s); return m ? dmIso(+m[1], +m[2], t.iso) : ""; };
-  let start = t.iso, sx = false, end = "", ex = false, m;
-  if ((m = new RegExp(`(?:^|\\s)(?:من|ابتداء من|اعتبارا من|بدايه من)\\s+(?:يوم\\s+)?(?:غدا\\s+|بكره\\s+)?${WD}(?:\\s+القادم|\\s+الجاي)?(?:\\s+(\\d{1,2}x\\d{1,2}))?`).exec(n))) { start = m[2] ? dm(m[2]) : nextWd(t.iso, wd(m[1])); sx = true; }
-  else if ((m = /(?:^|\s)من\s+(?:يوم\s+)?(\d{1,2}x\d{1,2})/.exec(n))) { start = dm(m[1]); sx = true; }
-  else if (/من الان|من الحين|الان في اجاز|ابتداء من (الان|اليوم)|من اليوم/.test(n)) { start = t.iso; sx = true; }
-  else if (/(غدا|بكره|بكرا)\s+(هو\s+)?اخر\s+(دوام|يوم)|اخر\s+(دوام|يوم)\s+(\S+\s+){0,4}(غدا|بكره|بكرا)/.test(n)) { start = isoAdd(t.iso, 2); sx = true; }
-  else if (/(اليوم|اليوم هو)\s+اخر\s+(دوام|يوم)|اخر\s+(دوام|يوم)\s+(\S+\s+){0,4}اليوم/.test(n)) { start = isoAdd(t.iso, 1); sx = true; }
-  else if (/(من|ابتداء من)\s+(بكره|بكرا|الغد|غدا)/.test(n)) { start = isoAdd(t.iso, 1); sx = true; }
+  let start = t.iso, sx = false, end = "", ex = false, m, dur = null;
+  // (3.0.1) البداية = أول عبارة بداية في كلام الطبيب نفسه (كانت «من يوم السبت» حق سطر ثاني تغلب «من اليوم» / «غدا آخر دوام»)
+  const next = iso => { const x = isoAdd(iso, 1); return wdOf(x) === 5 ? isoAdd(x, 1) : x; };   // اليوم اللي بعد آخر دوام (الجمعة مو يوم دوام)
+  const C = [];
+  const at = (re, f) => { const r = re.exec(n); if (r) C.push({ i: r.index, f: () => f(r) }); };
+  at(new RegExp(`(?:^|\\s)(?:من|ابتداء من|اعتبارا من|بدايه من)\\s+(?:يوم\\s+)?(?:غدا\\s+|بكره\\s+)?${WD}(?:\\s+القادم|\\s+الجاي)?(?:\\s+(\\d{1,2}x\\d{1,2}))?`), r => r[2] ? dm(r[2]) : nextWd(t.iso, wd(r[1])));
+  at(/(?:^|\s)من\s+(?:يوم\s+)?(\d{1,2}x\d{1,2})/, r => dm(r[1]));
+  at(/من الان|من الحين|الان في اجاز|ابتداء من (الان|اليوم)|من اليوم/, () => t.iso);
+  at(/(غدا|بكره|بكرا)\s+(هو\s+)?اخر\s+(دوام|يوم)|اخر\s+(دوام|يوم)\s+(\S+\s+){0,4}(غدا|بكره|بكرا)/, () => next(isoAdd(t.iso, 1)));
+  at(/(اليوم|اليوم هو)\s+اخر\s+(دوام|يوم)|اخر\s+(دوام|يوم)\s+(\S+\s+){0,4}اليوم/, () => next(t.iso));
+  at(new RegExp(`(?:يوم\\s+)?${WD}(?:\\s+القادم|\\s+الجاي)?\\s+(?:هو\\s+)?اخر\\s+(?:دوام|يوم)`), r => next(nextWd(t.iso, wd(r[1]))));   // «يوم السبت القادم آخر دوام لها»
+  at(/(من|ابتداء من)\s+(بكره|بكرا|الغد|غدا)/, () => isoAdd(t.iso, 1));
+  if (C.length) { C.sort((x, y) => x.i - y.i); const v = C[0].f(); if (v) { start = v; sx = true; } }
   if (!start) return null;
+  if (isOpenEnded(text)) return { start_date: start, end_date: "", sx, ex: false };   // (3.0.1) «سيتم ابلاغكم حين عودتها» = مفتوحة — ما ندوّر نهاية
   const back = "(?:المباشره|مباشرته|مباشرتها|يباشر|تباشر|سيباشر|ستباشر|يرجع|ترجع|ويرجع|وترجع|العوده|عودته|عودتها|الرجوع)";
   if ((m = new RegExp(`(?:الى|الي|لين|حتى|لغايه)\\s+(?:يوم\\s+)?(?:${WD}\\s+)?(\\d{1,2}x\\d{1,2})`).exec(n))) { end = dm(m[2]); ex = true; }
   else if ((m = new RegExp(`(?:الى|الي|لين|حتى|لغايه)\\s+(?:يوم\\s+)?(?:${WD}\\s+)?(\\d{1,2})(?![\\dx:])`).exec(n))) { end = dayToIso(+m[2], start); ex = true; }
   else if ((m = new RegExp(`${back}\\s+(?:\\S+\\s+){0,3}?(?:يوم\\s+)?(?:${WD}\\s+)?(\\d{1,2}x\\d{1,2}|\\d{1,2})(?![\\d:])`).exec(n))) { const v = m[2]; end = isoAdd(/x/.test(v) ? dm(v) : dayToIso(+v, start), -1); ex = true; }
   else if ((m = new RegExp(`${back}\\s+(?:\\S+\\s+){0,3}?(?:يوم\\s+)?${WD}`).exec(n))) { end = isoAdd(nextWd(start, wd(m[1]), true), -1); ex = true; }
-  else if (/اسبوعين/.test(n)) { end = isoAdd(start, 13); ex = true; }
-  else if ((m = /(\d+)\s*(?:اسابيع|اسبوع)/.exec(n))) { end = isoAdd(start, 7 * +m[1] - 1); ex = true; }
-  else if (/اسبوع/.test(n)) { end = isoAdd(start, 6); ex = true; }
-  else if ((m = /لمده\s+(\d+)\s+(?:يوم|ايام)/.exec(n))) { end = isoAdd(start, +m[1] - 1); ex = true; }
-  else if (/لمده شهر|شهر كامل/.test(n)) { end = isoAdd(start, 29); ex = true; }
+  else if (/اسبوعين/.test(n)) { dur = 13; end = isoAdd(start, 13); ex = true; }
+  else if ((m = /(\d+)\s*(?:اسابيع|اسبوع)/.exec(n))) { dur = 7 * +m[1] - 1; end = isoAdd(start, dur); ex = true; }
+  else if (/اسبوع/.test(n)) { dur = 6; end = isoAdd(start, 6); ex = true; }
+  else if ((m = /لمده\s+(\d+)\s+(?:يوم|ايام)/.exec(n))) { dur = +m[1] - 1; end = isoAdd(start, dur); ex = true; }
+  else if (/لمده شهر|شهر كامل/.test(n)) { dur = 29; end = isoAdd(start, 29); ex = true; }
   if (end && end < start) end = "";
-  return { start_date: start, end_date: end, sx, ex: ex && !!end };
+  return { start_date: start, end_date: end, sx, ex: ex && !!end, dur };
 }
 function vacationRule(text) {
   const r = vacRange(text);
@@ -842,12 +851,13 @@ function fixEvents(evs, text, quoted, by) {
     // تواريخ الإجازة من نص سطر الطبيب نفسه (الذكاء أحياناً يحط النهاية مكان الساعة أو يخليها فاضية)
     if (e.kind === "vacation") {
       const r = vacRange(seg);
-      if (r) { if (r.sx || !/^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "")) e.start_date = r.start_date; if (r.ex) e.end_date = r.end_date; }
+      if (r) { if (r.sx || !/^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "")) e.start_date = r.start_date; if (r.ex) e.end_date = r.dur != null && /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? isoAdd(e.start_date, r.dur) : r.end_date; }   // (3.0.1) «لمدة أسبوع» من بداية الإجازة نفسها
       if (e.end_date && e.start_date && e.end_date < e.start_date) e.end_date = "";
       if (isOpenEnded(seg) && (!e.end_date || e.end_date === e.start_date)) e.end_date = "";   // (3.0.0) «لحين إشعار آخر» = مفتوحة، مو يوم واحد
     }
     // (3.0.0) «في الصفا/السليمانية» بدون كلام صريح عن ترك العمل = يوم في فرع ثاني — ما نشيله ولا نسأل عن الشيل
-    if ((e.kind === "leaves_branch" || e.kind === "moved") && !isPermanentLeave(seg) && branchIn(seg)) { e.kind = "none"; e.__branch = branchIn(seg); }
+    //  (3.0.1) «آخر يوم لها، ستباشر في الصفا» = تروح من عندنا (يسأل أنس). وبس لو فيه يوم محدد («اليوم/بكرة/يوم الاثنين/كل ثلاثاء/١٢/١٢») — «سيعود لفرع الحرمين» بدون يوم = انتقال → يسأل أنس قبل الشيل (مو يتجاهلها)
+    if ((e.kind === "leaves_branch" || e.kind === "moved") && !isPermanentLeave(seg) && !(/(^|\s)اخر (دوام|يوم)(\s|$)/.test(norm(seg)) && !/اجاز/.test(norm(seg))) && branchIn(seg) && (ONE_DAY.test(norm(seg)) || /\d{1,2}\s*\/\s*\d{1,2}/.test(latin(seg)))) { e.kind = "none"; e.__branch = branchIn(seg); }
     // (3.0.0) دوام الفجر (1ص–7ص) للطب العام بس: غيرهم «5» = 5 العصر
     if (d && !isGP(d.dep)) for (const k of ["at_time", "until_time", "from_time", "to_time"]) {
       const mm = /^(\d{1,2}):(\d{2})$/.exec(String(e[k] || "")); if (!mm) continue;
@@ -1621,4 +1631,17 @@ async function verifyApplied(evs, ctx) {
   }
   return bad;
 }
+// (3.0.1) للمقارنة: نفس فهم رسالة القروب بالضبط (الذكاء + القواعد بعده) بدون أي تطبيق أو كتابة
+export async function understandGroup(text, quoted = "", by = "القروب", atMs = Date.now()) {
+  let evs = await aiParse(text, quoted, by);
+  if (evs == null) return null;
+  evs = fixEvents(evs, text, quoted, by);
+  evs = weekFix(evs, text, quoted);
+  evs = hoursFix(evs, text, atMs);
+  const tn = nowR(), nn = norm(text);
+  if (tn.m < 300 && /(^|\s)(غدا|بكره|بكرا|باكر)(\s|$)/.test(nn) && !/بعد (بكره|غد)/.test(nn) && evs.length) evs.unclear = true;
+  return { events: evs.map(e => ({ ...e, __doc: (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept) || null })), unclear: !!evs.unclear, question: evs.question || "" };
+}
+export const boardDocs = () => docs();
+export const findDoc = (name, dept) => matchDoctor(name, dept);
 export const _g = { apply: (...a) => apply(...a), fixEvents: (...a) => fixEvents(...a), verifyApplied: (...a) => verifyApplied(...a), matchDoctor: (...a) => matchDoctor(...a) };   // (3.0.0) للاختبار

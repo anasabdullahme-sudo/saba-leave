@@ -118,6 +118,7 @@ export function planOf(text, today, wd, hour = 12) {
     const isDay = x => new RegExp("^(يوم\\s+)?(ال)?" + DAYRX).test(x);
     const isTmp = r.length && !PERM.test(p) && (TEMPW.test(p) || (un && !isDay(un[1])) || (fr && !isDay(fr[1])));
     if (isTmp) {
+      if (!fr && !un && /(^|\s)(اليوم|الليله|بكره|بكرا|غدا|باكر)(\s|$)/.test(p) && !/(هالاسبوع|هذا الاسبوع|الاسبوع هذا|لمده)/.test(p)) return null;   // (3.0.1) «اليوم بس من 5 الى 10» = يوم واحد (كان يصير مؤقت لين الخميس)
       if (SKIP.test(p)) return null;                                      // تغطية/إجازة → الطريقة العادية
       if (daysIn(bare).length) return null;                               // «هالأسبوع السبت ٩-٥ والأحد…» = أيام معيّنة مؤقتة → الطريقة العادية
       const f2 = fr && whenOf(fr[1], D), u2 = (un && whenOf(un[1], D)) || (TEMPW.test(p) ? D.thu() : null);

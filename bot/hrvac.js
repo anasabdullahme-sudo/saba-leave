@@ -88,3 +88,4 @@ export async function onTeamImage(m, who) {
   if (who !== "anas" && ok.length) { try { const [w] = await C.getSock().onWhatsApp("966" + C.team.anas?.phone); if (w?.exists) await C.getSock().sendMessage(w.jid, { text: `ℹ️ ${by} أرسل صورة إجازة من الموارد البشرية:\n${lines.join("\n")}` }); } catch {} }
   return true;
 }
+export const _h = { readCards, matchDoc, TYPE };   // (3.0.1) للمقارنة

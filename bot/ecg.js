@@ -741,7 +741,7 @@ async function importExport(buf) {
   return `✅ استوردت ${added} صورة من ${hm(from).split(" ")[0]} لين آخر التصدير${dup ? ` (${dup} كانت موجودة)` : ""}.\n• برقم ملف: ${imp.filter(x => x.num && x.kind !== "invoice").length}${inv ? `\n• فواتير (ما تدخل في الملف، أخذت منها الرقم): ${inv}` : ""}` +
     (noNum.length ? `\n• بدون رقم (${noNum.length}) — أرسلتها لكم، ردّوا على كل صورة برقمها: ${noNum.map(x => `${x.by} ${hm(x.at)}`).join(" | ")}` : "");
 }
-export { resolvePending as _resolve, purgeDue as _purge, conf as _conf };
+export { resolvePending as _resolve, purgeDue as _purge, conf as _conf, readEcg as _readEcg };
 /* (2.25.0) قائمة أنس (تصويت واتساب): ECG / بانوراما برقم الملف */
 export async function ecgFor(num) {
   const now = Date.now(), out = [];

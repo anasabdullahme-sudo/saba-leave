@@ -289,3 +289,4 @@ function groupText() {
 }
 export function licGroupNote() { return S.items.length; }
 const api = { ingest, summary, isPdf, isCand, teach, groupText, missingText, branchOf, ext: { block, checkAct, describeAct, act }, count: () => S.items.length, _t: { upsert, tick, S: () => S, sameDoc, missingDocs } };
+export const _readLicense = (buf, mime) => readOne(buf, mime);   // (3.0.1) للمقارنة

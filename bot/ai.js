@@ -8,14 +8,16 @@ export const GEMINI_MODELS = (process.env.GEMINI_MODELS || "gemini-3.5-flash,gem
 let log = { warn() {}, info() {} };
 // (3.0.0) سقف الصرف الشهري على Claude (أنس حدد 30 ريال ≈ 8$): لو وصلناه نكمل الشهر على Gemini المجاني
 import fs from "node:fs";
+import { runCtx, forcedProvider } from "./clock.js";
 import nodePath from "node:path";
 const CAP = +(process.env.AI_MONTHLY_CAP_USD || 7.5);
 const PRICE = { in: 0.10 / 1e6, out: 0.50 / 1e6, cache: 0.01 / 1e6, cacheW: 0.125 / 1e6 };   // Haiku 5.5 (طلب أقل من 100 ألف توكن)
 const USE_FILE = nodePath.join(process.env.STORE_DIR || (fs.existsSync("/data") ? "/data/store" : "./store"), "ai-usage.json");
 const month = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 7);
 let use = (() => { try { return JSON.parse(fs.readFileSync(USE_FILE, "utf8")); } catch { return {}; } })();
+const cost = u => (u.input_tokens || 0) * PRICE.in + (u.output_tokens || 0) * PRICE.out + (u.cache_read_input_tokens || 0) * PRICE.cache + (u.cache_creation_input_tokens || 0) * PRICE.cacheW;
 function addCost(u) {
-  const c = (u.input_tokens || 0) * PRICE.in + (u.output_tokens || 0) * PRICE.out + (u.cache_read_input_tokens || 0) * PRICE.cache + (u.cache_creation_input_tokens || 0) * PRICE.cacheW;
+  const c = cost(u);
   if (use.month !== month()) use = { month: month(), usd: 0, calls: 0 };
   use.usd += c; use.calls++;
   try { fs.mkdirSync(nodePath.dirname(USE_FILE), { recursive: true }); fs.writeFileSync(USE_FILE, JSON.stringify(use)); } catch {}
@@ -25,6 +27,7 @@ const stats = { claude: 0, gemini: 0, fail: 0, inTok: 0, outTok: 0, cacheTok: 0,
 
 export function initAI(l) { if (l) log = l; }
 export const aiReady = () => !!(AKEY || GKEY);
+export const providers = () => ({ claude: !!AKEY, gemini: !!GKEY, model: CLAUDE_MODEL, gModels: GEMINI_MODELS });
 export const aiStats = () => ({ ...stats, claudeOn: !!AKEY && !overCap(), model: AKEY && !overCap() ? CLAUDE_MODEL : GEMINI_MODELS[0], monthUsd: +(use.month === month() ? use.usd : 0).toFixed(3), capUsd: CAP });
 
 /* ---------- تحويل مخطط Gemini (OBJECT/STRING…) إلى JSON Schema عادي لـ Claude ---------- */
@@ -89,6 +92,7 @@ async function claude({ system, contents, schema, temp, maxTokens, timeout, labe
       if (!res.ok) { log.warn({ label, status: res.status, err: (await res.text().catch(() => "")).slice(0, 300) }, "Claude"); return null; }
       const j = await res.json();
       const u = j.usage || {}; addCost(u); stats.inTok += u.input_tokens || 0; stats.outTok += u.output_tokens || 0; stats.cacheTok += u.cache_read_input_tokens || 0;
+      { const r = runCtx.getStore(); if (r) { r.usd = (r.usd || 0) + cost(u); r.model = j.model || CLAUDE_MODEL; } }
       if (schema) { const t = (j.content || []).find(c => c.type === "tool_use"); if (!t?.input) return null; stats.claude++; return t.input; }
       const txt = (j.content || []).filter(c => c.type === "text").map(c => c.text).join("").trim();
       if (!txt) return null;
@@ -111,6 +115,7 @@ async function gemini({ system, contents, schema, temp, maxTokens, timeout, labe
       const j = await res.json(), txt = (j?.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("").trim();
       if (!txt) continue;
       stats.gemini++;
+      { const r = runCtx.getStore(); if (r) r.model = model; }
       if (!schema) return txt;
       try { return JSON.parse(txt); } catch { continue; }
     } catch (e) { clearTimeout(tm); log.warn({ label, model, err: String(e?.message || e) }, "Gemini"); }
@@ -126,6 +131,9 @@ async function gemini({ system, contents, schema, temp, maxTokens, timeout, labe
 export async function ai({ system = "", contents, parts, schema = null, temp = 0.2, maxTokens = 4096, timeout = 60000, label = "ai", models, check } = {}) {
   contents = contents || [{ role: "user", parts: parts || [] }];
   const req = { system, contents, schema, temp, maxTokens, timeout, label, models: models?.length ? models : GEMINI_MODELS };
+  const only = forcedProvider();                                     // (3.0.1) المقارنة: مزوّد واحد بس، بدون بديل
+  if (only === "claude") { if (!AKEY) return null; const out = await claude(req); return out != null && (!check || check(out)) ? out : null; }
+  if (only === "gemini") { if (!GKEY) return null; const out = await gemini(req); return out != null && (!check || check(out)) ? out : null; }
   if (AKEY && !overCap()) {
     const out = await claude(req);
     if (out != null && (!check || check(out))) { if (out && typeof out === "object") Object.defineProperty(out, "__model", { value: CLAUDE_MODEL, enumerable: false }); return out; }
