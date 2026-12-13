@@ -259,7 +259,7 @@ async function buildCtx() {
 // الأفعال من رد الذكاء + تعبئة الناقص من الكلام نفسه (الرسالة المقتبسة، ردّه، وفهمه)
 function prepActs(o, txt, quoted) {
   const R = [o.understood, o.reply].filter(Boolean).join("\n"), T2 = [quoted, txt].filter(Boolean).join("\n");
-  return uniq((Array.isArray(o.actions) ? o.actions : []).map(normA).map(a => fillDept(a, o.reply, txt)).map((a, i, all) => fillTimes(a, R, T2, all.filter(NEEDS_T).length > 1)).map(a => fillShifts(a, T2, R)).map(a => lineTimes(a, T2)).map(a => fillBack(a)).map(a => fillVac(a, R, T2)).map(a => fillDate(a, o.reply, txt))).filter(a => !a.__drop);
+  return uniq((Array.isArray(o.actions) ? o.actions : []).map(normA).map(a => fillDept(a, o.reply, txt)).map((a, i, all) => fillTimes(a, R, T2, all.filter(NEEDS_T).length > 1)).map(a => fillShifts(a, T2, R)).map(a => lineTimes(a, T2)).map(a => fixAmPm(a, T2)).map(a => fillBack(a)).map(a => fillVac(a, R, T2)).map(a => fillDate(a, o.reply, txt))).filter(a => !a.__drop);
 }
 
 export async function handle(m, text, { forwarded = false } = {}) {
@@ -567,6 +567,7 @@ function normA(a) {
   o.from = a.start_time ?? a.from ?? (a.kind === "starts_at" ? a.at_time : undefined);
   o.until = a.end_time ?? a.until;
   o.at = a.at_time ?? a.at;
+  if (o.room != null) o.room = String(o.room).replace(/^\s*(رقم\s*)?(ال)?غرف(ة|ه)\s*(رقم\s*)?/, "").trim();   // (2.26.5) «غرفة 25» → «25» (الموقع يكتب «غرفة» قدامها)
   if ((o.type === "alias" || o.type === "remove_alias") && !o.alias && o.name) o.alias = o.name;
   return o;
 }
@@ -617,6 +618,22 @@ function lineTimes(a, user) {
   if (toMin(a.from) === f && toMin(a.until) === u) return a;
   const o = { ...a, from: ts[0], until: ts[1] }; if (a.type === "schedule") delete o.shifts;
   if (a.type === "status") { if (u <= f) o.until_next_day = true; else delete o.until_next_day; }
+  return o;
+}
+// (2.26.5) وقت من الذكاء ما انكتب في كلام أنس، ونفس الساعة بعد ±12 مكتوبة فيه («من 5 العصر» → رجع 05:00) → نصححه من الكلام
+function fixAmPm(a, user) {
+  if (!(a.type === "schedule" || a.type === "add_doctor" || (a.type === "status" && a.kind === "starts_at"))) return a;
+  const said = new Set(timesIn(user || "").map(toMin).filter(m => m != null));
+  // (2.26.5) دوام بالفجر (1ص–7ص) للطب العام بس — غيرهم «5» = 5 العصر
+  const dep = a.type === "add_doctor" ? a.dept : docOf(a.doctor_id)?.dep, gp = /الطبيب العام|طب عام|عموم/.test(String(dep || ""));
+  const fx = m => m != null && !said.has(m) && said.has((m + 720) % 1440) ? (m + 720) % 1440 : m;
+  const pair = (s, e) => { s = fx(s); e = fx(e); if (!gp && s >= 60 && s < 420) s += 720; if (!gp && e < s && e < 720 && e + 720 > s) e += 720; return [s, e]; };   // النهاية تنقلب بس لو صارت بعد البداية (5م–1ص تبقى)
+  const hh = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  let o = a;
+  if (Array.isArray(a.shifts) && a.shifts.length) o = { ...o, shifts: a.shifts.map(x => { const s = tmn(x.start_time ?? x.from ?? x.s), e = tmn(x.end_time ?? x.until ?? x.e); if (s == null || e == null) return x; const [s2, e2] = pair(s, e); return { start_time: hh(s2), end_time: hh(e2) }; }) };
+  const f = toMin(o.from), u = toMin(o.until);
+  if (f != null && u != null) { const [f2, u2] = pair(f, u); if (f2 !== f) o = { ...o, from: hh(f2) }; if (u2 !== u) o = { ...o, until: hh(u2) }; }
+  else if (f != null && fx(f) !== f) o = { ...o, from: hh(fx(f)) };
   return o;
 }
 // (2.19.0) فترات الدوام: shifts من الذكاء (فترتين) أو from/until (فترة وحدة) → [{s, e}] بالدقايق
@@ -712,6 +729,7 @@ function check(a) {
   }
   if (a.type === "schedule" && a.mode === "set_days" && !(a.days || []).length) return `د. ${A.shortName(d.name)}: أي أيام؟ (set_days بدون أيام)`;
   if (a.type === "schedule" && !shiftsOf(a) && (a.mode !== "set_days" || a.from || a.until || (a.shifts || []).length)) return `د. ${A.shortName(d.name)}: وش وقت دوامه؟ (مثلاً «9ص–5م»)`;
+  if (a.type === "schedule" || a.type === "add_doctor") { const L = (shiftsOf(a) || []).find(x => (x.e - x.s + 1440) % 1440 > 840); if (L) return `د. ${A.shortName(d?.name || a.name || "")}: فترة ${A.hm(L.s)}–${A.hm(L.e)} أطول من 14 ساعة — تأكد من الصبح/العصر`; }   // (2.26.5) «5ص–10م» انحفظت بدل «5م–10م»
   if (a.type === "schedule" && ISO(a.end_date) && a.end_date < (ISO(a.start_date) ? a.start_date : t.iso)) return `د. ${A.shortName(d.name)}: نهاية المؤقت (${a.end_date}) قبل بدايته`;
   if (a.type === "schedule" && a.until_return_of && a.until_return_of === a.doctor_id) return "لين يرجع مين؟ (نفس الطبيب)";
   if (a.type === "vacation" && (!ISO(a.start_date) || !ISO(a.end_date))) return `د. ${A.shortName(d.name)}: من متى لين متى الإجازة؟ (مثلاً «من 23 لين 25»)`;
