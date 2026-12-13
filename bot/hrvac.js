@@ -2,6 +2,7 @@
 //  • الذكاء يقرا: الكود، الاسم، من/إلى، النوع — ويطابق الطبيب بالاسم مع جدول البوادي (كود الموارد غير كود الجدول أحياناً)
 //  • إجازة متداخلة لنفس الطبيب → تتحدّث بالتواريخ الجديدة · موظف مو طبيب → «مو في جدول الأطباء»
 //  • «✅ انحفظ» بس بعد ما نقرا الجدول من القاعدة
+import { ai, aiReady } from "./ai.js";
 import { downloadMediaMessage } from "baileys";
 import { nameScore } from "./names.js";
 import { noteOut } from "./brain.js";
@@ -29,19 +30,10 @@ async function readCards(buf, docs) {
 doctor_id: لو الموظف طبيب من جدول أطباء البوادي تحت (طابق بالاسم: الاسم الإنجليزي مع الاسم العربي أو اسم صحة) حط الـ id، وإذا مو منهم أو مو متأكد حط "".
 الجدول (id | الاسم | اسم صحة | أسماء ثانية):
 ${list}`;
-  for (const model of C.models) {
-    try {
-      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 45000);
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", "x-goog-api-key": C.gemini },
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: buf.toString("base64") } }] }],
-          generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { is_leave: { type: "BOOLEAN" }, items: { type: "ARRAY", items: { type: "OBJECT", properties: {
-            code: { type: "STRING" }, name: { type: "STRING" }, start: { type: "STRING" }, end: { type: "STRING" }, type: { type: "STRING" }, days: { type: "STRING" }, doctor_id: { type: "STRING" } }, required: ["name", "start"] } } }, required: ["is_leave"] } } }) });
-      clearTimeout(tm); if (!r.ok) continue;
-      const j = await r.json(), o = JSON.parse((j?.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("") || "{}");
-      return o;
-    } catch {}
-  }
-  return null;
+  // (3.0.0) Claude ثم Gemini عبر ai.js
+  return ai({ parts: [{ text: prompt }, { inlineData: { mimeType: "image/jpeg", data: buf.toString("base64") } }], temp: 0, maxTokens: 1500, timeout: 45000, label: "إجازات HR", models: C.models,
+    schema: { type: "OBJECT", properties: { is_leave: { type: "BOOLEAN" }, items: { type: "ARRAY", items: { type: "OBJECT", properties: {
+      code: { type: "STRING" }, name: { type: "STRING" }, start: { type: "STRING" }, end: { type: "STRING" }, type: { type: "STRING" }, days: { type: "STRING" }, doctor_id: { type: "STRING" } }, required: ["name", "start"] } } }, required: ["is_leave"] } });
 }
 
 // الذكاء ما طابق → نطابق بهيكل الاسم (Walaa Abdulsattar … = ولاء عبد الستار منصور) مع الاسم واسم صحة والأسماء الثانية، والكود يرجّح
@@ -51,7 +43,7 @@ function matchDoc(it, docs) {
 }
 // يرجع true لو الصورة كانت طلب إجازة (انطبق أو لا)
 export async function onTeamImage(m, who) {
-  if (!C?.gemini) return false;
+  if (!aiReady()) return false;
   const g = m.message || {}, img = g.imageMessage; if (!img) return false;
   let buf; try { buf = await (C.download || downloadMediaMessage)(m, "buffer", {}, { logger: C.log, reuploadRequest: C.getSock().updateMediaMessage }); } catch { return false; }
   const board = (await C.db.doc("board/bawadi").get()).data(); if (!board) return false;

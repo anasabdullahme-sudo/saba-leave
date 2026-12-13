@@ -5,6 +5,8 @@
 // القروب ما يتغيّر: ✅ بس.
 
 import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap } from "./week.js";
+import { ai, aiReady } from "./ai.js";
+import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName } from "./rules.js";
 let A = null;                                   // أدوات group.js (تنمرّر من initBrain)
 const chat = [];                                // آخر كلامنا {role: user|model, text, at}
 let saveT = null, proposal = null;              // اقتراح ينتظر موافقته
@@ -95,7 +97,8 @@ function changesBlock(iso, plans) {
   return out.join("\n") || "—";
 }
 function vacBlock(iso) {
-  return (A.getBoard()?.vacations || []).filter(v => !v.end || v.end >= iso).map(v => `${A.shortName(v.name)} (${v.doctorId}): ${v.start} → ${v.end || "مفتوحة"}`).join("\n") || "—";
+  // (3.0.0) يوم الرجوع محسوب بالكود (اليوم اللي بعد آخر يوم إجازة) — الذكاء ينقله زي ما هو وما يحسبه
+  return (A.getBoard()?.vacations || []).filter(v => !v.end || v.end >= iso).map(v => { const d = A.docs().find(x => x.id === v.doctorId); const r = returnDay(d, v.end, A.isoPlus); return `${A.shortName(v.name)} (${v.doctorId}): إجازة ${v.start} → ${v.end ? "آخر يوم إجازة " + v.end + " (" + dayName(v.end) + ")" : "مفتوحة (حتى إشعار آخر)"}${r ? " — يرجع/يباشر " + dayName(r) + " " + r : ""}`; }).join("\n") || "—";
 }
 function todayBlock(iso) {
   const t = A.getToday(); if (!t || t.date !== iso) return "— ما فيه حالات اليوم";
@@ -215,22 +218,11 @@ const SCHEMA = { type: "OBJECT", properties: {
     shifts: { type: "ARRAY", items: { type: "OBJECT", properties: { start_time: { type: "STRING" }, end_time: { type: "STRING" } } } }, until_return_of: { type: "STRING" } }, required: ["type"] } } },
   required: ["understood", "reply"], propertyOrdering: ["understood", "reply", "confirm_first", "use_proposal", "actions"] };
 
-async function callAI(system, contents, { models, temp = 0.3 } = {}) {
-  for (const model of models || A.models) {
-    try {
-      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 60000);
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": A.gemini }, signal: ctl.signal,
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: temp, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: SCHEMA } }) });
-      clearTimeout(tm);
-      if (!res.ok) { A.log.warn({ model, status: res.status }, "Gemini الخاص"); continue; }
-      const j = await res.json(), txt = (j?.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
-      const out = JSON.parse(txt || "{}");
-      if (typeof out.reply !== "string") continue;
-      out.__model = model;
-      return out;
-    } catch (e) { A.log.warn({ model, err: String(e?.message || e) }, "Gemini الخاص"); }
-  }
-  return null;
+async function callAI(system, contents, { models, temp = 0.3 } = {}) {   // (3.0.0) Claude ثم Gemini عبر ai.js
+  const out = await ai({ system, contents, schema: SCHEMA, temp, maxTokens: 8192, timeout: 60000, label: "الخاص", models: models || A.models, check: o => typeof o?.reply === "string" });
+  if (!out) return null;
+  if (!Array.isArray(out.actions)) out.actions = [];
+  return out;
 }
 
 /* ---------- الرسالة من أنس ---------- */
@@ -245,7 +237,7 @@ async function buildCtx() {
   const system = RULES + `\n\nالحين: ${dayName(t.iso)} ${t.iso} الساعة ${hh(t.m)} (بكرة ${dayName(tomorrow)} ${tomorrow}).${night}
 الأيام الجاية: ${[2, 3, 4, 5, 6].map(i => dayName(A.isoPlus(t.iso, i)) + " " + A.isoPlus(t.iso, i)).join("، ")}
 \n## جدول أطباء البوادي (id | الاسم | أسماء ثانية | القسم | الأيام | الدوام | …)\n${doctorsBlock()}
-\n## الإجازات (الحالية والجاية)\n${vacBlock(t.iso)}
+\n## الإجازات (الحالية والجاية) — يوم الرجوع/المباشرة محسوب جاهز: انقله زي ما هو، لا تحسبه ولا تقول «يباشر» بآخر يوم إجازة\n${vacBlock(t.iso)}
 \n## التغييرات يوم يوم (للرسايل)\n${changesBlock(t.iso, plans)}
 \n## حالات اليوم ${t.iso} (على الموقع والأداة الحين)\n${todayBlock(t.iso)}
 \n## خطط محفوظة لأيام جاية (تنطبق أول يومها)\n${planBlock(plans)}
@@ -256,14 +248,42 @@ async function buildCtx() {
 \n## اقتراح ينتظر موافقته\n${proposal ? proposal.summary : "—"}${AS ? AS.block() : ""}`;
   return { system, plans, pdocs, pclar };
 }
+// (3.0.0) قواعد ثابتة بعد الذكاء (rules.js)
+function guardActs(list, T2) {
+  const t = A.nowR(), out = [];
+  for (let a of list) {
+    // إجازة مفتوحة → بدون نهاية (كانت تنحفظ يوم واحد)
+    if (a.type === "vacation" && isOpenEnded(T2) && (!ISO(a.end_date) || a.end_date === a.start_date)) { const { end_date, ...r } = a; a = { ...r, __open: true }; }
+    // الشيل النهائي بكلام صريح بس — «في الصفا» = يوم في فرع ثاني
+    if (a.type === "remove_doctor" && !isPermanentLeave(T2)) {
+      const br = branchIn(T2);
+      if (br) a = { type: "branch_day", doctor_id: a.doctor_id, branch: br, date: ISO(a.start_date) ? a.start_date : t.iso };
+      else a = { ...a, __bad: "شيل نهائي من الجدول؟ ما قلت إنه ترك العمل — أكّد لي «شيله نهائياً» لو هذا المقصود" };
+    }
+    out.push(a);
+  }
+  // «فلان بدل فلان» → البديل ياخذ شفتات الغايب لين يرجع (لو الذكاء نساها)
+  for (const { subName, absName } of substitutions(T2)) {
+    const sub = resolveName(subName, A.docs(), A.norm) || findDocLoose(subName), abs = resolveName(absName, A.docs(), A.norm) || findDocLoose(absName);
+    if (!sub || !abs || sub.id === abs.id) continue;
+    if (out.some(a => a.type === "schedule" && a.doctor_id === sub.id)) continue;
+    const sh = (abs.shifts || []).map(x => ({ start_time: hh(x.s), end_time: hh(x.e) }));
+    if (!sh.length) continue;
+    const vac = (A.getBoard()?.vacations || []).find(v => v.doctorId === abs.id && (!v.end || v.end >= t.iso))
+      || out.find(a => a.type === "vacation" && a.doctor_id === abs.id && (a.__open || !ISO(a.end_date) || a.end_date >= t.iso)) && { start: out.find(a => a.type === "vacation" && a.doctor_id === abs.id).start_date || t.iso };
+    if (!vac) continue;                       // الغايب مو في إجازة = تبديل ليوم واحد → الذكاء يتعامل معه، ما نسوي دوام مؤقت
+    out.push({ type: "schedule", doctor_id: sub.id, mode: "all_days", shifts: sh, start_date: vac && vac.start > t.iso ? vac.start : t.iso, until_return_of: abs.id, __auto: "بدل" });
+  }
+  return out;
+}
 // الأفعال من رد الذكاء + تعبئة الناقص من الكلام نفسه (الرسالة المقتبسة، ردّه، وفهمه)
 function prepActs(o, txt, quoted) {
   const R = [o.understood, o.reply].filter(Boolean).join("\n"), T2 = [quoted, txt].filter(Boolean).join("\n");
-  return uniq((Array.isArray(o.actions) ? o.actions : []).map(normA).map(a => fillDept(a, o.reply, txt)).map((a, i, all) => fillTimes(a, R, T2, all.filter(NEEDS_T).length > 1)).map(a => fillShifts(a, T2, R)).map(a => lineTimes(a, T2)).map(a => fixAmPm(a, T2)).map(a => fillBack(a)).map(a => fillVac(a, R, T2)).map(a => fillDate(a, o.reply, txt))).filter(a => !a.__drop);
+  return guardActs(uniq((Array.isArray(o.actions) ? o.actions : []).map(normA).map(a => fillDept(a, o.reply, txt)).map((a, i, all) => fillTimes(a, R, T2, all.filter(NEEDS_T).length > 1)).map(a => fillShifts(a, T2, R)).map(a => lineTimes(a, T2)).map(a => fixAmPm(a, T2)).map(a => fillBack(a)).map(a => fillVac(a, R, T2)).map(a => fillDate(a, o.reply, txt))).filter(a => !a.__drop), T2);
 }
 
 export async function handle(m, text, { forwarded = false } = {}) {
-  if (!A?.gemini) return false;
+  if (!aiReady()) return false;
   const ci = m.message?.extendedTextMessage?.contextInfo || {};
   const q = ci.quotedMessage, quoted = (q?.conversation || q?.extendedTextMessage?.text || q?.imageMessage?.caption || "").trim();
   const user = (forwarded ? "[رسالة محوّلة من قروب الاستقبال]\n" : "") + (quoted ? `[يرد على: «${quoted.slice(0, 2500)}»]\n` : "") + text;
@@ -732,7 +752,7 @@ function check(a) {
   if (a.type === "schedule" || a.type === "add_doctor") { const L = (shiftsOf(a) || []).find(x => (x.e - x.s + 1440) % 1440 > 840); if (L) return `د. ${A.shortName(d?.name || a.name || "")}: فترة ${A.hm(L.s)}–${A.hm(L.e)} أطول من 14 ساعة — تأكد من الصبح/العصر`; }   // (2.26.5) «5ص–10م» انحفظت بدل «5م–10م»
   if (a.type === "schedule" && ISO(a.end_date) && a.end_date < (ISO(a.start_date) ? a.start_date : t.iso)) return `د. ${A.shortName(d.name)}: نهاية المؤقت (${a.end_date}) قبل بدايته`;
   if (a.type === "schedule" && a.until_return_of && a.until_return_of === a.doctor_id) return "لين يرجع مين؟ (نفس الطبيب)";
-  if (a.type === "vacation" && (!ISO(a.start_date) || !ISO(a.end_date))) return `د. ${A.shortName(d.name)}: من متى لين متى الإجازة؟ (مثلاً «من 23 لين 25»)`;
+  if (a.type === "vacation" && (!ISO(a.start_date) || (!ISO(a.end_date) && !a.__open))) return `د. ${A.shortName(d.name)}: من متى لين متى الإجازة؟ (مثلاً «من 23 لين 25»)`;
   if (a.type === "end_vacation" && !ISO(a.return_date)) return "ناقص يوم المباشرة";
   if (a.type === "add_doctor" && !String(a.name || "").trim()) return "ناقص اسم الطبيب";
   if (a.type === "branch_day" && !a.clear && !String(a.branch || "").trim()) return "ناقص اسم الفرع";
@@ -755,7 +775,7 @@ function describe(a) {
     case "schedule": { if (a.mode === "week") return `• ${n} — دوام ثابت${ISO(a.start_date) ? " من " + dayName(a.start_date) + " " + dmy(a.start_date) : ""}:\n   ${weekTxt(weekSch(a.groups))}`;
       const sh = shiftsOf(a), tl = tmpLabel(a); return `• ${n} — ${tl ? "دوام مؤقت" : "دوام ثابت"}: ${a.mode === "only_days" ? "كل " + (a.days || []).map(i => WD[i]).join(" و") + " " : a.mode === "set_days" ? "أيامه " + (a.days || []).map(i => WD[i]).join("، ") + " " : "كل أيامه "}${sh ? sh.map(x => H(x.s) + " – " + H(x.e)).join(" و ") : ""}${ISO(a.start_date) ? " (من " + dayName(a.start_date) + " " + dmy(a.start_date) + ")" : ""}${tl ? " — " + tl.replace(/^مؤقت /, "") + "، وبعدها يرجع لدوامه الثابت" : ""}`; }
     case "info": return `• ${n} — ${[a.fee ? "كشفية " + a.fee : "", a.room ? "غرفة " + a.room : "", a.ext ? "تحويلة " + a.ext : ""].filter(Boolean).join(" · ")}`;
-    case "vacation": return `• ${n} — إجازة ${dmy(a.start_date)} → ${dmy(a.end_date)}`;
+    case "vacation": { const r = ISO(a.end_date) ? returnDay(docOf(a.doctor_id), a.end_date, A.isoPlus) : ""; return `• ${n} — إجازة من ${dmy(a.start_date)} ${ISO(a.end_date) ? "لين " + dmy(a.end_date) + (r ? ` (يرجع ${dayName(r)} ${dmy(r)})` : "") : "مفتوحة (حتى إشعار آخر)"}`; }
     case "end_vacation": return `• ${n} — يباشر ${dayName(a.return_date)} ${dmy(a.return_date)}`;
     case "add_doctor": return `• إضافة د. ${a.name} — ${a.dept || "—"}${f != null && u != null ? " · " + H(f) + " – " + H(u) : ""}${a.days?.length ? " · " + a.days.map(i => WD[i]).join("،") : ""}`;
     case "move_doctor": return `• نقل ${n} لقسم ${a.dept}`;
@@ -904,7 +924,7 @@ async function run(a, t, pclar, pdocs) {
   if (a.type === "vacation") {
     await A.apply([{ doctor_id: id, name: A.shortName(d.name), kind: "vacation", start_date: a.start_date, end_date: a.end_date }], { text: "", by: BY, rep: [], confirmed: true, admin: true });
     await sleep(1000); const { b } = await readBoardDoc();
-    return { ok: (b.vacations || []).some(v => v.doctorId === id && v.start <= a.start_date && (!v.end || v.end >= a.end_date)) };
+    return { ok: (b.vacations || []).some(v => v.doctorId === id && v.start <= a.start_date && (ISO(a.end_date) ? (!v.end || v.end >= a.end_date) : !v.end)) };
   }
   if (a.type === "end_vacation") {
     await A.endVacations([{ d, day: a.return_date }], { by: BY });
@@ -1206,7 +1226,7 @@ export async function bootFixes() {
   if (mark.length) await ref.set({ ids: [...doneIds, ...mark], at: Date.now() }, { merge: true });
   if (lines.length) await A.dmAdmin(`🔧 تصحيحات بعد التحديث:\n\n${lines.join("\n\n")}`);
   // 12) (2.19.0) مراجعة لمرة وحدة: الجدول الثابت مقابل اللي انقال في القروبين (المحفوظ عندي) — بدون ما نغيّر شي
-  if (!doneIds.has("au2119") && A.gemini) {
+  if (!doneIds.has("au2119") && aiReady()) {
     await sleep(20000);
     const { system } = await buildCtx();
     const q = "[النظام — مراجعة لمرة وحدة، مو كلام أنس] قارن «جدول أطباء البوادي» (عمود الدوام الثابت) بكل اللي انقال في «آخر رسايل القروب» و«قروب الشكاوي» و«حالات اليوم» و«الخطط». اكتب في reply قائمة الأطباء اللي دوامهم الثابت بالجدول يختلف عن اللي انقال (كل طبيب سطر: د. الاسم — بالجدول: … — انقال: … (مين ومتى)). لا تحط الأطباء اللي الكلام عنهم ليوم واحد بس واضح. لو ما فيه اختلاف قل كذا. actions فاضية.";

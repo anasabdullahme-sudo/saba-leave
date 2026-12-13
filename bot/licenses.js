@@ -2,6 +2,7 @@
 // وكل ترخيص يدخل آخر شهرين قبل ما ينتهي: رسالة وحدة بس في «قروب الشكاوي».
 // تجدد؟ أنس يقول بالخاص «ترخيص فلان تجدد لين …» أو يرسل ملف الترخيص الجديد.
 // التخزين على قرص Railway (مو Firebase) — بيانات الترخيص بس، بدون الملفات.
+import { ai, aiReady } from "./ai.js";
 import fs from "node:fs";
 import nodePath from "node:path";
 
@@ -78,19 +79,9 @@ expiry_gregorian = تاريخ انتهاء ترخيص الممارس بالمي�
 name_ar: لو الاسم مكتوب إنجليزي بس، اكتبه بالعربي كما يُنطق (AMGAD HAMED KAMEL → أمجد حامد كامل) و name_en الإنجليزي كما هو.
 لو مو ترخيص (فاتورة، إجازة، تقرير…): is_license = false بس. لا تخترع شي مو مكتوب.`;
 async function readOne(buf, mime) {
-  if (!C.gemini || buf.length > 18e6) return null;
-  for (const model of C.models) {
-    try {
-      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 90e3);
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": C.gemini }, signal: ctl.signal,
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ inlineData: { mimeType: mime, data: buf.toString("base64") } }, { text: PROMPT }] }], generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: SCHEMA } }) });
-      clearTimeout(tm);
-      if (!res.ok) { C.log.warn({ model, status: res.status }, "التراخيص: Gemini"); continue; }
-      const j = await res.json(), txt = (j?.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
-      return JSON.parse(txt || "{}");
-    } catch (e) { C.log.warn({ model, err: String(e?.message || e) }, "التراخيص: Gemini"); }
-  }
-  return null;
+  if (!aiReady() || buf.length > 18e6) return null;
+  // (3.0.0) Claude ثم Gemini عبر ai.js
+  return ai({ parts: [{ inlineData: { mimeType: mime, data: buf.toString("base64") } }, { text: PROMPT }], schema: SCHEMA, temp: 0, maxTokens: 1500, timeout: 90e3, label: "التراخيص", models: C.models });
 }
 const unwrapDoc = m => { const g = m.message || {}; return g.documentMessage || g.documentWithCaptionMessage?.message?.documentMessage || null; };
 export const isPdf = m => /pdf/i.test(unwrapDoc(m)?.mimetype || "") || /\.pdf$/i.test(unwrapDoc(m)?.fileName || "");

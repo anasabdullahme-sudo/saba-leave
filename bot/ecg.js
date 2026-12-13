@@ -7,6 +7,7 @@
 // (2.15.0) أسطر البانوراما في نفس الشيت → جهاز الأشعة (برنامج SabaPano) يسأل البوت كل 10 دقايق (/pano/poll)، ياخذ صور
 //  البانوراما من بيانات rainbow ويرجّعها (/pano/result) → نكتب رقم الملف عليها ونسمّيها برقمه، وملف واحد فيه ECG + بانوراما + الشيت.
 //  جهاز الأشعة ما رد خلال 12 دقيقة؟ الـ ECG يروح على طول، والبانوراما تلحق لحالها (الطلب محفوظ: bot/pano_job + الشيت في التخزين)
+import { ai, aiReady } from "./ai.js";
 import fs from "node:fs";
 import { can } from "./perms.js";
 import nodePath from "node:path";
@@ -140,23 +141,14 @@ async function classify(it, buf) {
   if (o.date) it.rdate = String(o.date).slice(0, 16);
 }
 async function readEcg(buf) {
-  if (!C.gemini) return null;
+  if (!aiReady()) return null;
   const prompt = `صورة من عيادة فيها تخطيط قلب (ECG) لمريض — ورقة مصوّرة أو تقرير مصدَّر من جهاز التخطيط («12Channel Rhythm Report»)، أو فاتورة.
 حدد نوعها: "ecg" لو فيها ورقة/تقرير تخطيط قلب (حتى لو فيه فاتورة جنبها)، "invoice" لو فاتورة/إيصال بس بدون تخطيط، "other" غير كذا.
 file_no: رقم الملف الطبي للمريض (7 أرقام، مكتوب "ID :" فوق يسار التقرير، أو "Patient ID" أو "رقم الملف الطبي" أو File No) لو مكتوب في الصورة، وإلا "".
 date: تاريخ الإصدار/الفحص المكتوب "YYYY-MM-DD HH:MM" لو موجود، وإلا "".`;
-  for (const model of C.models) {
-    try {
-      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 45000);
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", "x-goog-api-key": C.gemini },
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: buf.toString("base64") } }] }],
-          generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { kind: { type: "STRING", enum: ["ecg", "invoice", "other"] }, file_no: { type: "STRING" }, date: { type: "STRING" } }, required: ["kind"] } } }) });
-      clearTimeout(tm); if (!r.ok) continue;
-      const j = await r.json();
-      return JSON.parse((j?.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("") || "{}");
-    } catch {}
-  }
-  return null;
+  // (3.0.0) Claude ثم Gemini عبر ai.js
+  return ai({ parts: [{ text: prompt }, { inlineData: { mimeType: "image/jpeg", data: buf.toString("base64") } }], temp: 0, maxTokens: 400, timeout: 45000, label: "ECG", models: C.models,
+    schema: { type: "OBJECT", properties: { kind: { type: "STRING", enum: ["ecg", "invoice", "other"] }, file_no: { type: "STRING" }, date: { type: "STRING" } }, required: ["kind"] } });
 }
 
 /* ---------- بعد 5 دقايق: صورة بدون رقم ---------- */

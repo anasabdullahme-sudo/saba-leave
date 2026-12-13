@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import nodePath from "node:path";
 import { downloadMediaMessage } from "baileys";
+import { ai, aiReady } from "./ai.js";
 import { handle as brainHandle, setAssist } from "./brain.js";
 import { dmAdmin } from "./group.js";
 import { can } from "./perms.js";
@@ -143,24 +144,11 @@ function schedule(ms) {
 }
 
 /* ---------- الذكاء ---------- */
-async function gemini(system, parts, schema, temp = 0.2) {
-  for (const model of C.models) {
-    try {
-      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 90e3);
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": C.gemini }, signal: ctl.signal,
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts }],
-          generationConfig: { temperature: temp, maxOutputTokens: 8192, ...(schema ? { responseMimeType: "application/json", responseSchema: schema } : {}) } }) });
-      clearTimeout(tm);
-      if (!res.ok) { C.log.warn({ model, status: res.status }, "المساعد: Gemini"); continue; }
-      const j = await res.json(), txt = (j?.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("").trim();
-      if (!txt) continue;
-      return schema ? JSON.parse(txt) : txt;
-    } catch (e) { C.log.warn({ model, err: String(e?.message || e) }, "المساعد: Gemini"); }
-  }
-  return null;
+async function gemini(system, parts, schema, temp = 0.2) {   // (3.0.0) عبر طبقة الذكاء الموحّدة (Claude ثم Gemini)
+  return ai({ system, parts, schema, temp, maxTokens: 8192, timeout: 90e3, label: "المساعد", models: C.models });
 }
 async function readMedia(buf, mime, kind) {
-  if (!C.gemini || buf.length > 15e6) return "";
+  if (!aiReady() || buf.length > 15e6) return "";
   const sys = kind === "voice"
     ? "حوّل الفويس لكلام مكتوب حرفياً بنفس اللهجة (سعودي/مصري) بدون شرح ولا إضافات. لو فيه أكثر من متكلم افصل بسطر. لو ما فيه كلام واضح اكتب: (غير واضح)."
     : "اقرأ كل الكلام المكتوب في الصورة كما هو (عربي أو إنجليزي)، وبعده سطر واحد يبدأ بـ «الصورة:» يوصف وش هي باختصار (لقطة محادثة، ورقة، فاتورة، شاشة نظام، مكان…). بدون مقدمات.";
@@ -212,7 +200,7 @@ function tasksTxt(list) { return list.map(t => `#${t.code} | ${dm(nowR(t.at).iso
 async function triage() {
   if (busy) return schedule(30e3);
   const fresh = S.log.filter(x => x.fresh); if (!fresh.length) return;
-  if (!C.gemini) return;
+  if (!aiReady()) return;
   busy = true;
   try {
     const first = fresh[0].at;

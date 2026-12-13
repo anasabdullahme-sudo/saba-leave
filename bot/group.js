@@ -6,6 +6,11 @@ import { initShifts } from "./shifts.js";
 import { initPrep, prepApplied, prepList, scanHours } from "./prep.js";
 import { can } from "./perms.js";
 import { altsOf, shiftsFor as shFor, setAlts, putDays, planOf, weekSch, startOf, weekTxt, weekMap, shTxt } from "./week.js";
+import { ai, aiReady, aiStats } from "./ai.js";
+import { initMenu, sendMenu, MENU_RE } from "./menu.js";
+import { readStats } from "./store.js";
+import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid } from "./rules.js";
+import { sendPoll, onPoll } from "./polls.js";
 
 const GROUP_NAME = process.env.GROUP_NAME || "For information saba 1";
 const TZ = "Asia/Riyadh";
@@ -18,6 +23,45 @@ let board = null, today = null, lastBoardAt = 0;         // نسخ محلية (o
 
 export function initGroup(opts) {
   ({ db, log, getSock, gemini, models } = opts);
+  initMenu({ log, docs, getBoard: () => board, getToday: () => today, nowR, isoPlus, shortName, hm, shiftsFor: shFor, restorePrev: () => restorePrev(true),   // (3.0.0) القائمة
+    applyStatus: async (d, kind) => {
+      const ev = { doctor_id: d.id, name: shortName(d.name), kind }, cx = { text: "", by: "أنس (القائمة)", rep: [], admin: true, confirmed: true };
+      const done = await apply([ev], cx).catch(err => { cx.err = String(err?.message || err); return []; });
+      if (!done.length) return { ok: false, why: cx.err || cx.rep.join(" ") || "ما انطبق" };
+      const bad = await verifyApplied([ev], cx).catch(err => [String(err?.message || err)]);
+      return { ok: !bad.length, why: bad.join("، ") };
+    },
+    stats: () => { const a = aiStats(), r = readStats(); return [`📊 الذكاء: ${a.claudeOn ? "Claude (" + a.model + ")" : "Gemini " + a.model}`, `صرف الشهر: ${a.monthUsd}$ من ${a.capUsd}$ (≈ ${(a.monthUsd * 3.75).toFixed(1)} من ${(a.capUsd * 3.75).toFixed(0)} ريال)`, `طلبات: Claude ${a.claude} · Gemini ${a.gemini} · فشل ${a.fail}`, `توكنز: دخل ${a.inTok} · خرج ${a.outTok} · كاش ${a.cacheTok}`, `قراءات Firebase من البوت (من آخر تشغيل): مستمع ${r.listener} · ملفات البوت ${r.owned} · مباشرة ${r.passthrough}`].join("\n"); } });
+  onPoll("opt", async (opt, c, { say }) => {                 // (3.0.0) ضغطة على خيار = نفس الرد برقمه
+    const items = ((await db.doc("bot/pending_clarify").get()).data()?.items || []);
+    const it = items.find(i => i.code === c.code);
+    if (!it) return say("هذا السؤال انتهى أو انحل قبل.");
+    const idx = (it.opts || []).findIndex(o => String(o.label).slice(0, 100) === opt);
+    if (idx < 0) return say("تمام — اكتب لي الصح واسحب رسالتي اللي فيها #" + c.code);
+    await db.doc("bot/pending_clarify").set({ items: items.filter(i => i.code !== it.code) });
+    const o = it.opts[idx];
+    let r = await applyOption(it, o).catch(err => ({ ok: false, why: String(err?.message || err).slice(0, 120) }));
+    if (r.none) return say("تمام، تجاهلتها.");
+    if (!r.ok) { const r2 = await applyOption(it, o).catch(() => r); if (r2.ok) r = r2; }
+    await say(r.ok ? `✅ انحفظ في الجدول وتأكدت منه: د. ${it.name} — ${o.label}` : `❌ ما انحفظ: د. ${it.name} — ${o.label}${r.why ? "\n" + r.why : ""}`);
+    if (r.ok && it.key?.id) { try { await getSock()?.sendMessage(it.key.remoteJid, { react: { text: "✅", key: { ...it.key, participant: it.key.participant || undefined } } }); } catch {} }
+  });
+  onPoll("who", async (opt, c, { say }) => {                 // (3.0.0) جواب «مين تقصد»
+    if (/^❌/.test(opt)) return say("تمام، تجاهلتها.");
+    if (/^🆕/.test(opt)) { const cx = { text: c.text, by: c.by, rep: [] }; await apply([{ ...c.ev, kind: "new_doctor", doctor_id: "" }], cx); return say(cx.rep.join("\n") || "أرسلت لك سؤال الإضافة."); }
+    const id = c.map?.[opt]; if (!id) return say("ما عرفت الاختيار — اكتب لي الصح.");
+    const ev = { ...c.ev, doctor_id: id, kind: c.ev.kind === "new_doctor" ? "schedule_change" : c.ev.kind };
+    const cx = { text: c.text, by: c.by + " (اختيار أنس)", rep: [], confirmed: true };
+    const done = await apply([ev], cx);
+    const bad = done.length ? await verifyApplied([ev], cx).catch(err => [String(err?.message || err)]) : ["ما انطبق"];
+    await say(bad.length ? `❌ ما انحفظ${bad[0] ? ": " + bad[0] : ""}` : `✅ انحفظ وتأكدت منه:\n${cx.rep.join("\n")}`);
+    if (!bad.length && c.key?.id) { try { await getSock()?.sendMessage(c.key.remoteJid, { react: { text: "✅", key: { ...c.key, participant: c.key.participant || undefined } } }); } catch {} }
+  });
+  onPoll("rm_doctor", async (opt, c, { say }) => {          // (3.0.0)
+    if (!/^✅/.test(opt)) return say("تمام، خليته في الجدول.");
+    const nm = await removeDoctor(c.id, "البوت (موافقة أنس)");
+    return say(nm ? `✅ شلت د. ${nm} من الجدول. (تقدر ترجعه: «رجّع د. ${nm}»)` : "ما لقيته في الجدول.");
+  });
   admins = String(opts.admin || "").split(/[,\s]+/).map(p => latin(p).replace(/\D/g, "").replace(/^(00)?966/, "").replace(/^0/, "")).filter(p => /^5\d{8}$/.test(p));
   majed = latin(String(opts.majed || "")).replace(/\D/g, "").replace(/^(00)?966/, "").replace(/^0/, "");   // ماجد: نسأله بس عن رسايله اللي ما فهمناها
   db.doc("board/bawadi").onSnapshot(d => {
@@ -152,7 +196,7 @@ const PROMPT = `أنت تقرأ رسالة من قروب واتساب لموظف
 {LIST}`;
 
 async function aiParse(text, quoted, by) {
-  if (!gemini) return null;
+  if (!aiReady()) return null;
   const t = nowR();
   const list = docs().map(d => { const o = allNames(d).slice(1); return `${d.id} | ${shortName(d.name)}${o.length ? " (" + o.join(" / ") + ")" : ""} | ${d.dep}`; }).join("\n");
   const body = {
@@ -168,18 +212,10 @@ async function aiParse(text, quoted, by) {
         required: ["name", "kind"] } }, unclear: { type: "BOOLEAN" }, question: { type: "STRING" } }, required: ["events"] },
     },
   };
-  for (const model of models) {
-    try {
-      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": gemini }, body: JSON.stringify(body), signal: ctl.signal });
-      clearTimeout(tm);
-      if (!res.ok) { log.warn({ model, status: res.status }, "Gemini قروب"); continue; }
-      const j = await res.json();
-      const out = JSON.parse(j?.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
-      return Object.assign((out.events || []).filter(e => KINDS.includes(e.kind) && e.kind !== "none"), { unclear: !!out.unclear, question: String(out.question || "").slice(0, 200) });
-    } catch (e) { log.warn({ model, err: String(e?.message || e) }, "Gemini قروب"); }
-  }
-  return null;
+  // (3.0.0) Claude ثم Gemini عبر ai.js
+  const out = await ai({ system: body.systemInstruction.parts[0].text, contents: body.contents, schema: body.generationConfig.responseSchema, temp: 0, maxTokens: 1500, timeout: 25000, label: "القروب", models, check: o => Array.isArray(o?.events) });
+  if (!out) return null;
+  return Object.assign((out.events || []).filter(e => KINDS.includes(e.kind) && e.kind !== "none"), { unclear: !!out.unclear, question: String(out.question || "").slice(0, 200) });
 }
 
 // احتياط بدون Gemini: الأنواع الواضحة، سطر سطر (الاسم من السطر اللي قبله أو من الرسالة المقتبسة)
@@ -478,7 +514,8 @@ async function applyPlans() {
       tx.set(ref, { items: keep, at: Date.now() });
       return now.filter(i => i.date === t.iso);                                     // اللي فات يومه ينشال بس
     });
-    for (const i of due.filter(i => i.kind === "remove_doctor")) { const nm = await removeDoctor(i.doctorId, "البوت (مجدول)"); if (nm) await dmAdmin(`✅ شلت د. ${nm} من الجدول (زي ما اتفقنا).`); }
+    // (3.0.0) الشيل المجدول ما ينفذ لحاله أبداً — يسأل أنس باستطلاع وقتها (أمينة الحلواني انشالت بالغلط)
+    for (const i of due.filter(i => i.kind === "remove_doctor")) { const d = docs().find(x => x.id === i.doctorId); if (d) await askPoll(`👋 اليوم موعد شيل د. ${shortName(d.name)} من الجدول نهائياً (اتفقنا عليه قبل). أشيله الحين؟`, ["✅ نعم، شيله نهائياً", "❌ لا، خله في الجدول"], "rm_doctor", { id: d.id }); }
     const sets = due.filter(i => i.kind === "set_schedule").map(i => ({ d: docs().find(x => x.id === i.doctorId), sch: i.sch })).filter(x => x.d && x.sch);
     if (sets.length) await updateSchedules(sets, { by: "القروب (مجدول)" });
     for (const i of due.filter(i => i.kind !== "remove_doctor" && i.kind !== "set_schedule")) {
@@ -506,13 +543,15 @@ async function resetExpired() {
 
 async function apply(evs, ctx) {
   const t = nowR(), applied = [];
-  const inbox = [], vacs = [], upd = [], newDocs = [], plans = [], backs = [], leavers = [], heres = [], asks = [], hourAsks = [], durAsks = [];
+  const inbox = [], vacs = [], upd = [], newDocs = [], plans = [], backs = [], leavers = [], heres = [], asks = [], hourAsks = [], durAsks = [], whoAsks = [];
   await db.runTransaction(async tx => {
     const ref = db.doc("board/bawadi_today");
     const cur = fresh((await tx.get(ref)).data(), t.iso);
     for (const e of evs) {
       let d = (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
       if ((e.kind === "new_doctor" || e.kind === "schedule_change") && d && e.name && !sameName(e.name, d)) d = strictFind(e.name);  // ما نعدّل دوام طبيب ثاني بالغلط
+      // (3.0.0) اسم ما تطابق مع طبيب واحد بالضبط، بس فيه أطباء بنفس الاسم الأول (اشرف السنجيدي / اشرف الامير) → استطلاع مين، مو «طبيب جديد»
+      if (!d && e.name) { const c = nameCandidates(e.name, docs(), norm); if (c.length) { if (!whoAsks.some(w => w.e === e)) whoAsks.push({ e, cands: c.slice(0, 10) }); continue; } }
       // (2.9.13) «دوام اليوم» بدون ولا وقت → ما نطبقه (كان يمسح «موجود» ويحط حالة فاضية)
       if (d && e.kind === "starts_at" && e.at_min == null && !String(e.at_time || "").trim() && !String(e.until_time || "").trim()) { (ctx.rep ||= []).push(`🤔 د. ${shortName(d.name)} — «دوام اليوم» بدون وقت: ما طبّقته`); continue; }
       if (e.__tmp && d) {                                                          // (2.21.1) دوام مؤقت لفترة (من… لين…) ويرجع لحاله بعدها
@@ -720,6 +759,14 @@ async function apply(evs, ctx) {
   for (const x of leavers) await askRemove(x.d, x.e, ctx);
   for (const a of asks) await askOptions(a, ctx).catch(err => log.warn({ err: String(err?.message || err) }, "خيارات الدوام"));
   for (const a of hourAsks) await askHours(a, ctx).catch(err => log.warn({ err: String(err?.message || err) }, "سؤال الدوام"));
+  for (const w of whoAsks.slice(0, 3)) {                                         // (3.0.0) مين المقصود؟ — استطلاع
+    const labels = w.cands.map(d => `د. ${shortName(d.name)} — ${d.dep}`.slice(0, 100));
+    const map = Object.fromEntries(w.cands.map((d, i) => [labels[i], d.id]));
+    const ev = JSON.parse(JSON.stringify(w.e));
+    await dmAdmin(`🤔 ${ctx.by} كتب في القروب:\n«${String(ctx.text || "").slice(0, 300)}»\n\nفيه أكثر من طبيب بالاسم «${w.e.name}» — اختر من الاستطلاع.`);
+    await askPoll(`مين تقصد بـ«${w.e.name}»؟`, [...labels, ...(w.e.kind === "new_doctor" ? ["🆕 طبيب جديد"] : []), "❌ تجاهلها"], "who",
+      { map, ev, text: String(ctx.text || "").slice(0, 1500), by: ctx.by, key: ctx.m?.key ? { remoteJid: ctx.m.key.remoteJid, id: ctx.m.key.id, participant: ctx.m.key.participant || "" } : null }).catch(err => log.warn({ err: String(err?.message || err) }, "استطلاع مين"));
+  }
   if (durAsks.length && durAsks.length <= 3) for (const a of durAsks) await askDur(a, ctx).catch(err => log.warn({ err: String(err?.message || err) }, "سؤال المدة"));
   else if (durAsks.length) await dmAdmin(`ℹ️ ${ctx.by} كتب دوام ${durAsks.length} أطباء في القروب بدون ما يقول اليوم ولا ثابت — طبّقته على اليوم بس.
 ${durAsks.map(x => `• د. ${shortName(x.d.name)}: ${hm(x.from)} – ${hm(x.until)}`).join("\n")}
@@ -797,6 +844,14 @@ function fixEvents(evs, text, quoted, by) {
       const r = vacRange(seg);
       if (r) { if (r.sx || !/^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "")) e.start_date = r.start_date; if (r.ex) e.end_date = r.end_date; }
       if (e.end_date && e.start_date && e.end_date < e.start_date) e.end_date = "";
+      if (isOpenEnded(seg) && (!e.end_date || e.end_date === e.start_date)) e.end_date = "";   // (3.0.0) «لحين إشعار آخر» = مفتوحة، مو يوم واحد
+    }
+    // (3.0.0) «في الصفا/السليمانية» بدون كلام صريح عن ترك العمل = يوم في فرع ثاني — ما نشيله ولا نسأل عن الشيل
+    if ((e.kind === "leaves_branch" || e.kind === "moved") && !isPermanentLeave(seg) && branchIn(seg)) { e.kind = "none"; e.__branch = branchIn(seg); }
+    // (3.0.0) دوام الفجر (1ص–7ص) للطب العام بس: غيرهم «5» = 5 العصر
+    if (d && !isGP(d.dep)) for (const k of ["at_time", "until_time", "from_time", "to_time"]) {
+      const mm = /^(\d{1,2}):(\d{2})$/.exec(String(e[k] || "")); if (!mm) continue;
+      const h = +mm[1]; if (h >= 1 && h < 7) e[k] = `${String(h + 12).padStart(2, "0")}:${mm[2]}`;
     }
   }
   // أيام بالاسم بدون تاريخ («غير متواجدة يوم الخميس»، «اليوم وبكرة») → تاريخ كل يوم
@@ -851,7 +906,7 @@ function weekFix(evs, text, quoted) {
     if (P.week && !P.week.start) P.week.start = startOf(text.replace(/(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*\d{2,4})?/g, "$1/$2"), t.iso, t.wd) || "";   // «بداية من الأسبوع القادم / السبت 28/11» فوق الرسالة
     out = weekFix1(out, sg, null, P, d);
   }
-  return out;
+  return out.filter(e => e.kind !== "none");   // (3.0.0) اللي القواعد لغته (مثل يوم في فرع ثاني) ما يتطبق
 }
 function weekFix1(evs, text, quoted, P, d0) {
   const who = e => (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
@@ -908,7 +963,8 @@ async function askOptions({ d, e }, ctx) {
   const ref = db.doc("bot/pending_clarify");
   await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => Date.now() - i.at < 24 * 3600e3), item].slice(-20) }); });
   const nums = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣"];
-  await dmAdmin([`🤔 ${ctx.by} كتب في القروب:  #${code}`, `«${ctx.text.slice(0, 300)}»`, "", `د. ${shortName(d.name)} — وش المقصود؟`, ...opts.map((o, i) => `${nums[i] || i + 1 + "."} ${o.label}`), "", "رد برقم الخيار، أو اكتب الصح بكلامك.", DUR_HINT].join("\n"));
+  await dmAdmin([`🤔 ${ctx.by} كتب في القروب:  #${code}`, `«${ctx.text.slice(0, 300)}»`, "", "اختر من الاستطلاع تحت، أو اكتب الصح بكلامك."].join("\n"));   // (3.0.0) الخيارات استطلاع
+  await askPoll(`د. ${shortName(d.name)} — وش المقصود؟ #${code}`, [...opts.map(o => o.label), "✍️ ولا واحد — بكتب الصح"], "opt", { code });
 }
 // (2.19.0) زميل بنفس القسم عليه إجازة ذاك اليوم → خيار «لين يرجع د. فلان»
 function vacMates(d, iso) {
@@ -932,7 +988,8 @@ async function askDur({ d, from, until }, ctx) {
   const ref = db.doc("bot/pending_clarify");
   await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => Date.now() - i.at < 24 * 3600e3), item].slice(-20) }); });
   const nums = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
-  await dmAdmin([`🤔 ${ctx.by} كتب في القروب:  #${code}`, `«${ctx.text.slice(0, 300)}»`, "", `د. ${shortName(d.name)} — ${hm(from)} – ${hm(until)}: طبّقته على اليوم. لمدة كم؟`, ...opts.map((o, i) => `${nums[i]} ${o.label}`), DUR_HINT].join("\n"));
+  await dmAdmin([`🤔 ${ctx.by} كتب في القروب:  #${code}`, `«${ctx.text.slice(0, 300)}»`, "", `د. ${shortName(d.name)} — ${hm(from)} – ${hm(until)}: طبّقته على اليوم. لمدة كم؟ اختر من الاستطلاع، أو ${DUR_HINT.replace(/^أو /, "")}`].join("\n"));   // (3.0.0)
+  await askPoll(`د. ${shortName(d.name)} ${hm(from)}–${hm(until)}: لمدة كم؟ #${code}`, [...opts.map(o => o.label), "✍️ غير كذا — بكتب المدة"], "opt", { code });
 }
 async function applyOption(it, o) {
   const d = docs().find(x => x.id === it.doctorId); if (!d) return { ok: false, why: "الدكتور ما عاد موجود في الجدول" };
@@ -1099,6 +1156,18 @@ export async function dmAdmin(text) {
     } catch (e) { log.warn({ err: String(e?.message || e) }, "رسالة المسؤول"); }
   }
   return ok;
+}
+// (3.0.0) استطلاع لأنس (يضغط الخيار بدل ما يكتب). لو ما انرسل → رسالة نصية بالخيارات
+export async function askPoll(question, options, kind, ctx = {}) {
+  const sock = getSock(); if (!sock || !admins.length) return false;
+  for (const p of admins) {
+    try {
+      let jid = adminJids.get(p);
+      if (!jid) { const [r] = await sock.onWhatsApp("966" + p); jid = r?.exists ? r.jid : ""; if (jid) adminJids.set(p, jid); }
+      if (jid) { await sendPoll(jid, question, options, kind, ctx); return true; }
+    } catch (e) { log.warn({ err: String(e?.message || e) }, "استطلاع المسؤول"); }
+  }
+  return dmAdmin([question, ...options.map((o, i) => `${i + 1}. ${o}`)].join("\n"));
 }
 // رسالة خاصة لرقم واحد (ماجد)
 async function dmTo(p, text) {
@@ -1314,7 +1383,7 @@ const ASSIST = `أنت بوت قروب استقبال عيادات سابا (ف�
 async function adminAssist(m, text, opt = {}) {
   const recent = adminLog.filter(x => Date.now() - x.at < 2 * 3600e3);
   const items = ((await db.doc("bot/pending_clarify").get()).data()?.items || []).filter(i => Date.now() - i.at < 3 * 3600e3).slice(-3);
-  if (!gemini || (!recent.length && !items.length)) { await dmAdmin("أنا معك 👋 لو تبغى تصحّح شي سويته، اسحب رسالتي (رد) واكتب الصح. ولو تبغى ترجع آخر تعديل اكتب «تراجع»."); return true; }
+  if (!aiReady() || (!recent.length && !items.length)) { await dmAdmin("أنا معك 👋 لو تبغى تصحّح شي سويته، اسحب رسالتي (رد) واكتب الصح. ولو تبغى ترجع آخر تعديل اكتب «تراجع»."); return true; }
   if (!opt.answerOnly && isQuestion(text)) opt = { ...opt, answerOnly: true };     // سؤال بدون ما يسحب رسالة → نفس الشي: جواب بس
   const names = [...new Set(((opt.quoted || "") + " " + items.map(i => i.text).join(" ") + " " + recent.map(r => r.text).join(" ") + " " + text).match(/د\.?\s*[^\s،,.:]+(\s[^\s،,.:]+)?/g) || [])].slice(0, 6);
   const ds = names.map(nm => matchDoctor(nm.replace(/^د\.?\s*/, ""))).filter(Boolean);
@@ -1329,14 +1398,7 @@ async function adminAssist(m, text, opt = {}) {
         start_date: { type: "STRING" }, end_date: { type: "STRING" }, fee: { type: "STRING" }, room: { type: "STRING" }, ext: { type: "STRING" },
         days: { type: "ARRAY", items: { type: "INTEGER" } }, from_time: { type: "STRING" }, to_time: { type: "STRING" } }, required: ["name", "kind"] } } }, required: ["reply"] } },
   };
-  let out = null;
-  for (const model of models) {
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": gemini }, body: JSON.stringify(body) });
-      if (!res.ok) continue;
-      out = JSON.parse((await res.json())?.candidates?.[0]?.content?.parts?.[0]?.text || "{}"); break;
-    } catch {}
-  }
+  const out = await ai({ system: body.systemInstruction.parts[0].text, contents: body.contents, schema: body.generationConfig.responseSchema, temp: 0.2, maxTokens: 1200, timeout: 30000, label: "مساعد القروب", models });   // (3.0.0)
   if (!out) { await dmAdmin("ما قدرت أفهم الحين 🙏 اسحب رسالتي اللي تبغى تصحّحها واكتب الصح."); return true; }
   if (out.undo && !opt.answerOnly) { await restorePrev(); }
   const evs = opt.answerOnly ? [] : (out.events || []).filter(e => KINDS.includes(e.kind) && e.kind !== "none");   // السؤال ما يغيّر شي
@@ -1350,6 +1412,7 @@ async function adminAssist(m, text, opt = {}) {
 export async function handleAdminMessage(m, phone, text) {
   const p = String(phone || "").replace(/^0/, "");
   if (!admins.includes(p)) return false;
+  if (MENU_RE.test(text || "")) { await sendMenu(m.key.remoteJid).catch(e => log.warn({ err: String(e?.message || e) }, "القائمة")); return true; }   // (3.0.0)
   // (2.10.0) أي رسالة من أنس (رد، محوّلة، كلام عادي) → الذكاء مع كل السياق. لو الذكاء ما رد نكمل بالطريقة القديمة تحت
   { const ci0 = m.message?.extendedTextMessage?.contextInfo || {};
     try { if (await brainHandle(m, text, { forwarded: !!(ci0.isForwarded || ci0.forwardingScore > 0) })) return true; }
@@ -1526,7 +1589,11 @@ async function verifyApplied(evs, ctx) {
     if (e.__asked) continue;
     const d = (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept); if (!d) continue;
     const nm = "د. " + shortName(d.name), fut = /^\d{4}-\d{2}-\d{2}$/.test(e.date || "") ? (e.date > t.iso ? e.date : null) : futureDay(e, ctx.text, t);
-    if (["vacation"].includes(e.kind)) { b ||= (await db.doc("board/bawadi").get()).data(); if (!(b?.vacations || []).some(v => v.doctorId === d.id)) bad.push(nm + " (الإجازة)"); continue; }
+    if (["vacation"].includes(e.kind)) {                                        // (3.0.0) التواريخ نفسها، مو بس إن فيه إجازة
+      b ||= (await db.doc("board/bawadi").get()).data();
+      const ok = (b?.vacations || []).some(v => v.doctorId === d.id && (!e.start_date || v.start === e.start_date) && (e.end_date ? v.end === e.end_date : !v.end));
+      if (!ok) bad.push(nm + ` (الإجازة ${e.start_date || ""} → ${e.end_date || "مفتوحة"})`); continue;
+    }
     if (e.__tmp) {                                                               // (2.21.1) المؤقت انحفظ؟
       const x = e.__tmp;
       if (x.from > t.iso) { if (!items.some(i => i.doctorId === d.id && i.date === x.from && i.kind === "set_schedule" && i.sch?.tmp?.until === x.until)) bad.push(nm + " (الدوام المؤقت)"); }
@@ -1543,7 +1610,15 @@ async function verifyApplied(evs, ctx) {
     if (["returns", "info_change", "leaves_branch", "new_doctor", "moved", "schedule_change", "none"].includes(e.kind)) continue;   // لها تأكيدها الخاص
     if (fut && PLAN_KINDS.includes(e.kind)) { if (!items.some(i => i.doctorId === d.id && i.date === fut)) bad.push(nm + " (حالة " + DAYN[new Date(fut + "T12:00:00Z").getUTCDay()] + ")"); continue; }
     if (e.kind === "resume") { if (st[d.id]?.kind === "stop") bad.push(nm + " (رجع يستقبل)"); continue; }
-    if (!st[d.id] && !events.some(x => x.doctorId === d.id)) bad.push(nm + " (حالة اليوم)");
+    if (!st[d.id] && !events.some(x => x.doctorId === d.id)) { bad.push(nm + " (حالة اليوم)"); continue; }
+    // (3.0.0) الأوقات اللي انحفظت لازم تكون مكتوبة في الرسالة نفسها (كان يحط ✅ و«5 العصر» محفوظة 5 الفجر)
+    const said = minutesInText(docLines(ctx.text || "", d)), x = st[d.id] || {};
+    const atSaved = !e.at_time ? null : e.kind === "appointments_only" ? (x.apptFrom ?? (x.kind === "appt_at" ? x.from : null)) : e.kind === "leaves_at" ? x.until : ["starts_at", "late", "stop"].includes(e.kind) ? x.from : null;
+    const chk = [atSaved, e.until_time && e.kind !== "leaves_at" ? x.until : null];   // بس الأوقات اللي جت من الرسالة (البداية من الجدول ما تنحسب)   // بس الأوقات اللي جت من الرسالة (البداية من الجدول ما تنحسب)
+    if (said.length && !ctx.exact && !e.__exact) for (const m of chk.filter(v => v != null)) {
+      if (!timeSaid(said, m)) { bad.push(nm + ` (الوقت ${hm(((m % 1440) + 1440) % 1440)} مو مكتوب في الرسالة)`); break; }
+    }
   }
   return bad;
 }
+export const _g = { apply: (...a) => apply(...a), fixEvents: (...a) => fixEvents(...a), verifyApplied: (...a) => verifyApplied(...a), matchDoctor: (...a) => matchDoctor(...a) };   // (3.0.0) للاختبار

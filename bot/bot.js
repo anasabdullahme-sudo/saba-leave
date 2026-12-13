@@ -12,6 +12,8 @@ import { getSecurityRules } from "firebase-admin/security-rules";
 import { initHrVac, onTeamImage as hrImage } from "./hrvac.js";
 import { initEcg, isEcgGroup, onGroup as ecgGroup, onTeamDM as ecgDM, panoHttp, ecgFor, panoRequest, fileNums } from "./ecg.js";
 import { initPolls, onPoll, sendPoll, onPollVote } from "./polls.js";
+import { ai, aiReady, initAI, aiStats } from "./ai.js";
+import { wrapDb, readStats } from "./store.js";
 import http from "node:http";
 // (2.15.3) مكتبة التشفير حق الواتساب تطبع مفاتيح الجلسة كاملة في سجل Railway («Closing session: SessionEntry {...privKey...}») — نخفيها
 for (const k of ["log", "info", "warn"]) { const o = console[k].bind(console); console[k] = (...a) => { if (typeof a[0] === "string" && /^(Closing (open )?session|Removing old closed session|Opening session|Migrating session|Session already)/i.test(a[0])) return; o(...a); }; }
@@ -24,7 +26,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "2.26.5";
+const VERSION = "3.0.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -38,8 +40,9 @@ function serviceAccount() {
 }
 try { initializeApp({ credential: cert(serviceAccount()) }); }
 catch (e) { log.fatal({ err: e.message }, "مفتاح Firebase غير صالح — نزّل مفتاح جديد من Firebase والصقه كامل"); process.exit(1); }
-const db = getFirestore();
-db.settings({ ignoreUndefinedProperties: true });   // خانة undefined وحدة كانت تفشّل كتابة كاملة (تعديلات الجدول ما انطبقت من 29 أكتوبر)
+const rawDb = getFirestore();
+rawDb.settings({ ignoreUndefinedProperties: true });   // خانة undefined وحدة كانت تفشّل كتابة كاملة (تعديلات الجدول ما انطبقت من 29 أكتوبر)
+const db = wrapDb(rawDb, log);                       // (3.0.0) الجدول من نسخة محلية — صفر قراءات زايدة
 const TS = () => FieldValue.serverTimestamp();
 const statusRef = db.doc("bot/status");
 const controlRef = db.doc("bot/control");
@@ -571,7 +574,7 @@ const AI_RULES = `أنت «مساعد الموظفين» — رقم واتساب
 - لو ما لقينا له طلب: اطلب منه رقم الطلب (يبدأ بـ SB-) أو يتابع من رابط المتابعة.`;
 
 async function aiReply(key, text, facts) {
-  if (!GEMINI_KEY || !aiAllowed(key)) return null;
+  if (!aiReady() || !aiAllowed(key)) return null;
   const hist = (chats.get(key) || []).map(m => ({ role: m.role, parts: [{ text: m.text }] }));
   const contents = [...hist, { role: "user", parts: [{ text: text || "(أرسل صورة أو ملف بدون كلام)" }] }];
   // Gemini يبي المحادثة تبدأ بالمستخدم — رسائلنا اللي قبل أول رد منه نحطها كسياق
@@ -585,18 +588,10 @@ async function aiReply(key, text, facts) {
       responseSchema: { type: "OBJECT", properties: { reply: { type: "STRING" }, notify_staff: { type: "BOOLEAN" }, staff_note: { type: "STRING" }, remind_doctor: { type: "BOOLEAN" }, other_topic: { type: "BOOLEAN" }, staff_needed: { type: "BOOLEAN" } }, required: ["reply", "notify_staff"] },
     },
   };
-  for (const model of CHAT_MODELS) {
-    try {
-      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_KEY }, body: JSON.stringify(body), signal: ctl.signal });
-      clearTimeout(tm);
-      if (!res.ok) { log.warn({ model, status: res.status, err: (await res.text()).slice(0, 200) }, "Gemini"); continue; }
-      const j = await res.json();
-      const out = JSON.parse(j?.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
-      return { reply: String(out.reply || "").trim().slice(0, 1200), notify: !!out.notify_staff, note: String(out.staff_note || "").slice(0, 160), remindDoctor: !!out.remind_doctor, other: !!out.other_topic, staff: !!out.staff_needed };
-    } catch (e) { log.warn({ model, err: String(e?.message || e) }, "Gemini"); }
-  }
-  return null;
+  // (3.0.0) Claude ثم Gemini عبر ai.js
+  const out = await ai({ system: body.systemInstruction.parts[0].text, contents: body.contents, schema: body.generationConfig.responseSchema, temp: 0.5, maxTokens: 800, timeout: 25000, label: "المراجع", models: CHAT_MODELS, check: o => typeof o?.reply === "string" });
+  if (!out) return null;
+  return { reply: String(out.reply || "").trim().slice(0, 1200), notify: !!out.notify_staff, note: String(out.staff_note || "").slice(0, 160), remindDoctor: !!out.remind_doctor, other: !!out.other_topic, staff: !!out.staff_needed };
 }
 
 async function remindDoctor(doc, r, force) {
@@ -1025,7 +1020,7 @@ async function onIncoming(m) {
   }
   const ck = chatKey(jid, senderPhone);
   await loadChat(ck);
-  if (!doc && GEMINI_KEY) {
+  if (!doc && aiReady()) {
     const ai = await aiReply(ck, text, { found: false, track_link: `${SITE_URL}?track` });
     if (ai?.other && !looksLeave(text) && relayOn() && await relay()) { remember(ck, "user", text || "(صورة)"); return; }
     if (ai?.staff && relayOn() && !isAdminPhone(senderPhone)) await relay({ ack: false, note: `🙋 يحتاج موظف (ما لقيت له طلب)${ai.note ? "\n💬 " + ai.note : ""}${transcript(ck) ? "\n\n🗂 آخر المحادثة:\n" + transcript(ck) : ""}` }).catch(() => {});
@@ -1069,7 +1064,7 @@ async function onIncoming(m) {
   const fixLinkTxt = () => `${SITE_URL}?fix=${r.fixToken}`;
   const flds = fix ? (fix.get("fields") || []).map(k => FIELD_AR[k] || k).join("، ") : "";
 
-  if (GEMINI_KEY) {
+  if (aiReady()) {
     const STATUS_AR = { pending: "بالانتظار — الفريق بيرفعها على منصة صحة", held: fixOpen ? "معلّق — ننتظر المراجع يعدّل بياناته من الرابط" : (fix ? "وصلنا تعديله والفريق يكمل الرفع" : "قيد المراجعة عند الفريق"), done: "تم رفعها على منصة صحة — بانتظار اعتماد الطبيب ثم تظهر في صحتي" };
     const facts = {
       found: true, patient_first_name: name, request_ref: r.ref || "", type: TYPE_SHORT[r.type] || "",
@@ -1471,7 +1466,7 @@ async function cleanupImages() {
 
 /* ---------- التشغيل ---------- */
 async function main() {
-  log.info({ VERSION, AUTH_DIR, ai: GEMINI_KEY ? CHAT_MODELS[0] : "off" }, "بوت سابا يشتغل");
+  initAI(log); log.info({ VERSION, AUTH_DIR, ai: aiStats().model, claude: aiStats().claudeOn }, "بوت سابا يشتغل");
   await setStatus({ state: "connecting", qr: null, startedAt: TS() });
 
   // أي رسالة كانت «تنرسل» لما طاح البوت: ما نعيد إرسالها تلقائياً (عشان ما توصل مرتين) — تطلع للموظف يرسلها يدوي
