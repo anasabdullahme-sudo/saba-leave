@@ -79,6 +79,14 @@
     return h && m ? `${H} و${M}` : h ? H : M; };
   const isoAdd = (iso, n) => { const x = new Date(iso + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   // أقرب بداية دوام (اليوم أو الأيام الجاية، ونتخطى أيام الإجازة)
+  // (1.13.3) «موجود» بدون وقت: نهاية الشفت الحالي أو الجاي اليوم؛ "done" = خلصت شفتاته اليوم؛ null = ما له دوام اليوم (موجود بس)
+  function presentEnd(d, t, a) {
+    if (a) return a.e;
+    const sh = (d.workdays || []).includes(t.wd) ? shiftsFor(d, t.wd) : [];
+    if (!sh.length) return null;
+    const nx = sh.filter(x => (x.e > x.s ? x.e : x.e + 1440) > t.m).sort((x, y) => x.s - y.s)[0];
+    return nx ? nx.e : "done";
+  }
   function nextStart(d, t) {
     for (let i = 0; i < 8; i++) {
       const wd = (t.wd + i) % 7, iso = isoAdd(t.iso, i);
@@ -134,7 +142,7 @@
     if (s?.kind === "appt_at") return ["amber", t.m < s.from ? `انتظار لين ${hm(s.from)} · بعدها مواعيد فقط` : "مواعيد فقط"];
     if (s?.kind === "leaves" && s.until != null) return t.m >= s.until ? ["gray", "خلص دوامه اليوم"] : ["green", `✓ متواجد الحين — اليوم لين ${hm(s.until)}${s.until - t.m <= 60 ? ` (باقي ${left(s.until - t.m)})` : ""}`];
     if ((s?.kind === "free" || s?.kind === "present") && s.until != null) return t.m >= s.until ? ["gray", "خلص دوامه اليوم"] : ["green", `✓ متواجد الحين — لين ${hm(s.until)}`];
-    if (s?.kind === "free" || s?.kind === "present") return ["green", "متواجد الحين"];
+    if (s?.kind === "free" || s?.kind === "present") { const e = presentEnd(d, t, a); return e === "done" ? ["gray", "خلص دوامه اليوم"] : ["green", `✓ متواجد الحين${e != null ? " — لين " + hm(e) : ""}`]; }   // (1.13.3) «موجود» بدون «لين» → نهاية شفته من الجدول
     if (a) { const endIn = (a.e > a.s ? a.e : a.e + (t.m >= a.s ? 1440 : 0)) - t.m; return ["green", `✓ متواجد الحين — لين ${hm(a.e)}${endIn <= 60 ? ` (باقي ${left(endIn)})` : ""}`]; }
     const n = nextStart(d, t);
     return [n && n.day === 0 && n.mins <= 60 ? "amber" : "gray", whenTxt(n)];
@@ -160,6 +168,7 @@
       if (s.kind === "late" && s.from != null && s.from - t.m > 60) return `متأخر — يوصل ${hm(s.from)}`;
       if (s.kind === "starts" && s.from != null) return s.from - t.m > 60 ? `دوامه اليوم يبدأ ${hm(s.from)}` : s.until != null && t.m >= s.until ? "خلص دوامه اليوم" : "";
       if (["leaves", "free", "present"].includes(s.kind) && s.until != null && t.m >= s.until) return "خلص دوامه اليوم";
+      if (["free", "present"].includes(s.kind) && s.until == null && presentEnd(d, t, a) === "done") return "خلص دوامه اليوم";
       if (["free", "present", "late", "leaves", "appt_at", "stop_at"].includes(s.kind)) return "";
     }
     if (a) return "";
