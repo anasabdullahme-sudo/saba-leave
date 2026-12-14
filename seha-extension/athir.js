@@ -213,15 +213,13 @@
     const shown = nx?.querySelector?.(".select2-selection__rendered, .chosen-single > span") || null;
     paint(shown || field, why);
   }
-  // (1.12.2) رقم العيادة جنب كل طبيب في القائمة + «(أسنان أطفال)» لرائد وندى (أثير نقلهم لتخصص «الأسنان أطفال»)
-  const KIDS_TEETH = /رائد شعبان|ندى (الخميسي|الدميري)/;
+  // (1.12.2) رقم العيادة جنب كل طبيب في القائمة
   const roomMemo = new Map();
   function roomTag(li, txt) {
     if (roomMemo.board !== board) { roomMemo.clear(); roomMemo.board = board; }
     if (!roomMemo.has(txt)) roomMemo.set(txt, matchAthir(txt));
     const d = roomMemo.get(txt), room = d ? String(d.room || "").trim() : "";
-    const kids = d && KIDS_TEETH.test(String(d.name));
-    const label = [kids ? "(أسنان أطفال)" : "", room ? `🚪 عيادة ${room}` : ""].filter(Boolean).join("  ");
+    const label = room ? `🚪 عيادة ${room}` : "";                            // (1.14.0) «(أسنان أطفال)» انشالت بطلب أنس
     let sp = li.querySelector(":scope > .saba-room");
     if ((sp?.textContent || "") === label) return;
     if (!label) { sp?.remove(); return; }
