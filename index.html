@@ -348,7 +348,7 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script type="module">
-import { TYPES, typeName, DEMO, backend, matchDoctor, doctorById, compressImage, fmtDateInput, isoToDmy, validDmy, validPhone, normPhone, validId, latinDigits, makeRef, addDaysDmy, attachDatePicker, dmyKey, fixLabel, dupKey, trackKey, doctorFits, leaveTitleOk, resolveAiDates, chooseDoctor, DEFAULT_BRANCH } from "./shared.js?v=20261210a";
+import { TYPES, typeName, DEMO, backend, matchDoctor, doctorById, compressImage, fmtDateInput, isoToDmy, validDmy, validPhone, normPhone, validId, latinDigits, makeRef, addDaysDmy, attachDatePicker, dmyKey, fixLabel, dupKey, trackKey, doctorFits, leaveTitleOk, resolveAiDates, chooseDoctor, DEFAULT_BRANCH } from "./shared.js?v=20261214a";
 
 const $ = s => document.querySelector(s);
 const ICONS = {
@@ -460,9 +460,9 @@ async function openFixPage(id) {
   form.querySelectorAll("input").forEach(i => i.addEventListener("input", () => i.closest(".f")?.classList.remove("bad")));
   let photo = null;
   if (wantPhoto) {
-    $("#fxCam").onclick = () => $("#fxInCam").click(); $("#fxPick").onclick = () => $("#fxInPick").click();
+    $("#fxCam").onclick = () => { camMark(); $("#fxInCam").click(); }; $("#fxPick").onclick = () => $("#fxInPick").click();
     ["#fxInCam", "#fxInPick"].forEach(sel => $(sel).addEventListener("change", async e => {
-      const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+      camClear(); const file = e.target.files[0]; e.target.value = ""; if (!file) return;
       const pdf = file.type === "application/pdf", b = pdf ? file : await compressImage(file);
       if (!pdf && (b === file || b.type !== "image/jpeg")) return toast("ما قدرنا نفتح هالصورة. صوّرها بالكاميرا مباشرة", 4000);
       photo = b; const im = $("#fxShot"); if (!pdf) { im.src = URL.createObjectURL(b); im.style.display = "block"; } else { im.style.display = "none"; toast("تم اختيار ملف PDF"); }
@@ -508,10 +508,13 @@ try {
 } catch {}
 
 /* ---------- التصوير ---------- */
-$("#btnCam").onclick = () => $("#inCam").click();
+// (14/12) آيفون أحياناً يقفل الصفحة وهو في الكاميرا (ذاكرة الجوال) ويرجع لصفحة الرفع فاضية → نعرف ونقول له يصوّر بالكاميرا العادية ويختار من الصور
+const CAM_K = "saba_cam_at", camMark = () => { try { sessionStorage.setItem(CAM_K, String(Date.now())); } catch {} }, camClear = () => { try { sessionStorage.removeItem(CAM_K); } catch {} };
+try { const t = +sessionStorage.getItem(CAM_K) || 0; camClear(); if (t && Date.now() - t < 10 * 60e3) setTimeout(() => toast("الصورة ما وصلتنا 📷 جرّب كذا: صوّر الورقة بكاميرا الجوال العادية، وبعدين اضغط «اختر من الصور» واختر الصورة.", 9000), 600); } catch {}
+$("#btnCam").onclick = () => { camMark(); $("#inCam").click(); };
 $("#btnPick").onclick = () => $("#inPick").click();
-$("#btnRetake").onclick = () => $("#inCam").click();
-["#inCam", "#inPick"].forEach(s => $(s).addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) onPhoto(f); }));
+$("#btnRetake").onclick = () => { camMark(); $("#inCam").click(); };
+["#inCam", "#inPick"].forEach(s => $(s).addEventListener("change", e => { camClear(); const f = e.target.files[0]; e.target.value = ""; if (f) onPhoto(f); }));
 
 /* ---------- فحص منطقية التواريخ (يمسك أخطاء الكتابة قبل ما توصل للموظف) ---------- */
 const TODAY = (() => { const d = new Date(); return +(`${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`); })();

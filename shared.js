@@ -393,15 +393,31 @@ export function timeAgo(ms) {
 
 /** ضغط الصورة قبل الرفع (أسرع رفع + أسرع قراءة) */
 export async function compressImage(file, maxSide = 1800, quality = 0.85) {
-  try {
-    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  // (14/12) آيفون: createImageBitmap أحياناً يفشل مع صور الكاميرا الكبيرة (ذاكرة سفاري) → «ما قدرنا نفتح هالصورة» مع إنها صورة كاميرا عادية.
+  // الحين نجرب 3 طرق بالترتيب، وآخرها <img> (سفاري يفتحها دايماً ويعدّل اتجاه الصورة بنفسه)
+  const draw = async (src, w, h) => {
+    if (!w || !h) return null;
+    const k = Math.min(1, maxSide / Math.max(w, h));
     const c = document.createElement("canvas");
-    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
     const blob = await new Promise(r => c.toBlob(r, "image/jpeg", quality));
-    return blob || file;
-  } catch { return file; }
+    c.width = c.height = 0;                                       // نفك ذاكرة اللوحة على طول (آيفون)
+    return blob && blob.size > 1000 ? blob : null;
+  };
+  const viaBitmap = async opts => { const bmp = await createImageBitmap(file, opts); try { return await draw(bmp, bmp.width, bmp.height); } finally { bmp.close?.(); } };
+  const viaImg = async () => {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image(); img.decoding = "async";
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      return await draw(img, img.naturalWidth, img.naturalHeight);
+    } finally { URL.revokeObjectURL(url); }
+  };
+  for (const tryIt of [() => viaBitmap({ imageOrientation: "from-image" }), viaImg, () => viaBitmap()]) {
+    try { const b = await tryIt(); if (b) return b; } catch { /* الطريقة اللي بعدها */ }
+  }
+  return file;
 }
 export const TEAM_PART = 900000;                                   // حرف base64 في كل جزء (أقل من حد المستند 1 ميجا)
 export const TEAM_MAX = 25 * 1024 * 1024;                          // أكبر ملف 25 ميجا
