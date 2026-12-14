@@ -684,6 +684,7 @@ async function runChecks() {
   } finally { chkBusy = false; if (chkQ.size) setTimeout(runChecks, 500); }
 }
 function startChecker() {
+  return;   // (bot 3.1.0) الفحص صار مباشر بين البوت والأداة (بدون Firebase) — هالصفحة ما تحتاج تكون مفتوحة في كمبيوتر البيت
   if (!CHECKER || chkOn || !api.watchSehaChecks) return; chkOn = true;
   const b = document.createElement("div");
   b.textContent = "🏠 فحص صحة للواتساب شغّال"; b.title = "هالجهاز يستقبل طلبات «🏥 الإجازة في صحة» من الواتساب (staff.html?checker=off يوقفه)";

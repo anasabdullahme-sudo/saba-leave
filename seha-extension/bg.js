@@ -78,8 +78,9 @@ async function pollAlerts() {
   if (polling) return; polling = true;
   try {
     const h = riyadhHour(); if (h >= 1 && h < 7) return;                          // آخر الليل ما فيه دوام
-    const st = await chrome.storage.local.get(["sabaDoctorMe", "sabaDocSeen", "sabaBoardCache", "sabaAlertsInit"]);
+    const st = await chrome.storage.local.get(["sabaDoctorMe", "sabaDocSeen", "sabaBoardCache", "sabaAlertsInit", "sabaLinkKey"]);
     if (st.sabaDoctorMe) return;                                                   // جهاز طبيب
+    if (st.sabaLinkKey) return;                                                    // (1.14.0) كمبيوتر البيت (خط صحة): ما يحتاج تنبيهات الأطباء = صفر قراءات
     // (1.9.5) توفير قراءات: لو صفحة الموظفين مفتوحة هي اللي توصل التنبيهات (تقرأ بس لما يتغير شي) → نقرأ بنفسنا كل 5 دقايق بس
     // (بدل كل 30 ثانية = 120 قراءة بالساعة لكل جهاز)
     const pages = await chrome.tabs.query({ url: "https://anasabdullahme-sudo.github.io/saba-leave/*" }).catch(() => []);
@@ -172,3 +173,90 @@ chrome.tabs.onUpdated.addListener((id, ch) => { if (ch.status === "complete" || 
 chrome.tabs.onActivated.addListener(dedupSoon);
 chrome.alarms.create("saba-dedup", { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener(a => { if (a.name === "saba-dedup") dedupTabs(); });
+
+/* ---------- (1.14.0) خط صحة المباشر مع البوت (كمبيوتر البيت بس) ----------
+   لو حاطين كلمة السر في إعدادات الأداة: نتصل على البوت مباشرة (بدون Firebase)، والبوت يرسل «ابحث عن هالهوية في حساب الفرع الفلاني»
+   ← تبويب صحة المفتوح يبحث (نفس «فحص صحة» القديم) ← نرجّع النتيجة للبوت. ما فيه مراقبة لصحة — بس لما يجي طلب. */
+const LINK_URL = "wss://saba-leave-production.up.railway.app/seha-link";
+const LINK_ACC = {
+  bawadi:   { group: "سابا الطبية",                  role: "مدخل الإجازات المرضية", key: "البوادي" },
+  tala:     { group: "مجمع عيادات تالة الجبل الطبية", role: "مدخل الإجازات المرضية", key: "تالة" },
+  watanak:  { group: "مجمع عيادات وطنك",             role: "مدخل الإجازات المرضية", key: "وطنك" },
+  haramain: { group: "شركة سابا المتطورة المحدودة",  role: "مدخل الإجازات المرضية", key: "الحرمين" },
+  sulaimaniyah: { group: "سابا الطبية",                role: "مدخل الإجازات المرضية", key: "السليمانية" },
+};
+let lws = null, lBackoff = 5000, lTimer = 0, lJobs = [], lBusy = false;
+const linkSt = (st, extra = {}) => chrome.storage.local.set({ sabaLinkSt: { st, at: Date.now(), ...extra } });
+const lSend = o => { try { if (lws && lws.readyState === 1) lws.send(JSON.stringify(o)); } catch { /* */ } };
+async function linkConnect() {
+  const { sabaLinkKey: k, sabaLinkUrl: u } = await chrome.storage.local.get(["sabaLinkKey", "sabaLinkUrl"]);
+  if (!k) { if (lws) { try { lws.close(); } catch {} } lws = null; return linkSt("off"); }
+  if (lws && (lws.readyState === 0 || lws.readyState === 1)) return;
+  clearTimeout(lTimer);
+  let ws;
+  try { ws = new WebSocket(u || LINK_URL); } catch { return; }
+  lws = ws;
+  ws.onopen = () => { ws.send(JSON.stringify({ t: "auth", k, v: chrome.runtime.getManifest().version })); };
+  ws.onmessage = e => {
+    let m = null; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.t === "ok") { lBackoff = 5000; linkSt("on"); return; }
+    if (m.t === "ping") return lSend({ t: "pong" });
+    if (m.t === "job" && m.id) { lJobs.push(m); runLinkJobs(); }
+  };
+  ws.onclose = e => {
+    if (lws !== ws) return;                                              // خط قديم قفلناه بأنفسنا (تغيّرت الكلمة)
+    lws = null;
+    linkSt(e.code === 4001 ? "badkey" : "down");
+    if (e.code === 4000) return;                                         // جهاز ثاني اتصل بنفس الكلمة
+    clearTimeout(lTimer); lTimer = setTimeout(linkConnect, lBackoff); lBackoff = Math.min(lBackoff * 2, 120000);
+  };
+  ws.onerror = () => {};
+}
+// ننتظر مفتاح في التخزين يتغير لقيمة معيّنة (أو تكون موجودة أصلاً)
+function waitStore(key, ok, ms) {
+  return new Promise(res => {
+    let done = false;
+    const fin = v => { if (done) return; done = true; chrome.storage.onChanged.removeListener(on); clearTimeout(t); res(v); };
+    const on = (ch, area) => { if (area === "local" && ch[key] && ok(ch[key].newValue)) fin(ch[key].newValue); };
+    const t = setTimeout(() => fin(null), ms);
+    chrome.storage.onChanged.addListener(on);
+    chrome.storage.local.get(key, d => { if (ok(d?.[key])) fin(d[key]); });
+  });
+}
+// بحث واحد في تبويب صحة (نفس طريقة «فحص صحة» في seha.js: sabaSearch ← sabaSearchAck ← sabaSearchRes)
+async function linkSearch(j, acc) {
+  const c = { id: String(j.idNumber), account: acc, ref: j.ref || "", name: j.name || "", at: Date.now(), mode: "status", detail: !!j.detail, psl: String(j.psl || "").slice(0, 30) };
+  await chrome.storage.local.set({ sabaSearch: c, sabaSearchGo: null });
+  const ack = await waitStore("sabaSearchAck", v => v?.at === c.at, 8000);
+  if (!ack) return { error: "no-seha" };                                 // ما فيه تبويب صحة مفتوح
+  lSend({ t: "ack", id: j.id });
+  const r = await waitStore("sabaSearchRes", v => v?.at === c.at, (c.detail ? 250 : 130) * 1000);
+  return r || { error: "timeout" };
+}
+async function runLinkJobs() {
+  if (lBusy) return; lBusy = true;
+  try {
+    while (lJobs.length) {
+      const j = lJobs.shift(), tried = [], hits = []; let error = "";
+      for (const b of j.accounts || []) {
+        const acc = LINK_ACC[b]; if (!acc) continue;
+        tried.push(b);
+        const r = await linkSearch(j, acc);
+        if (r.error) { error = String(r.error); if (/^(login|form-open|no-seha)/.test(error)) break; continue; }
+        error = "";
+        if (r.rows?.length) {
+          hits.push({ account: b, headers: (r.headers || []).map(String).slice(0, 20), rows: r.rows.slice(0, 10).map(cl => ({ cells: (cl || []).map(v => String(v).slice(0, 200)).slice(0, 20) })),
+            details: (r.details || []).slice(0, 3).map(d => ({ text: String(d?.text || "").slice(0, 3500), how: String(d?.how || d?.err || "") })), ...(Number.isInteger(r.pslRow) ? { pslRow: r.pslRow } : {}) });
+          break;
+        }
+      }
+      lSend({ t: "res", id: j.id, status: hits.length || !error ? "done" : "error", result: { tried, hits, ...(error ? { error } : {}) }, ...(!hits.length && error ? { error } : {}) });
+    }
+  } finally { lBusy = false; }
+}
+chrome.alarms.create("saba-link", { periodInMinutes: 1 });                // لو الخط انقطع (أو كروم نوّم الخلفية) نرجع نتصل
+chrome.alarms.onAlarm.addListener(a => { if (a.name === "saba-link") linkConnect(); });
+chrome.runtime.onStartup.addListener(linkConnect);
+chrome.runtime.onInstalled.addListener(() => linkConnect());
+chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.sabaLinkKey || ch.sabaLinkUrl)) { try { lws?.close(); } catch {} lws = null; lBackoff = 5000; linkConnect(); } });
+linkConnect();

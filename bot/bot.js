@@ -13,12 +13,13 @@ import { initHrVac, onTeamImage as hrImage } from "./hrvac.js";
 import { initCompare, isPackDoc, onPackDoc, compareText, COMPARE_RE } from "./compare.js";
 import { initEcg, isEcgGroup, onGroup as ecgGroup, onTeamDM as ecgDM, panoHttp, ecgFor, panoRequest, fileNums } from "./ecg.js";
 import { initPolls, onPoll, sendPoll, onPollVote } from "./polls.js";
+import { initLink, attachLink, linkOn, linkUp, linkJob, isOffline, remindedToday, markReminded, enqueue, takeQueue, waitingAlert, OPENED_RE } from "./sehalink.js";
 import { ai, aiReady, initAI, aiStats } from "./ai.js";
 import { wrapDb, readStats } from "./store.js";
 import http from "node:http";
 // (2.15.3) مكتبة التشفير حق الواتساب تطبع مفاتيح الجلسة كاملة في سجل Railway («Closing session: SessionEntry {...privKey...}») — نخفيها
 for (const k of ["log", "info", "warn"]) { const o = console[k].bind(console); console[k] = (...a) => { if (typeof a[0] === "string" && /^(Closing (open )?session|Removing old closed session|Opening session|Migrating session|Session already)/i.test(a[0])) return; o(...a); }; }
-import { initGroup, handleGroupMessage, handleAdminMessage, handleMajedMessage, dmAdmin, doctorNames as boardDoctorNames, doctorList as boardDoctorList } from "./group.js";
+import { initGroup, handleGroupMessage, handleAdminMessage, handleMajedMessage, dmAdmin, askPoll, doctorNames as boardDoctorNames, doctorList as boardDoctorList } from "./group.js";
 import { initAssist, isAssistGroup, onAssistGroup, assistJid } from "./assist.js";
 import { initLicenses, siteDocs } from "./licenses.js";
 import { selfTest, localTest, setAssist } from "./brain.js";
@@ -27,7 +28,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.0.3";
+const VERSION = "3.1.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -389,10 +390,17 @@ function trackItem(r) {
     createdAt: ms(r.createdAt), doneAt: ms(r.doneAt),
   };
 }
+/* (3.1.0) ذاكرة الطلبات (آخر TRACK_DAYS يوم) — من المتابعة الموجودة، بدون قراءات زيادة */
+const reqMem = new Map(); let reqMemReady = false;
+const memDoc = id => { const d = reqMem.get(id); return d ? { id, exists: true, ref: db.doc(`requests/${id}`), data: () => ({ ...d }), get: k => d[k] } : null; };
+const memFind = pred => [...reqMem.entries()].filter(([, d]) => pred(d)).map(([id]) => memDoc(id));
 function startTrackSync() {
   const since = Timestamp.fromMillis(Date.now() - TRACK_DAYS * DAY);
   let chain = Promise.resolve(), first = true;
   db.collection("requests").where("createdAt", ">=", since).onSnapshot(s => {
+    // (3.1.0) نفس القراءة اللي توصلنا أصلاً → نحفظ الطلب كامل في الذاكرة (استفسارات المراجعين تدوّر هنا بدل ما تسأل Firebase)
+    for (const ch of s.docChanges()) { if (ch.type === "removed") reqMem.delete(ch.doc.id); else reqMem.set(ch.doc.id, ch.doc.data()); }
+    reqMemReady = true;
     let changes = s.docChanges().filter(c => c.type !== "removed");
     // أول قراءة بعد ما يشتغل البوت: كل الطلبات تجي «جديدة» — كانت تنكتب كلها من جديد مع كل إعادة تشغيل (آلاف الكتابات → خلص حد Firebase المجاني يوم 2/11)
     // الحين نحفظها في الذاكرة بس، ونكتب اللي تغيّر آخر 6 ساعات (يمكن تغيّرت والبوت طافي)
@@ -515,7 +523,9 @@ async function reply(jid, text, phone) {
 const PLEASANT = /^(و?\s*عليكم\s*السلام.*|السلام\s*عليكم.*|تمام.*|تم|اوكي?|ok(ay)?|شكرا.*|مشكور.*|يعطيك.*|الله\s*يعافيك.*|جزاك.*|طيب|حاضر|ابشر.*|ان\s*شاء\s*الله|خلاص|[\u{1F300}-\u{1FAFF}\u2600-\u27BF\s]+)[\s!.؟?]*$/iu;
 const normMsg = s => latin(s).replace(/[\u064B-\u0652]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").trim();
 async function findByRef(ref) {
-  const s = await db.collection("requests").where("ref", "==", ref).limit(1).get();
+  const hit = memFind(d => d.ref === ref)[0];
+  if (hit) return hit;
+  const s = await db.collection("requests").where("ref", "==", ref).limit(1).get();      // أقدم من ذاكرة البوت (نادر)
   return s.docs[0] || null;
 }
 /* ==========================================================================
@@ -598,17 +608,23 @@ async function aiReply(key, text, facts) {
   return { reply: String(out.reply || "").trim().slice(0, 1200), notify: !!out.notify_staff, note: String(out.staff_note || "").slice(0, 160), remindDoctor: !!out.remind_doctor, other: !!out.other_topic, staff: !!out.staff_needed };
 }
 
+// (3.1.0) الرسالة نفسها للطبيب — بدون ما نكتب شي في Firebase (للفحص التلقائي: العدّاد في sehalink.js)
+async function sendDoctorReminder(r) {
+  const dp = doctorPhoneFor(r);
+  if (!/^05\d{8}$/.test(dp) || !sock) throw new Error(/^05\d{8}$/.test(dp) ? "واتساب مو متصل" : "رقم الطبيب مو مسجّل (أضفه من «أرقام الأطباء»)");
+  const [w] = await sock.onWhatsApp("966" + dp.slice(1));
+  if (!w?.exists) throw new Error("رقم الطبيب ما عليه واتساب");
+  const dates = r.type === "attendance" ? (r.visitDate || r.leaveStart) : [r.leaveStart, r.leaveEnd].filter(Boolean).join(" ← ");
+  await sock.sendMessage(w.jid, { text: `🔔 تذكير من الموظفين\n\nالمراجع/ة: *${r.patientName || ""}*\nالنوع: ${TYPE_SHORT[r.type] || ""}\nالتاريخ: ${dates || "—"}${r.sehaRef ? `\nرقم صحة: ${r.sehaRef}` : ""}\n\nالإجازة مرفوعة على منصة صحة، والمراجع يستفسر عنها. نأمل اعتمادها 🙏` });
+  log.info({ ref: r.ref, doctor: r.doctorId }, "تذكير للطبيب");
+  return true;
+}
 async function remindDoctor(doc, r, force) {
-  const now = Date.now(), dp = doctorPhoneFor(r);
+  const now = Date.now();
   if (!force && now - ms(r.doctorRemindedAt) <= 12 * 3600e3) return true;      // انرسل قبل شوي
-  if (!/^05\d{8}$/.test(dp) || !sock) { if (force) throw new Error(/^05\d{8}$/.test(dp) ? "واتساب مو متصل" : "رقم الطبيب مو مسجّل (أضفه من «أرقام الأطباء»)"); return false; }
   try {
-    const [w] = await sock.onWhatsApp("966" + dp.slice(1));
-    if (!w?.exists) { if (force) throw new Error("رقم الطبيب ما عليه واتساب"); return false; }
-    const dates = r.type === "attendance" ? (r.visitDate || r.leaveStart) : [r.leaveStart, r.leaveEnd].filter(Boolean).join(" ← ");
-    await sock.sendMessage(w.jid, { text: `🔔 تذكير من الموظفين\n\nالمراجع/ة: *${r.patientName || ""}*\nالنوع: ${TYPE_SHORT[r.type] || ""}\nالتاريخ: ${dates || "—"}${r.sehaRef ? `\nرقم صحة: ${r.sehaRef}` : ""}\n\nالإجازة مرفوعة على منصة صحة، والمراجع يستفسر عنها. نأمل اعتمادها 🙏` });
+    await sendDoctorReminder(r);
     await doc.ref.update({ doctorRemindedAt: TS(), doctorRemindCount: FieldValue.increment(1) });
-    log.info({ ref: r.ref, doctor: r.doctorId }, "تذكير للطبيب");
     return true;
   } catch (e) { log.warn({ err: String(e?.message || e) }, "تذكير الطبيب"); if (force) throw e; return false; }
 }
@@ -748,64 +764,87 @@ function sehaVerdict(x, r) {
   const st = si >= 0 ? m.cells[si] : (m.det.match(/(بانتظار[^\s]*\s*\S+|معاد[^\s]*\s*\S+|مدقق\S*|معتمد\S*)/) || [])[0] || "";
   return { kind: sehaKind(st || m.det), st, dates: leaveDatesIn(m.det) };
 }
-/* البوت يكتب طلب الفحص وينتظر النتيجة (للاستفسارات التلقائية) */
-async function runSehaCheck(p, waitMs = 180e3) {
-  const ref = await db.collection("sehaCheck").add({ ...p, status: "queued", notified: p.auto ? true : false, at: TS() });
-  return new Promise(res => {
-    let un = () => {};
-    const t = setTimeout(() => { un(); res(null); }, waitMs);
-    un = ref.onSnapshot(s => { const x = s.data(); if (x && (x.status === "done" || x.status === "error")) { clearTimeout(t); un(); res(x); } }, () => { clearTimeout(t); res(null); });
-  });
-}
-// كمبيوتر البيت جاهز؟ (صفحة الموظفين ?checker=on + الأداة 1.12.3+ + صحة مسجّلة دخول) — نبض كل 3 دقائق
-let sehaAlive = { at: 0, ok: false };
-function watchSehaAlive() { db.doc("sehaAlive/home").onSnapshot(s => { const x = s.data() || {}; sehaAlive = { at: ms(x.at), ok: !!x.ok, acct: x.acct || "" }; }, () => {}); }
-// (2.26.1) قاطع: فحصين فشلوا ورا بعض → نوقف الفحص التلقائي 30 دقيقة (ما نخلي المراجع ينتظر على الفاضي)
-let sehaFails = 0, sehaPauseUntil = 0;
-const sehaOutcome = ok => { if (ok) { sehaFails = 0; return; } if (++sehaFails >= 2) { sehaPauseUntil = Date.now() + 30 * 60e3; sehaFails = 0; log.warn("صحة: وقفت الفحص التلقائي 30 دقيقة (فشل متكرر)"); } };
-const sehaReady = () => sehaAlive.ok && Date.now() - sehaAlive.at < 8 * 60e3 && Date.now() > sehaPauseUntil;
+/* (3.1.0) فحص صحة عبر الخط المباشر مع أداة كمبيوتر البيت (sehalink.js) — بدون Firebase، صفر قراءات
+   ما فيه مراقبة: نعرف إن صحة مو جاهزة بس لما نحتاجها (استفسار) → رسالة وحدة لأنس، والاستفسارات تنتظر لين يقول «تم» */
+const sehaReady = () => linkOn();
 const autoBusy = new Map(), autoCache = new Map();
-/* أول ما يجي استفسار عن طلب «تم الرفع»: نتأكد من صحة (بالتاريخ) ← تذكير الطبيب / «ادخل صحتي» / نرجّعها للانتظار
-   true = انرد عليه وخلصنا (ما تنحط في قائمة الاستفسارات) · false = نكمل الطريقة العادية */
-async function autoSeha(doc, r, jid, senderPhone, hi, text) {
+const SEHA_BACK = "🔄 رجّعها للانتظار", SEHA_KEEP = "✋ خلّها مثل ما هي";
+const sehaJob = r => ({ idNumber: String(r.idNumber || ""), accounts: [r.branch || "bawadi"], name: r.patientName || "", ref: r.ref || "", detail: true,
+  psl: String(r.sehaRef || "").trim(), leaveStart: r.leaveStart || "", leaveEnd: r.leaveEnd || "", visitDate: r.visitDate || "", type: r.type || "" });
+async function sehaWait(doc, r, jid, senderPhone, hi, text) {
+  const first = enqueue({ reqId: doc.id, jid, phone: senderPhone, hi, text: String(text || "").slice(0, 160), ref: r.ref || "" });
+  if (first) dmAdmin(`⚠️ صحتي غير متصل في كمبيوتر البيت — عندي استفسار ينتظر${r.ref ? ` (${r.ref})` : ""}.\nافتح صحة وسجّل دخول، وأرسل لي «تم» وأكمل الفحص.`).catch(() => {});
+  await reply(jid, `${hi} 🌷\nنتأكد من إجازتك${r.ref ? ` (${r.ref})` : ""} في منصة صحة ونرد عليك هنا قريب.`, senderPhone);
+  log.info({ ref: r.ref, first }, "صحة: غير متصل — الاستفسار ينتظر");
+  return true;
+}
+/* أول ما يجي استفسار عن طلب «تم الرفع»: نتأكد من صحة (بالتاريخ) ← مدققة / بانتظار الطبيب (تذكير مرة باليوم) / ما انلقت (أنس يختار)
+   true = انرد عليه وخلصنا · false = نكمل الطريقة العادية (ما قدرنا نقرأ النتيجة) */
+async function autoSeha(doc, r, jid, senderPhone, hi, text, o = {}) {
   const key = doc.id;
   if (autoBusy.has(key)) return true;                                 // للحين نفحص — ما نرد مرتين
   let x = autoCache.get(key)?.at > Date.now() - 20 * 60e3 ? autoCache.get(key).x : null;
   if (!x) {
+    if (!linkUp()) return sehaWait(doc, r, jid, senderPhone, hi, text);
     autoBusy.set(key, 1);
     try {
-      await reply(jid, `${hi} 🌷 لحظة أتأكد من منصة صحة… ⏳`, senderPhone);
-      x = await runSehaCheck({ idNumber: String(r.idNumber || ""), accounts: [r.branch || "bawadi"], name: r.patientName || "", ref: r.ref || "", reqId: key, auto: true, detail: true, psl: String(r.sehaRef || "").trim(), leaveStart: r.leaveStart || r.visitDate || "" });
+      if (!o.fromQueue) await reply(jid, `${hi} 🌷 لحظة أتأكد من منصة صحة… ⏳`, senderPhone);
+      x = await linkJob(sehaJob(r));
     } finally { autoBusy.delete(key); }
-    if (x) autoCache.set(key, { at: Date.now(), x });
-    sehaOutcome(!!x && x.status === "done" && !x.result?.error);
+    if (isOffline(x)) return sehaWait(doc, r, jid, senderPhone, hi, text);
+    if (x.status === "done" && !x.result?.error) autoCache.set(key, { at: Date.now(), x });
   }
   const v = sehaVerdict(x, r), ref = r.ref || "";
   log.info({ ref, kind: v.kind, st: v.st }, "صحة: استفسار تلقائي");
-  const mark = extra => doc.ref.update({ sehaState: v.kind, sehaStatus: v.st || "", sehaCheckedAt: TS(), ...extra }).catch(e => log.warn({ err: String(e?.message || e) }, "صحة: تحديث الطلب"));
-  const back = () => mark({ status: "pending", doneAt: null, doneBy: null, reopenN: FieldValue.increment(1), doneNotifiedAt: FieldValue.delete(), openedBy: "", openedAt: null,
-    inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: String(text || "").slice(0, 160) });
   if (v.kind === "wait") {
-    await remindDoctor(doc, r, false).catch(() => {});
-    await mark({});
-    await reply(jid, `${hi} 🌷\nإجازتك${ref ? ` (${ref})` : ""} مرفوعة على منصة صحة وحالتها *بانتظار تدقيق الطبيب* — أرسلنا له تذكير يعتمدها، وأول ما تنعتمد بتلقاها في تطبيق «صحتي».`, senderPhone);
+    let reminded = remindedToday(key);
+    if (!reminded) {
+      reminded = await sendDoctorReminder(r).catch(e => { log.warn({ err: String(e?.message || e) }, "تذكير الطبيب"); return false; });
+      if (reminded) markReminded(key);
+      else dmAdmin(`🔔 ما قدرت أذكّر ${r.doctorName || "الطبيب"} بإجازة ${ref} — رقمه مو مسجّل أو ما عليه واتساب.`).catch(() => {});
+    }
+    await reply(jid, `${hi} 🌷\nإجازتك${ref ? ` (${ref})` : ""} مرفوعة على منصة صحة وحالتها *بانتظار تدقيق الطبيب*${reminded ? "، وتم تذكيره يعتمدها" : ""}.\nأول ما تنعتمد بتلقاها في تطبيق «صحتي».`, senderPhone);
     return true;
   }
   if (v.kind === "ok") {
-    await mark({});
     await reply(jid, `${hi} 🌷\nإجازتك${ref ? ` (${ref})` : ""} مرفوعة ومدقّقة على منصة صحة ✅\nادخل تطبيق «صحتي» ← الإجازات المرضية وبتلقاها.`, senderPhone);
     return true;
   }
   if (v.kind === "returned" || v.kind === "missing") {
-    await back();
-    dmAdmin(v.kind === "returned" ? `↩️ صحة رجّعت إجازة ${ref} (${r.patientName || ""}) «معادة للمدخل» — رجّعتها للانتظار في الموقع.`
-      : `🔄 ${ref} (${r.patientName || ""}) سأل عنها وما لقيتها في صحة${v.other ? " (فيه إجازات بتواريخ ثانية بس)" : ""} — رجّعتها للانتظار في الموقع.`).catch(() => {});
-    await reply(jid, v.kind === "returned"
-      ? `${hi} 🌷\nفيه ملاحظة من منصة صحة على إجازتك${ref ? ` (${ref})` : ""}، الفريق يراجعها ويرفعها من جديد، وبتوصلك رسالة أول ما تنرفع.`
-      : `${hi} 🌷\nتأكدنا من منصة صحة وإجازتك${ref ? ` (${ref})` : ""} للحين ما ظهرت فيها — رجّعناها للفريق يرفعها الحين، وبتوصلك رسالة أول ما تنرفع.`, senderPhone);
+    await askPoll(`${v.kind === "returned" ? "↩️ صحة رجّعت" : "🔍 ما لقيت في صحة"} إجازة ${ref} (${r.patientName || ""})${v.other ? " — فيه إجازات بتواريخ ثانية بس" : ""}\nالمراجع يستفسر عنها. وش أسوي؟`,
+      [SEHA_BACK, SEHA_KEEP], "sehaBack", { reqId: key, jid, phone: senderPhone, hi, ref, kind: v.kind, text: String(text || "").slice(0, 160) }).catch(e => log.warn({ err: String(e?.message || e) }, "صحة: تصويت"));
+    await reply(jid, `${hi} 🌷\nاستلمنا استفسارك عن إجازتك${ref ? ` (${ref})` : ""}، نراجعها ونرد عليك هنا قريب.`, senderPhone);
     return true;
   }
-  return false;                                                       // ما قدرنا نتأكد (صحة طلعت/بطيئة/ما انفتحت التفاصيل) → الطريقة العادية
+  return false;                                                       // ما قدرنا نتأكد (صحة بطيئة/ما انفتحت التفاصيل) → الطريقة العادية
+}
+// أنس اختار من تصويت «ما لقيتها في صحة»
+async function sehaBackPick(opt, c, { say }) {
+  if (opt === SEHA_KEEP) return say(`✋ تمام، خليت ${c.ref || "الطلب"} مثل ما هي.`);
+  const d = reqMem.get(c.reqId);
+  if (!d) return say("ما لقيت الطلب.");
+  if (d.status !== "done") return say(`${c.ref || "الطلب"} حالته تغيّرت (${({ pending: "بالانتظار", held: "معلّق" })[d.status] || d.status}) — ما غيّرت شي.`);
+  await db.doc(`requests/${c.reqId}`).update({ status: "pending", doneAt: null, doneBy: null, reopenN: FieldValue.increment(1), doneNotifiedAt: FieldValue.delete(), openedBy: "", openedAt: null,
+    inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: String(c.text || "").slice(0, 160), sehaState: c.kind || "missing", sehaCheckedAt: TS() });
+  await say(`🔄 رجّعت ${c.ref || "الطلب"} للانتظار في الموقع.`);
+  if (c.jid) await reply(c.jid, c.kind === "returned"
+    ? `${c.hi || "أهلاً"} 🌷\nفيه ملاحظة من منصة صحة على إجازتك${c.ref ? ` (${c.ref})` : ""}، الفريق يراجعها ويرفعها من جديد، وبتوصلك رسالة أول ما تنرفع.`
+    : `${c.hi || "أهلاً"} 🌷\nتأكدنا من منصة صحة وإجازتك${c.ref ? ` (${c.ref})` : ""} للحين ما ظهرت فيها — رجّعناها للفريق يرفعها، وبتوصلك رسالة أول ما تنرفع.`, c.phone);
+}
+// أنس قال «تم» بعد «صحتي غير متصل» → نفحص كل اللي ينتظر
+async function sehaResume(say) {
+  if (!linkUp()) return say("⚠️ للحين ما وصلني اتصال من أداة صحة في كمبيوتر البيت — تأكد إن تبويب صحة مفتوح ومسجّل دخول، وأرسل «تم» مرة ثانية.");
+  const q = takeQueue();
+  await say(`✅ وصلني صحتي — أفحص ${q.length} استفسار…`);
+  let n = 0;
+  for (const it of q) {
+    const doc = memDoc(it.reqId), r = doc?.data();
+    if (!r || r.status !== "done") continue;                          // الموظفين غيّروا حالته من وقتها
+    const ok = await autoSeha(doc, r, it.jid, it.phone, it.hi || "أهلاً", it.text, { fromQueue: true }).catch(e => { log.warn({ err: String(e?.stack || e) }, "صحة: الانتظار"); return false; });
+    if (!ok) await reply(it.jid, `${it.hi || "أهلاً"} 🌷\nإجازتك${r.ref ? ` (${r.ref})` : ""} مرفوعة على منصة صحة، وباقي اعتماد الطبيب — أول ما تنعتمد بتلقاها في تطبيق «صحتي».`, it.phone).catch(() => {});
+    n++;
+  }
+  if (!waitingAlert()) await say(`✅ خلصت — رديت على ${n} مراجع.`);
 }
 /* ---------- (2.25.0) قائمة أنس: يرسل هوية / رقم ملف / جوال (أو يعيد توجيه رسالة الكول سنتر) → تصويت بالضغط ----------
    الموقع · صحة (من كمبيوتر البيت) · ECG · بانوراما · تذكير الطبيب · تأكيد للمراجع */
@@ -823,6 +862,9 @@ function menuNums(text, fwd) {
   return { id, file, phone };
 }
 async function menuReqs(n) {
+  // (3.1.0) من ذاكرة البوت أول
+  const mem = memFind(d => !isDupe(d) && ((n.id && (String(d.idNumber || "") === n.id || String(d.companionId || "") === n.id)) || (n.file && String(d.fileNo || "") === n.file) || (!n.id && !n.file && n.phone && normPhone(d.phone) === n.phone)));
+  if (mem.length) return mem.sort((a, b) => ms(b.get("createdAt")) - ms(a.get("createdAt")));
   const col = db.collection("requests"), qs = [];
   if (n.id) qs.push(col.where("idNumber", "==", n.id).get(), col.where("companionId", "==", n.id).get());
   if (n.file) qs.push(col.where("fileNo", "==", n.file).get());
@@ -857,7 +899,7 @@ async function adminMenu(m, jid, text) {
 async function menuPick(opt, c, { say }) {
   if (opt === MENU.site) {
     if (!c.reqIds?.length) return say(`📄 ما فيه إجازة بالموقع لـ ${c.id || c.file || c.phone}.`);
-    const ds = await Promise.all(c.reqIds.map(i => db.doc(`requests/${i}`).get()));
+    const ds = await Promise.all(c.reqIds.map(i => memDoc(i) || db.doc(`requests/${i}`).get()));
     const out = ds.filter(d => d.exists).map(d => {
       const r = d.data(), dates = r.type === "attendance" ? (r.visitDate || r.leaveStart || "") : [r.leaveStart, r.leaveEnd].filter(Boolean).join(" ← ");
       return [`📄 ${r.ref || ""} · ${TYPE_ADM[r.type] || ""} · ${BR_AR[r.branch] || ""}`,
@@ -897,17 +939,17 @@ async function menuPick(opt, c, { say }) {
   if (opt === MENU.pano) return panoRequest(c.file, say);
   if (opt === MENU.seha) return sehaCheck(c, say);
 }
-/* صحة من كمبيوتر البيت: البوت يكتب طلب في sehaCheck ← صفحة الموظفين في البيت (?checker=on) تعطيه للأداة ← النتيجة ترجع هنا */
+/* صحة من كمبيوتر البيت (3.1.0: عبر الخط المباشر — بدون Firebase) */
 const SEHA_ORDER = ["bawadi", "haramain", "watanak", "tala", "sulaimaniyah"];
 async function sehaCheck(c, say) {
   if (!c.id) return say("أحتاج رقم الهوية عشان أدوّر في صحة.");
+  if (!linkOn()) return say("⚠️ فحص صحة مو مفعّل — ناقص SEHA_LINK_KEY في Railway.");
+  if (!linkUp()) return say("⚠️ صحتي غير متصل في كمبيوتر البيت — افتح صحة وسجّل دخول وجرّب مرة ثانية.");
   const accounts = c.branch ? [c.branch] : SEHA_ORDER;
-  const ref = await db.collection("sehaCheck").add({ idNumber: c.id, accounts, name: c.name || "", ref: c.ref || "", detail: true, psl: c.psl || "", type: c.type || "", leaveStart: c.leaveStart || "", visitDate: c.visitDate || "", status: "queued", notified: false, at: TS() });
   await say(`🏥 أدوّر على ${c.id} في صحة من كمبيوتر البيت ${accounts.length > 1 ? "(ما فيه طلب بالموقع — بجرب كل الحسابات، ياخذ دقايق)" : `(حساب ${BR_AR[c.branch] || c.branch})`}…`);
-  setTimeout(async () => {
-    const s = await ref.get().catch(() => null);
-    if (s?.get("status") === "queued") say("⚠️ كمبيوتر البيت ما استلم للحين — تأكد إن صفحة الموظفين مفتوحة فيه وصحة مسجّلة دخول. الطلب ينتظر 10 دقايق.");
-  }, 90e3);
+  const x = await linkJob({ idNumber: c.id, accounts, name: c.name || "", ref: c.ref || "", detail: true, psl: c.psl || "", type: c.type || "", leaveStart: c.leaveStart || "", visitDate: c.visitDate || "" }, { totalMs: accounts.length * 330e3 });
+  if (isOffline(x)) return say(`⚠️ صحتي ما استلم الطلب في كمبيوتر البيت${x?.error === "login" ? " (مو مسجّل دخول)" : ""} — افتحه وجرّب مرة ثانية.`);
+  return say(sehaText({ ...x, idNumber: c.id, name: c.name || "", ref: c.ref || "", type: c.type || "", leaveStart: c.leaveStart || "", visitDate: c.visitDate || "" }));
 }
 const SEHA_ERR = { login: "صحة في كمبيوتر البيت مو مسجّلة دخول — ادخل فيها وبعدها اطلب مرة ثانية", "form-open": "فيه إجازة مفتوحة في صحة بكمبيوتر البيت — ما لمستها",
   account: "ما قدرت أبدّل الحساب في صحة", noperm: "صحة قالت «لا تملك الصلاحيات» لهالحساب — جرّب مرة ثانية", nav: "ما لقيت صفحة الإجازات المرضية", nofield: "ما لقيت خانة البحث في صحة", timeout: "صحة ما ردت (بطيئة) — جرّب مرة ثانية",
@@ -933,22 +975,6 @@ function sehaText(x) {
     return `\n🏢 حساب ${BR_AR[h.account] || h.account}\n${sehaRow(h.headers, row.cells)}${dl}`;
   }))].join("\n");
 }
-function watchSehaChecks() {
-  const purge = () => db.collection("sehaCheck").where("at", "<", new Date(Date.now() - 864e5)).limit(200).get()
-    .then(s => Promise.all(s.docs.map(d => d.ref.delete()))).catch(e => log.warn({ err: String(e?.message || e) }, "sehaCheck: تنظيف"));
-  setTimeout(purge, 60e3); setInterval(purge, 6 * 3600e3);
-  watchSehaAlive();
-  db.collection("sehaCheck").where("notified", "==", false).onSnapshot(s => {
-    for (const d of s.docs) {
-      const x = d.data(), age = Date.now() - (ms(x.at) || Date.now());
-      if (age > 864e5) { d.ref.update({ notified: true }).catch(() => {}); continue; }
-      if (x.status !== "done" && x.status !== "error") continue;
-      sehaOutcome(x.status === "done" && !x.result?.error);
-      d.ref.update({ notified: true }).then(() => dmAdmin(sehaText(x))).catch(e => log.warn({ err: String(e?.message || e) }, "صحة: رد"));
-    }
-  }, e => log.warn({ err: String(e?.message || e) }, "sehaCheck listener"));
-}
-
 async function onIncoming(m) {
   const jid = m.key?.remoteJid || "";
   if (!m.key?.fromMe && jid.endsWith("@g.us")) return groupRoute(m);              // قروب ECG (صور التخطيط) أو قروب الاستقبال (تحديثات الأطباء)
@@ -966,6 +992,8 @@ async function onIncoming(m) {
   const senderPhone = await senderPhoneOf(m);
   const team = teamOf(senderPhone), admin = team === "anas" || isAdminPhone(senderPhone);
   if (!team && !admin && !can("PATIENT_DM", "inquiries")) return;                    // (2.20.0) خانة خاص المراجعين
+  // (3.1.0) «تم/فتحت» بعد تنبيه «صحتي غير متصل» → نكمل فحص الاستفسارات اللي تنتظر
+  if (admin && text && !media && waitingAlert() && OPENED_RE.test(text)) { await sehaResume(t => sock.sendMessage(jid, { text: t }).catch(() => {})); return; }
   // رد أنس على تنبيه «صورة ECG بدون رقم» أو رقم صورة ناقصة
   if ((team || admin) && text && !media && await ecgDM(m, team || "anas", text).catch(e => { log.warn({ err: String(e?.message || e) }, "ECG رد"); return false; })) return;
   if (await handleAdminRelay(m, senderPhone, text).catch(e => { log.warn({ err: String(e?.message || e) }, "رد المسؤول للمراجع"); return false; })) return;   // رد المسؤول على استفسار مراجع
@@ -1013,7 +1041,9 @@ async function onIncoming(m) {
   else {
     const idM = t.match(/\b[12]\d{9}\b/);
     if (idM && senderPhone) {
-      const s = await db.collection("requests").where("idNumber", "==", idM[0]).get();
+      // (3.1.0) من ذاكرة البوت أول — Firebase بس لو ما لقيناها (طلب أقدم من ذاكرة البوت)
+      const mem = memFind(d => String(d.idNumber || "") === idM[0]);
+      const s = { docs: mem.length ? mem : (await db.collection("requests").where("idNumber", "==", idM[0]).get()).docs };
       const byNew = (a, b) => ms(b.get("createdAt")) - ms(a.get("createdAt"));
       doc = s.docs.filter(d => normPhone(d.get("phone")) === senderPhone).sort(byNew)[0] || null;
       // (2.26.0) يسأل من رقم ثاني (قريب/مرافق): نقبل الهوية للطلبات المعلّقة/المرفوعة — الرد (ورابط التعديل) يروح لنفس الرقم اللي سأل
@@ -1021,8 +1051,9 @@ async function onIncoming(m) {
     }
   }
   if (!doc && senderPhone && /^05\d{8}$/.test(senderPhone)) {
-    const s = await db.collection("requests").where("phone", "==", senderPhone).get();
-    doc = s.docs.sort((a, b) => ms(b.get("createdAt")) - ms(a.get("createdAt")))[0] || null;
+    // (3.1.0) بالجوال: من الذاكرة بس (ما نسأل Firebase عن كل رسالة من رقم ما له طلب)
+    const docs = reqMemReady ? memFind(d => normPhone(d.phone) === senderPhone) : (await db.collection("requests").where("phone", "==", senderPhone).get()).docs;
+    doc = docs.sort((a, b) => ms(b.get("createdAt")) - ms(a.get("createdAt")))[0] || null;
   }
   const ck = chatKey(jid, senderPhone);
   await loadChat(ck);
@@ -1556,13 +1587,14 @@ async function main() {
   initCompare({ log, getSock: () => sock });
   initHrVac({ db, log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });
   initEcg({ db, log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });
-  initPolls({ log, getSock: () => sock }); onPoll("menu", menuPick); watchSehaChecks();
+  initPolls({ log, getSock: () => sock }); onPoll("menu", menuPick); onPoll("sehaBack", sehaBackPick);
+  initLink({ log, dmAdmin });                                                         // (3.1.0) خط صحة المباشر
   // (2.15.0) سيرفر صغير: جهاز الأشعة (SabaPano) يسأل البوت عن طلبات البانوراما ويرجّع الصور — يحتاج «Generate Domain» في Railway + PANO_KEY
   if (!globalThis.__sabaHttp) {
     globalThis.__sabaHttp = http.createServer((req, res) => panoHttp(req, res).catch(e => { log.warn({ err: String(e?.message || e) }, "pano http"); try { if (!res.headersSent) { res.writeHead(500); res.end("error"); } } catch {} }));
     globalThis.__sabaHttp.requestTimeout = 15 * 60e3;
     const ports = [...new Set([+process.env.PORT || 8080, 8080])];                     // Railway: المنفذ اللي يحدده، و8080 احتياط
-    ports.forEach((pt, i) => { const sv = i ? http.createServer(globalThis.__sabaHttp.listeners("request")[0]) : globalThis.__sabaHttp; sv.requestTimeout = 15 * 60e3; sv.on("error", e => log.warn({ err: String(e?.message || e), pt }, "سيرفر")); sv.listen(pt, () => log.info({ port: pt }, "سيرفر البانوراما شغّال")); });
+    ports.forEach((pt, i) => { const sv = i ? http.createServer(globalThis.__sabaHttp.listeners("request")[0]) : globalThis.__sabaHttp; sv.requestTimeout = 15 * 60e3; sv.on("error", e => log.warn({ err: String(e?.message || e), pt }, "سيرفر")); if (attachLink(sv) && !i) log.info("خط صحة: جاهز على /seha-link"); sv.listen(pt, () => log.info({ port: pt }, "سيرفر البانوراما شغّال")); });
   }
   initGroup({ db, log, admin: process.env.ADMIN_PHONE || "", majed: "", getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS });
   initAssist({ log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, teamOf, doctorNames: boardDoctorNames, download: downloadMediaMessage, licText: () => LIC?.groupText() || "",

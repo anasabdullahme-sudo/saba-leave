@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>إعدادات الأداة</title>
+<style>
+  body { font-family: system-ui, "Segoe UI", Tahoma, sans-serif; margin: 16px; min-width: 360px; color: #1d1d1f; }
+  h1 { font-size: 16px; margin: 0 0 6px; }
+  p { font-size: 13px; color: #555; margin: 0 0 12px; line-height: 1.6; }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  input { width: 100%; box-sizing: border-box; padding: 8px 10px; font-size: 14px; border: 1px solid #c8c8cc; border-radius: 8px; direction: ltr; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  button { padding: 7px 14px; font-size: 13px; border-radius: 8px; border: 1px solid #c8c8cc; background: #fff; cursor: pointer; }
+  button.main { background: #4B2FB0; color: #fff; border-color: #4B2FB0; }
+  #st { margin-top: 14px; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: #f2f2f5; }
+</style>
+</head>
+<body>
+  <h1>🏠 خط صحة مع البوت (كمبيوتر البيت فقط)</h1>
+  <p>حط هنا نفس كلمة السر اللي في Railway باسم <b>SEHA_LINK_KEY</b>. الجهاز اللي فيه الكلمة يستقبل طلبات «تأكد من الإجازة في صحة» من البوت مباشرة بدون Firebase.<br>
+     خلي تبويب صحة مفتوح ومسجّل دخول. أجهزة العيادة ما تحتاج شي هنا.</p>
+  <label for="k">كلمة السر</label>
+  <input id="k" type="password" autocomplete="off" spellcheck="false">
+  <div class="row">
+    <button class="main" id="save">حفظ</button>
+    <button id="clear">مسح (إيقاف على هالجهاز)</button>
+  </div>
+  <div id="st">…</div>
+  <script src="options.js"></script>
+</body>
+</html>
