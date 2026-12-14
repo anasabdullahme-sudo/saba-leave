@@ -76,7 +76,7 @@ function contentsToClaude(contents) {
 async function claude({ system, contents, schema, temp, maxTokens, timeout, label }) {
   const messages = contentsToClaude(contents);
   if (!messages) return undefined;
-  const body = { model: CLAUDE_MODEL, max_tokens: Math.min(maxTokens, 8192), temperature: temp, messages };
+  const body = { model: CLAUDE_MODEL, max_tokens: Math.min(maxTokens, 8192), messages };   // (3.0.3) Haiku 5.5 يرفض temperature («deprecated for this model») — كان كل طلب Claude يفشل 400
   if (system) body.system = [{ type: "text", text: system, cache_control: { type: "ephemeral" } }];
   if (schema) {
     body.tools = [{ name: "answer", description: "أرجع الجواب بهذا الشكل بالضبط", input_schema: toJsonSchema(schema) }];
