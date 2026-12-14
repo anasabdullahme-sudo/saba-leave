@@ -102,9 +102,14 @@ function listenSignals() {
   db.collection("signals").onSnapshot(snap => {
     for (const ch of snap.docChanges()) if (ch.type === "added") handleSignal(ch.doc.ref).catch(e => log.warn({ e: String(e) }, "signal"));
   }, e => log.warn({ e: String(e) }, "signals"));
+  // (3.1.0) مؤقت: أجهزة عليها نسخة أداة قديمة ترسل الزر للمشروع الرئيسي — نسمعه لين 29/12
+  const M = db.__main;
+  if (M && M !== db.__board && Date.now() < Date.parse("2026-12-29T00:00:00+03:00")) M.collection("signals").onSnapshot(snap => {
+    for (const ch of snap.docChanges()) if (ch.type === "added") handleSignal(ch.doc.ref, M).catch(e => log.warn({ e: String(e) }, "signal (قديم)"));
+  }, e => log.warn({ e: String(e) }, "signals (قديم)"));
 }
-async function handleSignal(ref) {
-  const s = await db.runTransaction(async tx => { const d = await tx.get(ref); if (!d.exists) return null; tx.delete(ref); return d.data(); });   // نسخة وحدة بس تطبّقه
+async function handleSignal(ref, D = db) {
+  const s = await D.runTransaction(async tx => { const d = await tx.get(ref); if (!d.exists) return null; tx.delete(ref); return d.data(); });   // نسخة وحدة بس تطبّقه
   if (!s || !SIG[s.kind] || !board) return;
   if (Math.abs(Date.now() - (s.at || 0)) > 15 * 60000) return;                     // قديم (البوت كان طافي)
   const d = docs().find(x => x.id === s.doctorId); if (!d) return;

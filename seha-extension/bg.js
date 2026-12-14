@@ -67,7 +67,7 @@ async function openReqOnBoard(id) {
 /* ---------- تنبيهات الأطباء بدون ما تكون صفحة الموظفين مفتوحة ----------
    كل 30 ثانية (وقت الدوام بس) نشيك حالات اليوم؛ أي حدث جديد يطلع تنبيه صغير في التبويب اللي قدامك،
    ولو كروم مو قدامك (برنامج ثاني فاتح) يطلع إشعار ويندوز */
-const TODAY_URL = "https://firestore.googleapis.com/v1/projects/saba-leave/databases/(default)/documents/board/bawadi_today";
+const TODAY_URL = "https://firestore.googleapis.com/v1/projects/saba-leave-backup/databases/(default)/documents/board/bawadi_today";
 const dec = v => v == null ? null : "stringValue" in v ? v.stringValue : "integerValue" in v ? Number(v.integerValue) : "doubleValue" in v ? v.doubleValue
   : "booleanValue" in v ? v.booleanValue : "nullValue" in v ? null : "arrayValue" in v ? (v.arrayValue.values || []).map(dec)
   : "mapValue" in v ? Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, dec(x)])) : null;
@@ -81,6 +81,8 @@ async function pollAlerts() {
     const st = await chrome.storage.local.get(["sabaDoctorMe", "sabaDocSeen", "sabaBoardCache", "sabaAlertsInit", "sabaLinkKey"]);
     if (st.sabaDoctorMe) return;                                                   // جهاز طبيب
     if (st.sabaLinkKey) return;                                                    // (1.14.0) كمبيوتر البيت (خط صحة): ما يحتاج تنبيهات الأطباء = صفر قراءات
+    const { sabaActiveAt: act } = await chrome.storage.local.get("sabaActiveAt");
+    if (act && Date.now() - act > 10 * 60e3) return;                              // (1.14.0) محد استخدم الكمبيوتر 10 دقايق → ما نقرأ (يرجع أول ما أحد يلمسه)
     // (1.9.5) توفير قراءات: لو صفحة الموظفين مفتوحة هي اللي توصل التنبيهات (تقرأ بس لما يتغير شي) → نقرأ بنفسنا كل 5 دقايق بس
     // (بدل كل 30 ثانية = 120 قراءة بالساعة لكل جهاز)
     const pages = await chrome.tabs.query({ url: "https://anasabdullahme-sudo.github.io/saba-leave/*" }).catch(() => []);

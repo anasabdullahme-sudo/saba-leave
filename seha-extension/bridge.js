@@ -54,6 +54,9 @@
   chrome.storage.onChanged.addListener((ch, area) => { const st = area === "local" && ch.sabaSearchSt?.newValue; if (st?.at && isBoard() && alive()) post({ type: "SABA_SEHA_STEP", at: st.at, step: String(st.step || "").slice(0, 300), t: st.t }); });
   // (1.12.3) نبض صحة → اللوحة (كمبيوتر البيت يكتبه للبوت)
   chrome.storage.onChanged.addListener((ch, area) => { const a = area === "local" && ch.sabaSehaAlive?.newValue; if (a && isBoard() && alive()) post({ type: "SABA_SEHA_ALIVE", ...a }); });
+  // (1.14.0) آخر استخدام للكمبيوتر (من أي تبويب) → اللوحة
+  chrome.storage.onChanged.addListener((ch, area) => { const a = area === "local" && ch.sabaActiveAt?.newValue; if (a && isBoard() && alive()) post({ type: "SABA_ACTIVE", at: a }); });
+  try { chrome.storage.local.get("sabaActiveAt", d => { if (d?.sabaActiveAt && isBoard() && alive()) post({ type: "SABA_ACTIVE", at: d.sabaActiveAt }); }); } catch { /* */ }
   addEventListener("message", e => { if (e.source === window && e.data?.type === "SABA_SEHA_ALIVE_Q" && isBoard()) chrome.storage.local.get("sabaSehaAlive", d => { if (d?.sabaSehaAlive && alive()) post({ type: "SABA_SEHA_ALIVE", ...d.sabaSehaAlive }); }); });
   chrome.storage.onChanged.addListener((ch, area) => { const r = area === "local" && ch.sabaSearchRes?.newValue; if (r?.at && isBoard() && alive()) post({ type: "SABA_SEHA_STATUS_RES", ...r }); });
   chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.sabaWantQueue?.newValue && isBoard() && alive()) post({ type: "SABA_QUEUE_REQ" }); });   // الأداة تطلب قائمة جديدة

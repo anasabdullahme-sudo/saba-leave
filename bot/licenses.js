@@ -9,6 +9,10 @@ import nodePath from "node:path";
 const STORE = process.env.STORE_DIR || (fs.existsSync("/data") ? "/data/store" : "./store");
 const FILE = nodePath.join(STORE, "licenses.json");
 const DAY = 864e5, WARN_DAYS = 60;
+// (3.1.0) الذكاء أحياناً يرجّع «null» كنص لما ما يلقى الاسم الإنجليزي → كان ينحفظ «null» والموقع ما يتعرف على الطبيب من ورقته الإنجليزية
+const cleanEn = v => { const t = String(v ?? "").trim(); return /^(null|none|undefined|n\/?a|-+|—)$/i.test(t) ? "" : t; };
+// أسماء إنجليزية صحّحها أنس بنفسه (الرخصة ما فيها اسم إنجليزي مقروء)
+const EN_FIX = { "محمد محمود حسين ابراهيم": "Mohamed Mahmoud Hussein Ibrahim" };
 let C = null, S = { items: [], seq: 0, docBranch: {} }, saveT = null, pushT = null;
 // (2.18.1) فرع الترخيص: من «اسم المنشأة» في الملف أو أنس يقوله — ويتحدّث في موقع الإجازات (public/docBranches)
 // (2.19.2) العرض: تالا ← «الزهراء»، وطنك ← «صفا» — والقراءة تقبل الاسمين (الترخيص مكتوب فيه الاسم القديم)
@@ -60,6 +64,13 @@ function mk(y, mo, d) { const x = new Date(Date.UTC(y, mo - 1, d)); return x.get
 
 export function initLicenses(ctx) {
   C = ctx; load();
+  // (3.1.0) تنظيف «null» القديم + الأسماء اللي صححها أنس
+  let fixed = 0;
+  for (const it of S.items) {
+    const en = cleanEn(it.nameEn), fx = Object.entries(EN_FIX).find(([ar]) => norm(it.name) === norm(ar))?.[1];
+    if (!en && fx) { it.nameEn = fx; fixed++; } else if (en !== (it.nameEn || "")) { it.nameEn = en; fixed++; }
+  }
+  if (fixed) { save(); pushBranches(); }
   setInterval(() => tick().catch(e => C.log.warn({ err: String(e?.message || e) }, "التراخيص: المؤقت")), 30 * 60e3);
   setTimeout(() => tick().catch(() => {}), 3 * 60e3);
   setTimeout(() => siteDocs().catch(() => {}), 20e3);
@@ -101,7 +112,7 @@ function upsert(r, file) {
   const br = branchOf(r.facility);
   if (br && br !== it.branch) { it.branchWas = it.branch || ""; it.branch = br; it.branchChanged = Date.now(); }
   if (r.facility) it.facility = String(r.facility).slice(0, 120);
-  Object.assign(it, { name: String(r.name_ar || r.name_en).slice(0, 80), nameEn: String(r.name_en || "").slice(0, 80), number: num || it.number || "", profession: String(r.profession || "").slice(0, 40), specialty: String(r.specialty || "").slice(0, 60), file: String(file || "").slice(0, 120), updated: Date.now() });
+  Object.assign(it, { name: String(r.name_ar || r.name_en).slice(0, 80), nameEn: (cleanEn(r.name_en) || cleanEn(it.nameEn) || Object.entries(EN_FIX).find(([ar]) => norm(r.name_ar) === norm(ar))?.[1] || "").slice(0, 80), number: num || it.number || "", profession: String(r.profession || "").slice(0, 40), specialty: String(r.specialty || "").slice(0, 60), file: String(file || "").slice(0, 120), updated: Date.now() });
   if (!it.expiry || expiry !== it.expiry) { it.expiry = expiry; if (renewed || isNew) delete it.notified; }
   return { isNew, renewed, it };
 }
@@ -124,6 +135,7 @@ async function ingest(msgs, download) {
     if (u.isNew) out.added++; else if (u.renewed) out.renewed++; else out.same++;
     if (u.it.branchChanged && Date.now() - u.it.branchChanged < 60e3) out.moved.push(`د. ${shortName(u.it)}: ${u.it.branchWas ? brAr(u.it.branchWas) + " ← " : ""}${brAr(u.it.branch)}`);
     if (daysTo(u.it.expiry) <= WARN_DAYS) out.soon++;
+    if (!cleanEn(u.it.nameEn) && u.it.branch && u.it.branch !== "bawadi") (out.noEn ||= []).push(`د. ${shortName(u.it)} (${brAr(u.it.branch)})`);   // (3.1.0)
   }
   save(); if (out.moved.length) pushBranches();
   if (out.lic) setTimeout(() => tick().catch(() => {}), 20e3);               // اللي داخلة آخر شهرين تنرسل للقروب على طول
@@ -135,6 +147,7 @@ function summary(o) {
   if (o.moved.length) parts.push(`🏥 فرع الترخيص (انحدّث في موقع الإجازات):\n${o.moved.slice(0, 40).map(x => "• " + x).join("\n")}`);
   if (o.soon) parts.push(`⚠️ ${o.soon} منها تنتهي خلال شهرين — بنبّه عنها في قروب الشكاوي (مرة وحدة لكل ترخيص).`);
   { const mt = missingText(); if (mt) parts.push(mt); }
+  if (o.noEn?.length) parts.push(`🔤 ما لقيت الاسم الإنجليزي في رخصة:\n${o.noEn.map(x => "• " + x).join("\n")}\nالموقع ما بيعرفه لو ورقة الإجازة بالإنجليزي (بتروح البوادي) — أرسل الاسم الإنجليزي لـ Claude يضيفه.`);
   if (o.unread.length) parts.push(`❓ ما قدرت أقرأ:\n${o.unread.slice(0, 10).map(x => "• " + x).join("\n")}${o.unread.length > 10 ? `\n… و${o.unread.length - 10} غيرها` : ""}`);
   return parts.join("\n");
 }
@@ -160,7 +173,7 @@ const brTxt = x => brAr(branchFor(x)) || "الفرع؟";
 function pushBranches() {
   clearTimeout(pushT);
   pushT = setTimeout(async () => {
-    const items = [...S.items.filter(x => x.branch).map(x => ({ names: [x.boardName, x.name, x.nameEn].filter(Boolean), ar: shortName(x), en: x.nameEn || "", branch: x.branch })),
+    const items = [...S.items.filter(x => x.branch).map(x => ({ names: [x.boardName, x.name, cleanEn(x.nameEn)].filter(Boolean), ar: shortName(x), en: cleanEn(x.nameEn), branch: x.branch })),
       ...Object.values(S.docBranch || {}).map(v => ({ names: v.names, ar: v.ar, en: "", branch: v.branch }))];
     try { await C.db?.doc("public/docBranches").set({ items, at: Date.now() }); } catch (e) { C.log.warn({ err: String(e?.message || e) }, "التراخيص: تحديث الموقع"); }
   }, 3000);

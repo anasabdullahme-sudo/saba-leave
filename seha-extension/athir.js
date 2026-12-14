@@ -1,7 +1,7 @@
 // أثير (saba.athir.net): لما الموظف يختار طبيب في «كشف جديد» يطلع جنب خانة الطبيب: الدور، العيادة، التحويلة، وحالته الحين
 (() => {
   if (window.top !== window && !document.querySelector("select")) return;
-  const URL_BASE = "https://firestore.googleapis.com/v1/projects/saba-leave/databases/(default)/documents/board/";
+  const URL_BASE = "https://firestore.googleapis.com/v1/projects/saba-leave-backup/databases/(default)/documents/board/";
   const WD = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
   const FLOOR_DEF = { B: "عيادة التجميل (بيوتي)", G: "الدور الأرضي", 1: "الدور الأول", 2: "الدور الثاني", 3: "الدور الثالث", 4: "الدور الرابع", 5: "الدور الخامس" };
   let board = null, today = null, lastFetch = 0, host = null, box = null, field = null, lastSig = "";
@@ -415,3 +415,7 @@
     });
   } catch { /* سياق الإضافة انتهى */ }
 })();
+
+// (1.14.0) نشاط الجهاز: أي ضغطة/كتابة/تحريك في أي صفحة → اللوحة تعرف إن الكمبيوتر مستخدم (اللوحات اللي محد يستخدم جهازها توقف قراءاتها)
+(() => { let t = 0; const mark = () => { const n = Date.now(); if (n - t < 15000) return; t = n; try { chrome.storage.local.set({ sabaActiveAt: n }); } catch { /* الأداة تحدّثت */ } };
+  for (const e of ["pointerdown", "keydown", "wheel", "touchstart", "mousemove"]) addEventListener(e, mark, { capture: true, passive: true }); })();

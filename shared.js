@@ -14,6 +14,15 @@ export const firebaseConfig = {
   messagingSenderId: "371968010939",
   appId: "1:371968010939:web:987e7a3e10debb9409979e"
 };
+// (15/12) جدول الأطباء وحالات اليوم في مشروع Firebase ثاني (كل مشروع له 50 ألف قراءة) — الإجازات تظل في saba-leave
+export const boardConfig = {
+  apiKey: "AIzaSyALkZeSN-nibP7FQm5lwfXfUQ74j5bgZGQ",
+  authDomain: "saba-leave-backup.firebaseapp.com",
+  projectId: "saba-leave-backup",
+  storageBucket: "saba-leave-backup.firebasestorage.app",
+  messagingSenderId: "850339336993",
+  appId: "1:850339336993:web:acce7e4f40433edd2d6460"
+};
 export const RECAPTCHA_SITE_KEY = "6Lc9f-8tAAAAAPM5ed7dEHEiRDcFezL0jXDkI9gc";        // مفتاح reCAPTCHA (مطلوب للذكاء الاصطناعي)
 export const RECAPTCHA_PROVIDER = "enterprise";      // "v3" مجاني بدون فوترة | "enterprise" بعد تفعيل Blaze
 export const IMAGE_STORE = "firestore";      // "firestore" يشتغل على الخطة المجانية | "storage" بعد تفعيل Blaze
@@ -673,6 +682,19 @@ async function liveBackend(role) {
     : role === "staff"
     ? FS.initializeFirestore(app, { localCache: FS.persistentLocalCache({ tabManager: FS.persistentMultipleTabManager() }) })
     : FS.getFirestore(app);
+  // (15/12) مشروع الجدول: نفس نوع الاتصال، وتسجيل الدخول فيه بنفس الإيميل وكلمة السر (لتعديل الجدول بس)
+  const bapp = A.initializeApp(boardConfig, "board");
+  const bauth = AU.getAuth(bapp);
+  const bdb = role === "board"
+    ? FS.initializeFirestore(bapp, { localCache: FS.memoryLocalCache() })
+    : role === "staff"
+    ? FS.initializeFirestore(bapp, { localCache: FS.persistentLocalCache({ tabManager: FS.persistentMultipleTabManager() }) })
+    : FS.getFirestore(bapp);
+  // (15/12) اتصالات مباشرة نقدر نوقفها ونرجعها (شاشة محد يستخدم جهازها = صفر قراءات)
+  const LIVE_SUBS = new Set(); let livePaused = false;
+  const LIVE = (...args) => { const sub = { args, un: livePaused ? null : FS.onSnapshot(...args) }; LIVE_SUBS.add(sub); return () => { sub.un?.(); sub.un = null; LIVE_SUBS.delete(sub); }; };
+  const pauseLive = () => { if (livePaused) return; livePaused = true; for (const x of LIVE_SUBS) { x.un?.(); x.un = null; } };
+  const resumeLive = () => { if (!livePaused) return; livePaused = false; for (const x of LIVE_SUBS) if (!x.un) x.un = FS.onSnapshot(...x.args); };
   const st = useStorage ? ST.getStorage(app) : null;
   const col = FS.collection(db, "requests");
   FS.getDoc(FS.doc(db, "public", "docBranches")).then(d => { if (d.exists()) applyDocBranches(d.data().items || []); }).catch(() => {});   // (19/11) فروع التراخيص من البوت
@@ -883,11 +905,13 @@ async function liveBackend(role) {
         cb(s?.exists() ? { uid: user.uid, email: user.email, name: s.data().name || user.email, role: s.data().role || "staff" } : { uid: user.uid, email: user.email, denied: true });
       });
     },
-    login: (e, p) => AU.signInWithEmailAndPassword(auth, e, p),
-    logout: () => AU.signOut(auth),
+    login: async (e, p) => { const r = await AU.signInWithEmailAndPassword(auth, e, p); await AU.signInWithEmailAndPassword(bauth, e, p).catch(() => {}); return r; },
+    logout: () => Promise.all([AU.signOut(auth), AU.signOut(bauth).catch(() => {})]),
+    boardSignedIn: () => !!bauth.currentUser,
+    pauseLive, resumeLive, livePaused: () => livePaused,
     watchPending(cb, onErr) {
       // includeMetadataChanges: نعرف متى القائمة صارت «من السيرفر» (مو من ذاكرة المتصفح) — ما ياخذ قراءات زيادة
-      return FS.onSnapshot(FS.query(col, FS.where("status", "in", ["pending", "held"])), { includeMetadataChanges: true }, s => {
+      return LIVE(FS.query(col, FS.where("status", "in", ["pending", "held"])), { includeMetadataChanges: true }, s => {
         const list = s.docs.map(toObj).sort((a, b) => a.createdAt - b.createdAt);
         cb(list, s.docChanges().filter(c => c.type === "added" && !s.metadata.fromCache && !c.doc.metadata.hasPendingWrites).map(c => c.doc.id), { fromCache: s.metadata.fromCache });
       }, onErr);
@@ -978,7 +1002,7 @@ async function liveBackend(role) {
       await FS.setDoc(ref, { ...data, sendStatus: "queued", at: FS.serverTimestamp() });
       return ref.id;
     },
-    watchWa(id, cb) { return FS.onSnapshot(FS.doc(db, "outbox", id), d => cb(d.exists() ? d.data() : null), e => cb({ sendStatus: "failed", sendError: e.code || e.message })); },
+    watchWa(id, cb) { return LIVE(FS.doc(db, "outbox", id), d => cb(d.exists() ? d.data() : null), e => cb({ sendStatus: "failed", sendError: e.code || e.message })); },
     /* --- ملفات الفريق: من اللوحة لأنس/ماجد، ومن جوالهم للوحة. الملف يتقسّم أجزاء (كل جزء أقل من حد المستند) --- */
     async sendTeam({ to, text, by, file }, onProgress) {
       const ref = FS.doc(FS.collection(db, "teamFiles")), parts = file ? splitB64(file.b64) : [];
@@ -987,9 +1011,9 @@ async function liveBackend(role) {
       onProgress?.(1);
       return ref.id;
     },
-    watchTeam(id, cb) { return FS.onSnapshot(FS.doc(db, "teamFiles", id), d => cb(d.exists() ? d.data() : null), e => cb({ sendStatus: "failed", sendError: e.code || e.message })); },
+    watchTeam(id, cb) { return LIVE(FS.doc(db, "teamFiles", id), d => cb(d.exists() ? d.data() : null), e => cb({ sendStatus: "failed", sendError: e.code || e.message })); },
     watchTeamInbox(cb) {
-      return FS.onSnapshot(FS.query(FS.collection(db, "teamFiles"), FS.where("dir", "==", "in")),
+      return LIVE(FS.query(FS.collection(db, "teamFiles"), FS.where("dir", "==", "in")),
         s => cb(s.docs.map(d => ({ id: d.id, ...d.data(), at: d.data().at?.toMillis?.() ?? d.data().at ?? 0 })).sort((a, b) => b.at - a.at)), e => console.warn("inbox", e?.code || e));
     },
     async getTeamFile(x, onProgress) {
@@ -1015,7 +1039,7 @@ async function liveBackend(role) {
       });
       return ref.id;
     },
-    watchFix(id, cb) { return FS.onSnapshot(FS.doc(db, "fixes", id), d => cb(d.exists() ? { id: d.id, ...d.data() } : null), () => cb(null)); },
+    watchFix(id, cb) { return LIVE(FS.doc(db, "fixes", id), d => cb(d.exists() ? { id: d.id, ...d.data() } : null), () => cb(null)); },
     // (6/12 تجربة) استفسارات واتساب على طلبات: آخر ٣ أيام (فلترة «مرفوع من ٨ ساعات» في اللوحة)
     // (10/12) توفير قراءات: الاستفسارات تتحمّل مرة وحدة لما الموظف يضغط «💬 الاستفسارات» — كانت مراقبة مباشرة في كل لوحة مفتوحة
     // (كل تعديل على أي طلب فيه استفسار = قراءة عند كل لوحة) وهي من أسباب خلوص حد القراءات من ٧/١٢
@@ -1024,7 +1048,7 @@ async function liveBackend(role) {
       return s.docs.map(d => { const o = toObj(d), x = d.data(); return { ...o, inquiryAt: x.inquiryAt?.toMillis?.() || 0, doctorRemindedAt: x.doctorRemindedAt?.toMillis?.() || 0, inqHandledAt: x.inqHandledAt?.toMillis?.() || 0 }; });
     },
     /* (2.25.0) صحة من كمبيوتر البيت (?checker=on): طلبات البوت → الأداة → النتيجة */
-    watchSehaChecks(cb) { return FS.onSnapshot(FS.query(FS.collection(db, "sehaCheck"), FS.where("status", "==", "queued")), s => cb(s.docs.map(d => ({ id: d.id, ...d.data(), at: d.data().at?.toMillis?.() || 0 }))), e => console.warn("sehaCheck", e)); },
+    watchSehaChecks(cb) { return LIVE(FS.query(FS.collection(db, "sehaCheck"), FS.where("status", "==", "queued")), s => cb(s.docs.map(d => ({ id: d.id, ...d.data(), at: d.data().at?.toMillis?.() || 0 }))), e => console.warn("sehaCheck", e)); },
     claimSehaCheck: id => FS.runTransaction(db, async tx => {
       const r = FS.doc(db, "sehaCheck", id), d = await tx.get(r);
       if (!d.exists() || d.data().status !== "queued") return false;
@@ -1032,7 +1056,7 @@ async function liveBackend(role) {
     }),
     finishSehaCheck: (id, patch) => FS.updateDoc(FS.doc(db, "sehaCheck", id), { ...patch, doneAt: FS.serverTimestamp() }),
     sehaHeartbeat: p => FS.setDoc(FS.doc(db, "sehaAlive", "home"), { ...p, at: FS.serverTimestamp() }),
-    watchAnsweredFixes(cb) { return FS.onSnapshot(FS.query(FS.collection(db, "fixes"), FS.where("status", "==", "answered")), s => cb(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => console.warn("fixes", e)); },
+    watchAnsweredFixes(cb) { return LIVE(FS.query(FS.collection(db, "fixes"), FS.where("status", "==", "answered")), s => cb(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => console.warn("fixes", e)); },
     applyFix: (fixId, patch, by) => FS.runTransaction(db, async tx => {
       const fr = FS.doc(db, "fixes", fixId), f = await tx.get(fr);
       if (!f.exists() || f.data().status !== "answered") return false;      // موظف ثاني طبّقه
@@ -1043,30 +1067,30 @@ async function liveBackend(role) {
     }),
     cancelFix: id => FS.updateDoc(FS.doc(db, "fixes", id), { status: "cancelled" }),
     markFixManual: id => FS.updateDoc(FS.doc(db, "fixes", id), { sendStatus: "manual" }),
-    watchBot(cb) { return FS.onSnapshot(FS.doc(db, "bot", "status"), d => { const x = d.exists() ? d.data() : null; cb(x && { ...x, lastSeen: x.lastSeen?.toMillis?.() ?? 0, lastTest: x.lastTest ? { ...x.lastTest, at: x.lastTest.at?.toMillis?.() ?? 0 } : null }); }, () => cb(null)); },
+    watchBot(cb) { return LIVE(FS.doc(db, "bot", "status"), d => { const x = d.exists() ? d.data() : null; cb(x && { ...x, lastSeen: x.lastSeen?.toMillis?.() ?? 0, lastTest: x.lastTest ? { ...x.lastTest, at: x.lastTest.at?.toMillis?.() ?? 0 } : null }); }, () => cb(null)); },
     botLogout: () => FS.setDoc(FS.doc(db, "bot", "control"), { cmd: "logout", at: FS.serverTimestamp() }),
     async getDoctorPhones() { const d = await FS.getDoc(FS.doc(db, "bot", "doctors")); return d.exists() ? (d.data().phones || {}) : {}; },
     async exportAll() { const s = await FS.getDocs(col); return s.docs.map(toObj).sort((a, b) => a.createdAt - b.createdAt); },
     /* --- جداول الأطباء (مستند واحد لكل فرع) --- */
-    watchBoard(cb, onErr) { return FS.onSnapshot(FS.doc(db, "board", "bawadi"), d => cb(d.exists() ? d.data() : null), onErr); },
+    watchBoard(cb, onErr) { return LIVE(FS.doc(bdb, "board", "bawadi"), d => cb(d.exists() ? d.data() : null), onErr); },
     // التعديل داخل معاملة على آخر نسخة (لو جهازين عدّلوا بنفس اللحظة ما يضيع تعديل أحد)
     // كل تعديل: النسخة الحالية تنحفظ كـ«نسخة سابقة» (وحدة بس — اللي قبلها تنمسح)
-    saveBoard: (mutate, by, what) => FS.runTransaction(db, async tx => {
-      const ref = FS.doc(db, "board", "bawadi"), prevRef = FS.doc(db, "board", "bawadi_prev"), cur = (await tx.get(ref)).data() || null;
+    saveBoard: (mutate, by, what) => FS.runTransaction(bdb, async tx => {
+      const ref = FS.doc(bdb, "board", "bawadi"), prevRef = FS.doc(bdb, "board", "bawadi_prev"), cur = (await tx.get(ref)).data() || null;
       const next = mutate(cur ? structuredClone(cur) : null);
       next.log = [{ at: Date.now(), by: by || "", what: what || "" }, ...(cur?.log || [])].slice(0, 60);
       next.updatedAt = Date.now(); next.updatedBy = by || "";
       if (cur?.departments?.length) tx.set(prevRef, { ...cur, savedAt: Date.now(), replacedBy: what || "" });
       tx.set(ref, next);
     }),
-    async getBoardPrev() { const d = await FS.getDoc(FS.doc(db, "board", "bawadi_prev")); return d.exists() ? d.data() : null; },
+    async getBoardPrev() { const d = await FS.getDoc(FS.doc(bdb, "board", "bawadi_prev")); return d.exists() ? d.data() : null; },
     // حالات اليوم من قروب الاستقبال (يكتبها البوت) + اقتراحات التغييرات الدائمة
-    watchToday(cb) { return FS.onSnapshot(FS.doc(db, "board", "bawadi_today"), d => cb(d.exists() ? d.data() : null), e => console.warn("today", e)); },
-    watchInbox(cb) { return FS.onSnapshot(FS.doc(db, "board", "bawadi_inbox"), d => cb(d.exists() ? (d.data().items || []) : []), e => console.warn("inbox", e)); },
-    dropInbox: id => FS.runTransaction(db, async tx => { const r = FS.doc(db, "board", "bawadi_inbox"), cur = (await tx.get(r)).data() || { items: [] }; tx.set(r, { items: (cur.items || []).filter(x => x.id !== id), at: Date.now() }); }),
+    watchToday(cb) { return LIVE(FS.doc(bdb, "board", "bawadi_today"), d => cb(d.exists() ? d.data() : null), e => console.warn("today", e)); },
+    watchInbox(cb) { return LIVE(FS.doc(bdb, "board", "bawadi_inbox"), d => cb(d.exists() ? (d.data().items || []) : []), e => console.warn("inbox", e)); },
+    dropInbox: id => FS.runTransaction(bdb, async tx => { const r = FS.doc(bdb, "board", "bawadi_inbox"), cur = (await tx.get(r)).data() || { items: [] }; tx.set(r, { items: (cur.items || []).filter(x => x.id !== id), at: Date.now() }); }),
     // رجوع للنسخة السابقة (والحالية تصير هي السابقة — فتقدر ترجع لها لو غيّرت رأيك)
-    restoreBoard: by => FS.runTransaction(db, async tx => {
-      const ref = FS.doc(db, "board", "bawadi"), prevRef = FS.doc(db, "board", "bawadi_prev");
+    restoreBoard: by => FS.runTransaction(bdb, async tx => {
+      const ref = FS.doc(bdb, "board", "bawadi"), prevRef = FS.doc(bdb, "board", "bawadi_prev");
       const cur = (await tx.get(ref)).data(), prev = (await tx.get(prevRef)).data();
       if (!prev?.departments?.length) throw Object.assign(new Error("no_prev"), { code: "no_prev" });
       const { savedAt, replacedBy, ...p } = prev;

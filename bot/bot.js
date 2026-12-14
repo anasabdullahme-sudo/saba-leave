@@ -16,6 +16,8 @@ import { initPolls, onPoll, sendPoll, onPollVote } from "./polls.js";
 import { initLink, attachLink, linkOn, linkUp, linkJob, isOffline, remindedToday, markReminded, enqueue, takeQueue, waitingAlert, OPENED_RE } from "./sehalink.js";
 import { ai, aiReady, initAI, aiStats } from "./ai.js";
 import { wrapDb, readStats } from "./store.js";
+import { routeDb, migrateBoard } from "./route.js";
+import { diskDb } from "./diskdb.js";
 import http from "node:http";
 // (2.15.3) مكتبة التشفير حق الواتساب تطبع مفاتيح الجلسة كاملة في سجل Railway («Closing session: SessionEntry {...privKey...}») — نخفيها
 for (const k of ["log", "info", "warn"]) { const o = console[k].bind(console); console[k] = (...a) => { if (typeof a[0] === "string" && /^(Closing (open )?session|Removing old closed session|Opening session|Migrating session|Session already)/i.test(a[0])) return; o(...a); }; }
@@ -44,7 +46,18 @@ try { initializeApp({ credential: cert(serviceAccount()) }); }
 catch (e) { log.fatal({ err: e.message }, "مفتاح Firebase غير صالح — نزّل مفتاح جديد من Firebase والصقه كامل"); process.exit(1); }
 const rawDb = getFirestore();
 rawDb.settings({ ignoreUndefinedProperties: true });   // خانة undefined وحدة كانت تفشّل كتابة كاملة (تعديلات الجدول ما انطبقت من 29 أكتوبر)
-const db = wrapDb(rawDb, log);                       // (3.0.0) الجدول من نسخة محلية — صفر قراءات زايدة
+// (3.1.0) الجدول والقروب في مشروع ثاني (saba-leave-backup) — كل مشروع له 50 ألف قراءة. حساب البوت نفسه عضو فيه (ما يحتاج مفتاح ثاني)
+const MAIN_PROJECT = (() => { try { return serviceAccount().project_id || "saba-leave"; } catch { return "saba-leave"; } })();
+const BOARD_PROJECT = String(process.env.BOARD_PROJECT || "saba-leave-backup").trim();
+const SPLIT = BOARD_PROJECT && BOARD_PROJECT !== MAIN_PROJECT;
+let SPLIT_OK = SPLIT;
+let boardApp = null, boardRaw = rawDb;
+if (SPLIT) {
+  boardApp = initializeApp({ credential: cert(serviceAccount()), projectId: BOARD_PROJECT }, "board");
+  boardRaw = getFirestore(boardApp); boardRaw.settings({ ignoreUndefinedProperties: true });
+}
+const MIRROR_UNTIL = Date.parse("2026-12-29T00:00:00+03:00");   // نسخ مؤقت للجدول في الرئيسي لين تتحدّث الأداة في كل الأجهزة
+const db = wrapDb(SPLIT ? routeDb(rawDb, boardRaw, { mirrorUntil: MIRROR_UNTIL, log }) : rawDb, log);   // (3.0.0) الجدول من نسخة محلية — صفر قراءات زايدة
 const TS = () => FieldValue.serverTimestamp();
 const statusRef = db.doc("bot/status");
 const controlRef = db.doc("bot/control");
@@ -1284,6 +1297,14 @@ async function cleanupNov2() {
   } catch (e) { log.warn({ err: String(e?.message || e) }, "تنظيف 2/11"); }
 }
 async function deployRules() {
+  if (SPLIT_OK) {                                                                  // (3.1.0) قواعد مشروع الجدول
+    try {
+      const bsrc = fs.readFileSync(new URL("./firestore-board.rules", import.meta.url), "utf8");
+      const bsr = getSecurityRules(boardApp), bcur = await bsr.getFirestoreRuleset().catch(() => null);
+      if ((bcur?.source?.[0]?.content || "").trim() !== bsrc.trim()) { await bsr.releaseFirestoreRulesetFromSource(bsrc); log.info("انشرت قواعد مشروع الجدول"); }
+      else log.info("قواعد مشروع الجدول محدّثة");
+    } catch (e) { log.error({ err: String(e?.message || e) }, "فشل نشر قواعد مشروع الجدول"); }
+  }
   try {
     const src = fs.readFileSync(new URL("./firestore.rules", import.meta.url), "utf8");
     const sr = getSecurityRules();
@@ -1502,7 +1523,14 @@ async function cleanupImages() {
 
 /* ---------- التشغيل ---------- */
 async function main() {
-  initAI(log); log.info({ VERSION, AUTH_DIR, ai: aiStats().model, claude: aiStats().claudeOn }, "بوت سابا يشتغل");
+  initAI(log); log.info({ VERSION, AUTH_DIR, ai: aiStats().model, claude: aiStats().claudeOn, board: SPLIT ? BOARD_PROJECT : "same" }, "بوت سابا يشتغل");
+  if (SPLIT) {                                                                     // (3.1.0) أول تشغيل: ننقل الجدول للمشروع الجديد (مرة وحدة)
+    try { const m = await migrateBoard(rawDb, boardRaw, log); if (!m.already) log.info(m, "نقل الجدول"); }
+    catch (e) {                                                                    // ما نطيّح البوت: نرجع نشتغل على الرئيسي مثل قبل وننبّه
+      db.__fallback?.(); SPLIT_OK = false;
+      log.error({ err: String(e?.message || e) }, "ما قدرت أوصل لمشروع الجدول — رجعت للرئيسي مؤقتاً (تأكد من صلاحية حساب البوت في " + BOARD_PROJECT + ")");
+    }
+  }
   await setStatus({ state: "connecting", qr: null, startedAt: TS() });
 
   // أي رسالة كانت «تنرسل» لما طاح البوت: ما نعيد إرسالها تلقائياً (عشان ما توصل مرتين) — تطلع للموظف يرسلها يدوي
@@ -1585,7 +1613,7 @@ async function main() {
     onSent: (jid, phone, text) => { const k = chatKey(jid, normPhone(phone || "")); loadChat(k).then(() => remember(k, "model", text)); lastReply.set(jid, Date.now()); } });
   initCompare({ log, getSock: () => sock });
   initHrVac({ db, log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });
-  initEcg({ db, log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });
+  initEcg({ db: diskDb(rawDb, (fs.existsSync("/data") ? "/data/store" : "./store") + "/fdb", log), log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });   // (3.1.0) ECG والبانوراما على قرص البوت — صفر قراءات
   initPolls({ log, getSock: () => sock }); onPoll("menu", menuPick); onPoll("sehaBack", sehaBackPick);
   initLink({ log, dmAdmin });                                                         // (3.1.0) خط صحة المباشر
   // (2.15.0) سيرفر صغير: جهاز الأشعة (SabaPano) يسأل البوت عن طلبات البانوراما ويرجّع الصور — يحتاج «Generate Domain» في Railway + PANO_KEY

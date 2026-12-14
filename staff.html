@@ -124,6 +124,7 @@ main{max-width:1320px;margin:0 auto;padding:30px 22px 60px}
 .quick.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
 .quick.ghost:hover{background:#FFF1DC;color:#9A5B00;border-color:#F3D3A2}
 .btn-row{display:grid;grid-template-columns:1fr auto;gap:8px}
+#idleChip{position:fixed;bottom:14px;left:14px;z-index:90;background:#2B2F3A;color:#fff;padding:9px 14px;border-radius:12px;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.2);cursor:pointer}
 .btn-row.seha-row{grid-template-columns:1fr 1fr 1fr}.seha-row .btn{font-size:13.5px;padding-inline:6px;white-space:nowrap}.seha-row .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn-hold{background:#FFF7EA;color:#9A5B00;border:1px solid #F3D3A2}
 .btn-hold:hover{background:#FFEFD6}
@@ -492,7 +493,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastTxt"></span><button id="toastBtn" hidden></button></div>
 
 <script type="module">
-import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX } from "./shared.js?v=20261214a";
+import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX } from "./shared.js?v=20261215a";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1913,6 +1914,7 @@ $("#sehaDrawer").addEventListener("click", e => {
 addEventListener("message", async e => {
   if (e.source !== window || !e.data || typeof e.data !== "object") return;
   const m = e.data;
+  if (m.type === "SABA_ACTIVE") { scrTouch(+m.at || Date.now()); return; }
   if (m.type === "SABA_EXT_READY") { extVersion = m.version || "1"; extReadyAt = Date.now(); renderExtHint(); renderExtLink(); postQueue(); }
   if (m.type === "SABA_QUEUE_REQ") postQueue();
   if (m.type === "SABA_OPEN_REQ" && m.id) openFromTool(m.id);                       // (1.9.8) الأداة: «افتح الطلب للتأكيد»                                    // الأداة رجع لها الموظف وتبي القائمة الحين
@@ -2041,7 +2043,21 @@ function renderExtLink() {
 setInterval(() => { if (!extVersion) return; extPingAt = Date.now(); window.postMessage({ type: "SABA_EXT_PING" }, location.origin); setTimeout(renderExtLink, 5500); }, 60000);
 window.postMessage({ type: "SABA_EXT_PING" }, location.origin);
 renderExtHint();
-setInterval(postQueue, 15000);                                                   // نبضة القائمة للأداة كل 15 ثانية (رسالة داخل الجهاز — ما تاخذ قراءات)
+setInterval(postQueue, 15000);
+/* (15/12) شاشة أوفلاين: محد استخدم هالكمبيوتر 10 دقايق (ولا ضغطة/كتابة/تحريك في أي تبويب) → نوقف كل اتصالات Firebase = صفر قراءات.
+   أول ما أحد يلمس الكمبيوتر ترجع خلال ثانية وتاخذ آخر الوضع. يحتاج الأداة 1.14.0+ (هي اللي تقول إن الموظف شغّال في تبويب صحة) */
+const SCR_IDLE_MS = 10 * 60e3; let scrAct = Date.now();
+function scrTouch(t = Date.now()) { if (t > scrAct) scrAct = t; if (api.livePaused?.() && Date.now() - scrAct < SCR_IDLE_MS) scrWake(); }
+function scrWake() { S.stale = true; api.resumeLive(); $("#idleChip")?.remove(); }
+for (const ev of ["pointerdown", "keydown", "wheel", "touchstart", "mousemove"]) addEventListener(ev, () => scrTouch(), { capture: true, passive: true });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) scrTouch(); });
+setInterval(() => {
+  if (!api.pauseLive || api.livePaused()) return;
+  if (!extVersion || vnum(extVersion) < vnum("1.14.0")) return;                  // أداة قديمة: ما تقول لنا عن تبويب صحة → ما نوقف (الأداة تحتاج القائمة)
+  if (Date.now() - scrAct < SCR_IDLE_MS) return;
+  api.pauseLive();
+  if (!$("#idleChip")) { const c = document.createElement("div"); c.id = "idleChip"; c.textContent = "💤 اللوحة متوقفة (محد استخدم الجهاز ١٠ دقايق) — حرّك الماوس وترجع"; c.onclick = () => scrTouch(); document.body.appendChild(c); }
+}, 30e3);                                                   // نبضة القائمة للأداة كل 15 ثانية (رسالة داخل الجهاز — ما تاخذ قراءات)
 relayDoctorAlerts(api);   // تنبيهات قروب الاستقبال (وقف/فاضي/غائب…) → الإضافة تعرضها فوق أي صفحة   // نبضة: الإضافة تعرف إن القائمة محدّثة (ولو وقفت تنبّه الموظف يحدّث اللوحة)
 
 /* ---------- toast ---------- */

@@ -1,0 +1,34 @@
+rules_version = '2';
+// (3.1.0) مشروع الجدول (saba-leave-backup): جدول الأطباء وحالات اليوم + زر الطبيب في أثير
+// البوت يكتب من السيرفر (ما تنطبق عليه القواعد). العرض مفتوح، والتعديل لحساب أنس بس.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == '8lOZwowA97ZUEqGXd8KoG0aOaCU2';
+    }
+    function autoId(id) { return id.matches('^[A-Za-z0-9]{20}$'); }
+
+    // جداول الأطباء (مستند لكل فرع + نسخة سابقة وحدة + حالات اليوم من القروب يكتبها البوت + اقتراحات) — العرض مفتوح للكل، والتعديل للمسؤول بس، وما ينحذف
+    match /board/{branch} {
+      allow read: if branch != 'bawadi_inbox' || isAdmin();          // الاقتراحات فيها نص رسائل القروب — للمسؤول بس
+      allow create, update: if isAdmin() && (
+        (branch in ['bawadi', 'bawadi_prev'] && request.resource.data.departments is list && request.resource.data.departments.size() > 0)
+        || branch == 'bawadi_inbox');
+      allow delete: if false;
+    }
+
+    // زر الطبيب (من أثير): الطبيب يرسل حالته بس (وقف/أستقبل/انتظار/مواعيد) — البوت يقرأها ويطبّقها ويحذفها
+    match /signals/{id} {
+      allow create: if autoId(id)
+        && request.resource.data.keys().hasOnly(['doctorId', 'kind', 'at', 'pc'])
+        && request.resource.data.doctorId is string && request.resource.data.doctorId.matches('^[A-Za-z0-9]{3,20}$')
+        && request.resource.data.kind in ['stop', 'free', 'busy', 'appt']
+        && request.resource.data.at is int
+        && (!('pc' in request.resource.data) || (request.resource.data.pc is string && request.resource.data.pc.size() <= 40));
+      allow read, update, delete: if false;
+    }
+
+    // أي شي ثاني: ممنوع
+    match /{document=**} { allow read, write: if false; }
+  }
+}

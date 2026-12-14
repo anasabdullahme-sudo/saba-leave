@@ -2,7 +2,7 @@
 // الطبيب يضغط «وقف استقبال» وغيره → يوصل للبوت → يتحدث جدول المتواجدين + تنبيه عند الموظفين + رسالة في قروب الاستقبال
 (() => {
   if (window.top !== window) return;
-  const BASE = "https://firestore.googleapis.com/v1/projects/saba-leave/databases/(default)/documents/";
+  const BASE = "https://firestore.googleapis.com/v1/projects/saba-leave-backup/databases/(default)/documents/";
   const OPTS = [
     { k: "stop", t: "⛔ وقف استقبال", c: "#E5383B", s: "موقف الاستقبال" },
     { k: "free", t: "✅ أستقبل حالات", c: "#0E9F6E", s: "تستقبل حالات" },
