@@ -27,7 +27,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.0.1";
+const VERSION = "3.0.2";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -74,6 +74,8 @@ async function connect() {
     markOnlineOnConnect: false, syncFullHistory: false,
   });
   sock.ev.on("creds.update", saveCreds);
+  // (3.0.2) واتساب صار يرسل حالات جهات الاتصال كـ <status> مستقلة، ومكتبة rc14 ما تردّ عليها (ack) — فالسيرفر يقفل الاتصال بخطأ 500 ويعيد إرسالها كل ما رجعنا. نردّ عليها بنفسنا.
+  sock.ws.on("CB:status", node => { sock.sendMessageAck?.(node).catch(e => log.warn({ err: String(e?.message || e) }, "ack status")); });
   sock.ev.on("messages.upsert", ({ messages, type }) => {
     // رسائل القروب اللي وصلت والبوت طافي (append) — نعالج الأحدث من 6 ساعات
     if (type === "append") { for (const m of messages || []) { const ts = Number(m.messageTimestamp || 0) * 1000; if (m.key?.remoteJid?.endsWith("@g.us") && !m.key.fromMe && Date.now() - ts < 6 * 3600e3) groupRoute(m).catch(() => {}); } return; }
@@ -116,7 +118,8 @@ async function connect() {
         waFails++;
         if (waState !== "connecting") { waState = "connecting"; await setStatus({ state: "connecting", qr: null }); }   // نكتب مرة وحدة، مو كل محاولة
         const wait = Math.min(3000 * 2 ** Math.min(waFails - 1, 7), 5 * 60e3);   // ٣ث، ٦ث، ١٢ث … لين ٥ دقايق
-        log.info({ code, wait, tries: waFails }, "انقطع الاتصال — نعيد المحاولة");
+        const er = lastDisconnect?.error;   // (3.0.2) سبب الانقطاع نفسه، عشان نعرف وش صار
+        log.info({ code, wait, tries: waFails, why: String(er?.message || "").slice(0, 120), data: (() => { try { return JSON.stringify(er?.data ?? er?.output?.payload ?? "").slice(0, 300); } catch { return ""; } })() }, "انقطع الاتصال — نعيد المحاولة");
         setTimeout(connect, wait);
       }
     }
