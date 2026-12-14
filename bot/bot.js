@@ -30,7 +30,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.1.0";
+const VERSION = "3.1.1";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -389,13 +389,14 @@ const TYPE_AR = { sick: "إجازتك المرضية", companion: "إجازة ا
 const TYPE_ADM = { sick: "إجازة مرضية", companion: "إجازة مرافق", attendance: "مشهد حضور" };
 const BR_AR = { haramain: "الحرمين", sulaimaniyah: "السليمانية", tala: "الزهراء", bawadi: "البوادي", watanak: "صفا" };   // (2.19.2) تالا ← الزهراء، وطنك ← صفا (العرض بس)
 const FIELD_AR = { patientName: "الاسم", idNumber: "رقم الهوية", dob: "تاريخ الميلاد", phone: "رقم الجوال", leaveStart: "بداية الإجازة", leaveEnd: "نهاية الإجازة", visitDate: "تاريخ الحضور", companionName: "اسم المرافق", companionId: "هوية المرافق", companionDob: "ميلاد المرافق", relationship: "صلة القرابة", photo: "صورة التقرير" };
+const TRASH_AR = { other_hospital: "من مستشفى ثاني", dupe: "مكرر", wrong: "صورة/بيانات غلط", other: "سبب ثاني" };
 const TYPE_SHORT = { sick: "إجازة مرضية", companion: "إجازة مرافق", attendance: "مشهد مراجعة" };
 
 /* ---------- مزامنة صفحة «تابع طلبك» ---------- */
 const trackCache = new Map();          // reqId → { key, json }
 function trackItem(r) {
   return {
-    ref: r.ref || "", type: r.type || "", state: isDupe(r) ? "dup" : (r.status || "pending"),
+    ref: r.ref || "", type: r.type || "", state: isDupe(r) ? "dup" : r.status === "trash" ? "held" : (r.status || "pending"),   // (3.1.1) المهملات تطلع للمراجع «قيد المراجعة»
     hold: r.status === "held" ? (r.holdReason || "") : "", fix: r.status === "held" && r.fixToken ? r.fixToken : "",
     leaveStart: r.leaveStart || "", leaveEnd: r.leaveEnd || "", visitDate: r.visitDate || "",
     createdAt: ms(r.createdAt), doneAt: ms(r.doneAt),
@@ -885,6 +886,7 @@ async function menuReqs(n) {
   return [...all.values()].filter(d => !isDupe(d.data())).sort((a, b) => ms(b.get("createdAt")) - ms(a.get("createdAt")));
 }
 const stLine = r => r.status === "done" ? `✅ مرفوعة على صحة — ${r.doneBy || "—"} ${agoAr(ms(r.doneAt))}${r.sehaRef ? ` (${r.sehaRef})` : ""}`
+  : r.status === "trash" ? `🗑 في المهملات${r.trashNote || r.trashReason ? ": " + String(r.trashNote || TRASH_AR[r.trashReason] || r.trashReason).slice(0, 90) : ""}${r.trashBy ? ` — ${r.trashBy}` : ""}`
   : r.status === "held" ? `⏸ معلّقة${r.holdNote || r.holdReason ? ": " + String(r.holdNote || r.holdReason).slice(0, 90) : ""}${r.heldBy ? ` — ${r.heldBy}` : ""}`
   : `⏳ بالانتظار (ما انرفعت) — وصلت ${agoAr(ms(r.createdAt))}`;
 async function adminMenu(m, jid, text) {
@@ -901,7 +903,7 @@ async function adminMenu(m, jid, text) {
   if (file) opts.push(MENU.ecg, MENU.pano);
   if (r.status === "done") opts.push(MENU.remind, MENU.ok);
   const head = [`🔎 ${name || "مراجع"}`, [id && `🪪 ${id}`, file && `📁 ${file}`, !id && !file && n.phone && `📱 ${n.phone}`].filter(Boolean).join(" · "),
-    d0 ? `${r.ref || ""} · ${BR_AR[r.branch] || ""} · ${r.status === "done" ? "مرفوعة" : r.status === "held" ? "معلّقة" : "بالانتظار"}${docs.length > 1 ? ` (+${docs.length - 1} طلب)` : ""}` : "ما فيه إجازة بالموقع"].filter(Boolean).join("\n");
+    d0 ? `${r.ref || ""} · ${BR_AR[r.branch] || ""} · ${r.status === "done" ? "مرفوعة" : r.status === "held" ? "معلّقة" : r.status === "trash" ? "في المهملات" : "بالانتظار"}${docs.length > 1 ? ` (+${docs.length - 1} طلب)` : ""}` : "ما فيه إجازة بالموقع"].filter(Boolean).join("\n");
   if (opts.length < 2) { await sock.sendMessage(jid, { text: `${head}\n\nما لقيت شي بهالرقم في الموقع.` }, { quoted: m }); return true; }
   await sendPoll(jid, head, opts, "menu", { id, file, phone: n.phone, reqIds: docs.slice(0, 3).map(d => d.id), reqId: d0?.id || "", branch: r.branch || "", name, ref: r.ref || "", type: r.type || "", leaveStart: r.leaveStart || "", visitDate: r.visitDate || "", psl: String(r.sehaRef || "").trim() }, m);
   log.info({ id, file, n: docs.length }, "قائمة أنس");
@@ -1094,7 +1096,7 @@ async function onIncoming(m) {
   // طلب له أكثر من 24 ساعة وللحين يسأل → البوت يرد عادي، ونسخة للمسؤول يشيك ويرد بنفسه
   const ageH = (now - ms(r.createdAt)) / 3600e3;
   if (ageH > 24 && !it.social && relayOn() && !isAdminPhone(senderPhone) && !(r.status === "done" && sehaReady())) {
-    const ST = { pending: "بالانتظار (ما انرفع)", held: "معلّق", done: "انرفع على صحة" + (r.sehaRef ? " — " + r.sehaRef : "") + " (ينتظر اعتماد الطبيب)" };
+    const ST = { pending: "بالانتظار (ما انرفع)", held: "معلّق", trash: "في المهملات", done: "انرفع على صحة" + (r.sehaRef ? " — " + r.sehaRef : "") + " (ينتظر اعتماد الطبيب)" };
     const age = ageH < 48 ? Math.round(ageH) + " ساعة" : Math.round(ageH / 24) + " أيام";
     await relay({ ack: false, note: `⏰ طلب ${r.ref || ""} له ${age} — الحالة: ${ST[r.status] || r.status}${r.status === "held" && r.holdNote ? " (" + String(r.holdNote).slice(0, 80) + ")" : ""}${who}` }).catch(e => log.warn({ err: String(e?.message || e) }, "تحويل طلب قديم"));
   }
@@ -1187,7 +1189,7 @@ async function onIncoming(m) {
   if (fix && !fixOpen && r.status !== "done")
     return statusReply(`${hello}${hi}، وصلنا تعديلك ✓ وفريق الموظفين يكمل رفع ${kind} الحين.\n\n${FLOW}`);
 
-  if (r.status === "held")
+  if (r.status === "held" || r.status === "trash")                       // (3.1.1) المهملات: نفس رد المعلّق (ما نقول له شي ثاني)
     return statusReply(`${hello}⏳ ${hi}، ${kind} قيد المراجعة عند فريق الموظفين، وبلّغناهم باستفسارك 🙏\n\n${FLOW}`);
 
   // بالانتظار
@@ -1521,6 +1523,28 @@ async function cleanupImages() {
   } catch (e) { log.error({ err: String(e?.message || e) }, "فشل تنظيف الصور"); }
 }
 
+/* ---------- (3.1.1) المهملات: تنمسح بعد 15 يوم ----------
+   من ذاكرة البوت (reqMem) — صفر قراءات. نمسح الطلب وصورته وسطره في «تابع طلبك». ما ينرسل لأحد شي */
+const TRASH_DAYS = +process.env.TRASH_DAYS || 15;
+async function purgeTrash() {
+  if (!reqMemReady) return;
+  const cut = Date.now() - TRASH_DAYS * DAY;
+  const old = [...reqMem.entries()].filter(([, r]) => r.status === "trash" && ms(r.trashAt) && ms(r.trashAt) < cut).slice(0, 200);
+  if (!old.length) return;
+  let n = 0;
+  for (const [id, r] of old) {
+    try {
+      const b = db.batch();
+      b.delete(db.doc(`requests/${id}`));
+      const p = String(r.imagePath || "");
+      if (p.startsWith("fs:")) { b.delete(db.doc(`imageData/${p.slice(3)}`)); b.delete(db.doc(`images/${p.slice(3)}`)); }
+      if (r.idNumber && r.phone) b.set(db.doc(`track/${trackKey(r.idNumber, r.phone)}`), { items: { [id]: FieldValue.delete() } }, { merge: true });
+      await b.commit(); reqMem.delete(id); trackCache.delete(id); n++;
+    } catch (e) { log.warn({ id, err: String(e?.message || e) }, "مسح المهملات"); }
+  }
+  log.info({ deleted: n, days: TRASH_DAYS }, "المهملات: انمسح القديم");
+}
+
 /* ---------- التشغيل ---------- */
 async function main() {
   initAI(log); log.info({ VERSION, AUTH_DIR, ai: aiStats().model, claude: aiStats().claudeOn, board: SPLIT ? BOARD_PROJECT : "same" }, "بوت سابا يشتغل");
@@ -1638,6 +1662,7 @@ async function main() {
   };
   setTimeout(daily, 3 * 60000);
   setInterval(daily, 24 * 3600000);
+  setTimeout(() => purgeTrash().catch(() => {}), 5 * 60000); setInterval(() => purgeTrash().catch(() => {}), 6 * 3600e3);   // (3.1.1) المهملات بعد 15 يوم
 
   await connect();
 }

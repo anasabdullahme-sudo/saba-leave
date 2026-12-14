@@ -91,8 +91,59 @@ main{max-width:1320px;margin:0 auto;padding:30px 22px 60px}
 .search svg{position:absolute;right:16px;top:13px;color:var(--muted)}
 
 /* ---------- lanes ---------- */
-.lane-switch{display:none}
-.lanes{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:14px;margin-top:28px;align-items:start}
+/* (15/12) شكل «ب»: تبويبات فوق + جدول بعرض الشاشة (قائمة وحدة ظاهرة) */
+.tabbar{display:flex;align-items:flex-end;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;border-bottom:2px solid var(--line);margin-top:24px}
+.lane-switch{display:flex;gap:2px;flex-wrap:wrap}
+.lane-switch button{height:46px;padding:0 16px;font-size:15px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-2px;display:inline-flex;align-items:center;gap:7px;border-radius:0}
+.lane-switch button:hover{color:var(--navy)}
+.lane-switch button.on{color:var(--navy);font-weight:700;border-bottom-color:var(--navy)}
+.lane-switch .t-trash{color:#7B8794}
+.tc{min-width:22px;height:21px;border-radius:99px;padding:0 7px;font-size:12px;font-weight:700;display:inline-grid;place-items:center;font-variant-numeric:tabular-nums;background:#EEF2F7;color:var(--muted)}
+.tc.red{background:var(--red);color:#fff}.tc.fixc{background:#FFE8CC;color:#8A4B00}.tc.amber{background:#FFF1DC;color:var(--amber)}.tc.ok{background:#E3F6EF;color:var(--ok)}.tc.zero{background:#EEF2F7;color:#8A9BB0}
+.dayf{display:flex;gap:6px;padding-bottom:8px}
+.dayf button{height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--white);font-size:13px;color:var(--muted)}
+.dayf button.on{border-color:var(--ok);background:#EAF7EF;color:#0B6E4F;font-weight:600}
+.lanes{display:grid;grid-template-columns:1fr;gap:14px;margin-top:14px;align-items:start}
+.lanes[data-show=pending] .lane:not(.l-pending),.lanes[data-show=fix] .lane:not(.l-fix),.lanes[data-show=held] .lane:not(.l-held),.lanes[data-show=done] .lane:not(.l-done),.lanes[data-show=trash] .lane:not(.l-trash){display:none}
+.lane .lane-h{display:none}
+.thead{display:grid;gap:12px;padding:10px 24px;background:#F6F9FC;border-bottom:1px solid var(--line);font-size:13px;font-weight:600;color:var(--muted)}
+.thead.p,.row.p{grid-template-columns:minmax(0,2.3fr) 116px minmax(0,1.1fr) minmax(0,1.1fr) 96px 262px}
+.thead.d,.row.d{grid-template-columns:minmax(0,1.8fr) 116px minmax(0,1fr) minmax(0,1fr) 122px 132px 300px}
+.thead.t,.row.t{grid-template-columns:minmax(0,2fr) 116px minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) 120px}
+.row .c-id{direction:ltr;text-align:right;font-variant-numeric:tabular-nums;color:var(--ink);font-size:14.5px}
+.row .c-doc,.row .c-dt{font-size:14px;color:#3A5670}
+.row .c-act .quick-row{margin-top:0;justify-content:flex-start;flex-wrap:wrap}
+.row .c-age{font-size:13px;color:var(--muted)}
+.row.late{background:#FFFAF2}
+.age-pill{display:inline-block;font-size:12.5px;font-weight:700;border-radius:99px;padding:2px 10px;background:#E4F5EA;color:#1B6B3E;white-space:nowrap}
+.age-pill.l1{background:#FFF1DC;color:#8A5200}.age-pill.l2{background:#FDE8E8;color:#A32121}
+.sst{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px;white-space:nowrap;background:#EEF2F7;color:var(--muted)}
+.sst.ok{background:#E4F5EA;color:#1B6B3E}.sst.wait{background:#FFF1DC;color:#8A5200}.sst.miss{background:#FDE8E8;color:#A32121}.sst.busy{background:#E6F0FB;color:#0B4A87}
+.quick.s-find{background:#F2F7FE;color:#0B4F9C;border:1px solid #BFD6F5}
+.quick.s-wait{background:#E08A12;color:#fff}.quick.s-ok{background:#0E9F6E;color:#fff}.quick.s-miss{background:#E5383B;color:#fff}
+.quick.trash{background:transparent;color:#8A9BB0;border:1px solid var(--line);padding:0 9px}
+.quick.trash:hover{background:#F1F4F8;color:#3A4C66}
+.btn-trash{background:#F4F6F9;color:#5B6B7E;border:1px solid var(--line);padding:0 16px}
+.btn-trash:hover{background:#EBEFF4;color:#2B3A4B}
+#dActions{grid-template-columns:1fr auto auto}
+.count.gray{background:#EEF2F7;color:var(--muted)}
+.trash-note{margin:12px 16px 0;padding:10px 12px;border-radius:12px;background:#F1F4F8;color:#3A4C66;font-size:13.5px;line-height:1.7}
+.rsn{display:inline-block;font-size:12px;font-weight:600;border-radius:99px;padding:3px 10px;background:#EEF2F7;color:#3A4C66}
+.row.trow .nm{color:#3A4C66}
+mark.hl{background:#FFF3A3;color:inherit;border-radius:3px;padding:0 1px}
+.gres .gr-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-bottom:10px}
+.gres .gr-head b{font-size:15px;color:#0B4F9C}
+.gres .gr-head .gx{margin-inline-start:auto;height:34px;padding:0 12px;border-radius:9px;border:1px solid #BFD6F5;background:#fff;color:#0B4F9C;font-size:13px;font-weight:600}
+.gres .sumc{font-size:12.5px;border-radius:99px;padding:2px 10px}
+.thead.g,.row.g{grid-template-columns:minmax(0,2fr) 116px minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr) 190px}
+.gres .row{margin-bottom:0;border-radius:0;border:0;border-top:1px solid #EEF2F7}
+.gres .row:hover{box-shadow:none;background:#F7FAFD}
+.gres .thead{padding:10px 14px;border-radius:12px 12px 0 0}
+.st2{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px;white-space:nowrap}
+.st2.pending{background:#FDE8E8;color:#A32121}.st2.held{background:#FFF1DC;color:#8A5200}.st2.done{background:#E4F5EA;color:#1B6B3E}.st2.trash{background:#EEF2F7;color:#55657D}.st2.other{background:#EEE7F8;color:#5B2E91}
+.quick.go{background:#EEE7F8;color:#5B2E91}
+body.searching .tabbar,body.searching #lanes{display:none}
+body.searching .gres{padding:14px}
 .l-fix .lane-h{background:#FFF7EA}.count.fixc{background:#E07B12;color:#fff}
 .chip.dfx{background:#FFE8CC;color:#8A4B00;font-weight:700}
 .dfx-box{background:#FFF7EA;border:2px solid #EF9F27;border-radius:14px;padding:12px;margin-bottom:12px;font-size:14px;line-height:1.7;color:#633806}
@@ -140,8 +191,8 @@ main{max-width:1320px;margin:0 auto;padding:30px 22px 60px}
 .chip.open{background:#FDECEC;color:#9B1C1C;font-weight:600}
 .open-banner{margin:12px 20px 0;padding:10px 12px;border-radius:12px;background:#E6F0FB;color:#0B4A87;font-size:14px;line-height:1.6}
 .lane-h span{font-size:13px;color:var(--muted)}
-.list{max-height:calc(100vh - 330px);min-height:240px;overflow:auto;padding:10px}
-.row{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;width:100%;text-align:right;padding:14px 14px;border-radius:14px;background:var(--white);border:1px solid transparent;margin-bottom:8px;transition:border-color .15s,box-shadow .15s}
+.list{max-height:calc(100vh - 300px);min-height:240px;overflow:auto;padding:6px 10px 10px}
+.row{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;width:100%;text-align:right;padding:12px 14px;border-radius:12px;background:var(--white);border:1px solid transparent;margin-bottom:6px;transition:border-color .15s,box-shadow .15s}
 .row:hover{border-color:var(--sky-2);box-shadow:var(--shadow)}
 .row.sel{border-color:var(--blue)}
 .row.new{animation:flash 2.2s}
@@ -258,25 +309,21 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
 .toast.on{opacity:1;transform:translateX(50%)}
 .toast button{color:var(--sky-2);font-weight:700;padding:4px 8px}
 
-@media (max-width:1240px) and (min-width:821px){
-  .lanes{grid-template-columns:1fr 1fr}
-  .l-done{grid-column:1 / -1}
-}
 @media (max-width:1100px){
   .bar-in{grid-template-columns:1fr auto;grid-template-areas:"brand me" "nav nav"}
   .brand{grid-area:brand}.me{grid-area:me}.branches{grid-area:nav;justify-self:center;max-width:100%;overflow-x:auto;scrollbar-width:none;padding-top:10px}
   .drawer{grid-template-columns:1fr;grid-template-rows:42vh 1fr}
   .viewer{order:1}.panel{order:2;border-left:0}
 }
-@media (max-width:1180px){ .lanes{grid-template-columns:1fr 1fr} }
+@media (max-width:1180px) and (min-width:821px){ .thead.d,.row.d{grid-template-columns:minmax(0,1.6fr) 110px minmax(0,1fr) 110px 132px 270px}.thead.d span:nth-child(4),.row.d .c-dt{display:none} }
 @media (max-width:820px){
   .types{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;padding:10px 4px 4px;margin-top:12px;scrollbar-width:none}
   .ty{flex:none;height:44px;padding:0 14px;font-size:14.5px}
-  .lane-switch{display:flex;justify-content:center;gap:6px;margin-top:20px}
-  .lane-switch button{height:40px;padding:0 16px;border-radius:99px;border:1px solid var(--line);background:var(--white);font-weight:600;color:var(--muted)}
-  .lane-switch button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
-  .lanes{grid-template-columns:1fr;margin-top:14px}
-  .lanes[data-show=pending] .lane:not(.l-pending),.lanes[data-show=fix] .lane:not(.l-fix),.lanes[data-show=held] .lane:not(.l-held),.lanes[data-show=done] .lane:not(.l-done){display:none}
+  .lane-switch{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+  .lane-switch button{flex:none;padding:0 11px;font-size:14px}
+  .thead{display:none}
+  .row.p,.row.d,.row.t,.row.g{grid-template-columns:1fr auto;grid-template-areas:"nm age" "id doc" "dt dt" "st st" "act act";gap:4px 10px}
+  .row .c-nm{grid-area:nm}.row .c-age{grid-area:age;text-align:left}.row .c-id{grid-area:id}.row .c-doc{grid-area:doc}.row .c-dt{grid-area:dt}.row .c-st{grid-area:st}.row .c-act{grid-area:act}
   .list{max-height:none}
   .br{padding:0 13px;font-size:14px}
   .who{display:none}
@@ -331,27 +378,38 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
       <div class="types" id="types"></div>
       <div class="tools"><label class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" placeholder="ابحث بالاسم، رقم الهوية، الجوال أو رقم الطلب" aria-label="بحث"></label></div>
     </div>
-    <div class="lane-switch"><button class="on" data-lane="pending">في الانتظار</button><button data-lane="fix">تعديل تاريخ</button><button data-lane="held">معلّق</button><button data-lane="done">تم الرفع</button></div>
+    <div class="tabbar" id="tabbar">
+      <div class="lane-switch" role="tablist"><button class="on" data-lane="pending">في الانتظار <b class="tc red" id="tPending">0</b></button><button data-lane="fix">تعديل تاريخ <b class="tc fixc" id="tFix">0</b></button><button data-lane="held">معلّق <b class="tc amber" id="tHeld">0</b></button><button data-lane="done">تم الرفع <b class="tc ok" id="tDone">0</b></button><button data-lane="trash" class="t-trash"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg> المهملات <b class="tc gray" id="tTrash" hidden>0</b></button></div>
+      <div class="dayf" id="dayf" hidden><button data-d="today" class="on">اليوم</button><button data-d="yday">أمس</button><button data-d="week">آخر ٧ أيام</button></div>
+    </div>
     <section class="gres" id="gres" hidden></section>
-    <style>
-    </style>
 
     <div class="lanes" id="lanes" data-show="pending">
       <section class="lane l-pending">
         <div class="lane-h"><h2>في الانتظار <span class="count red" id="cPending">0</span></h2><span>الأقدم أولاً</span></div>
+        <div class="thead p"><span>المراجع</span><span>الهوية</span><span>الطبيب</span><span>الإجازة</span><span>من متى</span><span>إجراء</span></div>
         <div class="list" id="lPending"></div>
       </section>
       <section class="lane l-fix">
         <div class="lane-h"><h2>تعديل تاريخ <span class="count fixc" id="cFix">0</span></h2><span>أكّد التاريخ من الصورة</span></div>
+        <div class="thead p"><span>المراجع</span><span>الهوية</span><span>الطبيب</span><span>الإجازة</span><span>من متى</span><span>إجراء</span></div>
         <div class="list" id="lFix"></div>
       </section>
       <section class="lane l-held">
         <div class="lane-h"><h2>معلّق <span class="count amber" id="cHeld">0</span></h2><span>يحتاج متابعة</span></div>
+        <div class="thead p"><span>المراجع</span><span>الهوية</span><span>الطبيب</span><span>الإجازة</span><span>من متى</span><span>إجراء</span></div>
         <div class="list" id="lHeld"></div>
       </section>
       <section class="lane l-done">
         <div class="lane-h"><h2>تم الرفع <span class="count ok" id="cDone">0</span></h2><span id="doneToday">اليوم</span></div>
+        <div class="thead d"><span>المراجع</span><span>الهوية</span><span>الطبيب</span><span>الإجازة</span><span>رُفعت</span><span>حالتها في صحة</span><span>إجراء</span></div>
         <div class="list" id="lDone"></div>
+      </section>
+      <section class="lane l-trash">
+        <div class="lane-h"><h2>المهملات <span class="count gray" id="cTrash">0</span></h2><span>لكل الفروع · تنمسح بعد ١٥ يوم</span></div>
+        <div class="trash-note">طلبات مو لنا (إجازة من مستشفى ثاني، مكرر، صورة غلط) — وحدة لكل الفروع. ما ينرسل للمراجع أي شي، وتنمسح لحالها بعد ١٥ يوم. تقدر ترجعها قبلها بـ«استرجاع».</div>
+        <div class="thead t"><span>المراجع</span><span>الهوية</span><span>رفعها على فرع</span><span>السبب</span><span>نُقلت</span><span>إجراء</span></div>
+        <div class="list" id="lTrash"></div>
       </section>
     </div>
   </main>
@@ -382,6 +440,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
         <button class="btn btn-primary" id="dDone"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>تم الرفع على صحة</span></button>
         <button class="btn btn-hold" id="dHold">تعليق</button>
         <button class="btn btn-ghost" id="dUnhold" hidden>إرجاع للانتظار</button>
+        <button class="btn btn-trash" id="dTrash" title="نقل للمهملات (طلب مو لنا)" aria-label="نقل للمهملات"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg></button>
       </div>
       <div class="btn-row" id="dDoneActions" hidden>
         <button class="btn btn-hold" id="dRehold">إرجاع إلى معلّق</button>
@@ -415,6 +474,17 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
     <input id="cleanDate" type="date">
     <div class="res" id="cleanRes">…</div>
     <div class="btn-row"><button class="btn btn-danger" id="cleanGo" disabled>امسح الصور</button><button class="btn btn-ghost" id="cleanCancel">إلغاء</button></div>
+  </div>
+</div>
+<div class="modal" id="trashModal" hidden>
+  <div class="box" role="dialog" aria-modal="true" aria-labelledby="trTtl">
+    <h3 id="trTtl">نقل للمهملات — ليش؟</h3>
+    <p id="trWho" style="margin:0"></p>
+    <div class="reasons" id="trReasons"><button data-r="other_hospital" aria-pressed="false">إجازة من مستشفى ثاني</button><button data-r="dupe" aria-pressed="false">طلب مكرر</button><button data-r="wrong" aria-pressed="false">صورة أو بيانات غلط</button></div>
+    <label for="trNote">سبب ثاني / ملاحظة</label>
+    <input id="trNote" maxlength="200" placeholder="اختياري — مطلوب لو ما اخترت سبب">
+    <p style="font-size:13px;margin:0">ما ينرسل للمراجع أي شي. ينمسح لحاله بعد ١٥ يوم، وتقدر ترجعه قبلها من تبويب المهملات.</p>
+    <div class="btn-row"><button class="btn btn-danger" id="trGo">نقل للمهملات</button><button class="btn btn-ghost" id="trCancel">إلغاء</button></div>
   </div>
 </div>
 <div class="modal" id="fixModal" hidden>
@@ -493,7 +563,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastTxt"></span><button id="toastBtn" hidden></button></div>
 
 <script type="module">
-import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX } from "./shared.js?v=20261215a";
+import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX, latinDigits } from "./shared.js?v=20261215b";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -925,28 +995,32 @@ setInterval(() => {
   if (sig === lockSig) return; lockSig = sig;
   renderPending(); postQueue(); if (S.openId) renderLockState(liveReq(S.openId));
 }, 5000);
+const TRASH_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>';
+// (15/12) لون «من متى»: أخضر · برتقالي بعد ساعة · أحمر بعد ساعتين (الانتظار بس)
+const ageLvl = t => { const m = (Date.now() - (t || Date.now())) / 60000; return m >= 120 ? 2 : m >= 60 ? 1 : 0; };
 function rowHTML(x, mode) {
   const done = mode === "done", held = mode === "held", fixm = mode === "fix";
   const dupe = mode === "pending" && S.pending.filter(y => y.idNumber === x.idNumber && y.type === x.type && (y.leaveStart || y.visitDate) === (x.leaveStart || x.visitDate)).length > 1;
-  const late = mode === "pending" && Date.now() - x.createdAt > 30 * 60000;
   const dupeOther = mode !== "done" && [...S.pending, ...S.held].some(y => y.id !== x.id && y.idNumber === x.idNumber && y.type !== x.type && Math.abs((y.createdAt || 0) - (x.createdAt || 0)) < 48 * 3600e3);
   const rd = reqDoctor(x), unknownDoc = !rd;
   const byStamp = docInfo(x).byStamp;
-  const waBtn = `<button class="quick wa" data-wa="${esc(x.id)}" title="واتساب للمراجع">💬</button>`;
-  const actions = done ? `<div class="quick-row"><span class="age">${esc(x.doneBy || "")}</span>${waBtn}</div>`
-    : held ? `<div class="quick-row">${waBtn}<button class="quick ghost" data-unhold="${esc(x.id)}">إرجاع</button><button class="quick" data-quick="${esc(x.id)}">${CHECK}تم الرفع</button></div>`
-    : fixm ? `<div class="quick-row">${waBtn}<button class="quick" data-open="${esc(x.id)}">أكّد التاريخ</button></div>`
-    : `<div class="quick-row">${waBtn}<button class="quick ghost" data-hold="${esc(x.id)}">تعليق</button><button class="quick" data-quick="${esc(x.id)}">${CHECK}تم الرفع</button></div>`;
-  return `<div class="row ${done ? "done-row" : ""} ${S.fresh.has(x.id) ? "new" : ""} ${S.openId === x.id ? "sel" : ""}" data-id="${esc(x.id)}" role="button" tabindex="0">
-    <div>
-      <div class="nm">${esc(x.patientName)}${held ? `<span class="chip hold">${esc(holdName(x.holdReason))}</span>` : ""}${!done && openByOther(x) ? `<span class="chip open">🔒 مع ${esc(openByOther(x))}</span>` : ""}${dupe ? '<span class="chip dup">مكرر</span>' : ""}${dupeOther ? '<span class="chip dup">مكرر بنوع ثاني</span>' : ""}${!done && x.inquiryAt ? `<span class="chip inq" title="${esc(x.inquiryText || "")}">📩 المراجع يستفسر ${esc(timeAgo(x.inquiryAt))}${x.inquiryCount > 1 ? ` (${x.inquiryCount} مرات)` : ""}${x.inquiryText && !/^SB-?\w{5}$/i.test(x.inquiryText.trim()) ? `: «${esc(x.inquiryText.slice(0, 50))}${x.inquiryText.length > 50 ? "…" : ""}»` : ""}</span>` : ""}${held && x.fixToken ? (S.answered?.has(x.id) ? '<span class="chip fix">✓ المريض عدّل — يتطبّق…</span>' : '<span class="chip fix">بانتظار تعديل المريض</span>') : ""}${!held && x.patientNote ? `<span class="chip fix">ملاحظة المريض: ${esc(x.patientNote)}</span>` : ""}${!done && x.docKind === "other" ? '<span class="chip dup">⚠ مو ورقة إجازة</span>' : ""}${isFix(x) ? `<span class="chip dfx" title="${esc(x.dateFlag || "")}">🙋 المراجع كتب: ${esc(fixTxt(x))}</span>` : x.dateFlag && !x.dateChecked && !done ? `<span class="chip dup" title="${esc(x.dateFlag)}">⚠ تأكد من التاريخ</span>` : ""}${unknownDoc && mode === "pending" ? '<span class="chip warn">طبيب غير مدرج</span>' : ""}${byStamp ? `<span class="chip warn" title="الختم يختلف عن الاسم المطبوع — المعتمد طبيب الختم">الختم: د. ${esc(rd?.ar || x.stampDoctor)} · المطبوع: ${esc(x.doctorName)}</span>` : ""}${x.type === "companion" ? `<span class="chip">مرافق: ${esc(x.companionName)}</span>` : ""}</div>
-      <div class="meta"><span class="id">${esc(x.idNumber)}</span><span>${esc(rd && byStamp ? rd.ar : shownDoctor(x))}</span><span>${esc(dates(x))}</span></div>
-      ${held && x.holdNote ? `<div class="hold-note">${esc(x.holdNote)}</div>` : ""}
-    </div>
-    <div style="text-align:left">
-      <div class="age ${late ? "late" : ""}">${timeAgo(done ? x.doneAt : held ? (x.heldAt || x.createdAt) : x.createdAt)}</div>
-      ${actions}
-    </div>
+  const waBtn = `<button class="quick wa" data-wa="${esc(x.id)}" title="واتساب للمراجع" aria-label="واتساب للمراجع">💬</button>`;
+  const trBtn = `<button class="quick trash" data-trash="${esc(x.id)}" title="نقل للمهملات (طلب مو لنا)" aria-label="نقل للمهملات">${TRASH_ICON}</button>`;
+  const actions = done ? sehaCell(x).act
+    : held ? `<div class="quick-row"><button class="quick" data-quick="${esc(x.id)}">${CHECK}تم الرفع</button><button class="quick ghost" data-unhold="${esc(x.id)}">إرجاع</button>${waBtn}${trBtn}</div>`
+    : fixm ? `<div class="quick-row"><button class="quick" data-open="${esc(x.id)}">أكّد التاريخ</button>${waBtn}${trBtn}</div>`
+    : `<div class="quick-row"><button class="quick" data-quick="${esc(x.id)}">${CHECK}تم الرفع</button><button class="quick ghost" data-hold="${esc(x.id)}">تعليق</button>${waBtn}${trBtn}</div>`;
+  const lvl = mode === "pending" ? ageLvl(x.createdAt) : 0;
+  const ageTxt = timeAgo(done ? x.doneAt : held ? (x.heldAt || x.createdAt) : x.createdAt);
+  const chips = `${held ? `<span class="chip hold">${esc(holdName(x.holdReason))}</span>` : ""}${!done && openByOther(x) ? `<span class="chip open">🔒 مع ${esc(openByOther(x))}</span>` : ""}${dupe ? '<span class="chip dup">مكرر</span>' : ""}${dupeOther ? '<span class="chip dup">مكرر بنوع ثاني</span>' : ""}${!done && x.inquiryAt ? `<span class="chip inq" title="${esc(x.inquiryText || "")}">📩 المراجع يستفسر ${esc(timeAgo(x.inquiryAt))}${x.inquiryCount > 1 ? ` (${x.inquiryCount} مرات)` : ""}${x.inquiryText && !/^SB-?\w{5}$/i.test(x.inquiryText.trim()) ? `: «${esc(x.inquiryText.slice(0, 50))}${x.inquiryText.length > 50 ? "…" : ""}»` : ""}</span>` : ""}${held && x.fixToken ? (S.answered?.has(x.id) ? '<span class="chip fix">✓ المريض عدّل — يتطبّق…</span>' : '<span class="chip fix">بانتظار تعديل المريض</span>') : ""}${!held && x.patientNote ? `<span class="chip fix">ملاحظة المريض: ${esc(x.patientNote)}</span>` : ""}${!done && x.docKind === "other" ? '<span class="chip dup">⚠ مو ورقة إجازة</span>' : ""}${isFix(x) ? `<span class="chip dfx" title="${esc(x.dateFlag || "")}">🙋 المراجع كتب: ${esc(fixTxt(x))}</span>` : x.dateFlag && !x.dateChecked && !done ? `<span class="chip dup" title="${esc(x.dateFlag)}">⚠ تأكد من التاريخ</span>` : ""}${unknownDoc && mode === "pending" ? '<span class="chip warn">طبيب غير مدرج</span>' : ""}${byStamp ? `<span class="chip warn" title="الختم يختلف عن الاسم المطبوع — المعتمد طبيب الختم">الختم: د. ${esc(rd?.ar || x.stampDoctor)} · المطبوع: ${esc(x.doctorName)}</span>` : ""}${x.type === "companion" ? `<span class="chip">مرافق: ${esc(x.companionName)}</span>` : ""}`;
+  return `<div class="row ${done ? "d done-row" : "p"} ${lvl ? "late" : ""} ${S.fresh.has(x.id) ? "new" : ""} ${S.openId === x.id ? "sel" : ""}" data-id="${esc(x.id)}" role="button" tabindex="0">
+    <div class="c-nm"><div class="nm">${esc(x.patientName)}${chips}</div>${held && x.holdNote ? `<div class="hold-note">${esc(x.holdNote)}</div>` : ""}</div>
+    <div class="c-id">${esc(x.idNumber)}</div>
+    <div class="c-doc">${esc(rd && byStamp ? rd.ar : shownDoctor(x))}</div>
+    <div class="c-dt">${esc(dates(x))}</div>
+    <div class="c-age">${done ? `${esc(ageTxt)}${x.doneBy ? `<br><small>${esc(x.doneBy)}</small>` : ""}` : mode === "pending" ? `<span class="age-pill ${lvl ? "l" + lvl : ""}">${esc(ageTxt)}</span>` : esc(ageTxt)}</div>
+    ${done ? `<div class="c-st">${sehaCell(x).st}</div>` : ""}
+    <div class="c-act">${actions}</div>
   </div>`;
 }
 // «تعديل تاريخ»: المراجع كتب تاريخ غير المقروء — الطلب ما ينرفع (ولا من الأداة) لين الموظف يتأكد من الصورة
@@ -954,7 +1028,7 @@ const isFix = x => !!x && x.status !== "held" && x.status !== "done" && !!x.date
 const t12 = v => { const m = /^(\d{2}):(\d{2})$/.exec(v || ""); if (!m) return ""; const h = +m[1]; return `${h % 12 || 12}:${m[2]} ${h < 12 ? "ص" : "م"}`; };
 function renderFix() {
   const list = S.pending.filter(x => isFix(x) && x.branch === S.branch && x.type === S.type && match(x)).sort((a, b) => a.createdAt - b.createdAt);
-  $("#cFix").textContent = list.length;
+  $("#cFix").textContent = list.length; setTc("#tFix", list.length);
   $("#lFix").innerHTML = list.length ? list.map(x => rowHTML(x, "fix")).join("")
     : `<div class="empty"><b>ما فيه طلبات تعديل تاريخ</b>لو المراجع قال التاريخ غلط، الطلب يطلع هنا لين تتأكد منه</div>`;
 }
@@ -963,24 +1037,190 @@ function renderPending() {
   // اللي يستفسر عنه المراجع يطلع فوق (تذكير)، والباقي بالأقدم أولاً
   const list = S.pending.filter(x => !isFix(x) && x.branch === S.branch && x.type === S.type && match(x))
     .sort((a, b) => (b.inquiryAt ? 1 : 0) - (a.inquiryAt ? 1 : 0) || (a.inquiryAt && b.inquiryAt ? b.inquiryAt - a.inquiryAt : 0) || a.createdAt - b.createdAt);
-  $("#cPending").textContent = list.length;
+  $("#cPending").textContent = list.length; setTc("#tPending", list.length);
   $("#lPending").innerHTML = list.length ? list.map(x => rowHTML(x, "pending")).join("")
     : `<div class="empty"><b>${S.q ? "لا نتائج مطابقة" : "لا يوجد طلبات بانتظار الرفع"}</b>${S.q ? "جرّب اسم أو رقم مختلف" : "الطلبات الجديدة تظهر هنا مباشرة"}</div>`;
 }
 function renderHeld() {
   const list = S.held.filter(x => x.branch === S.branch && x.type === S.type && match(x)).sort((a, b) => (b.inquiryAt ? 1 : 0) - (a.inquiryAt ? 1 : 0) || (a.heldAt || 0) - (b.heldAt || 0));
-  $("#cHeld").textContent = list.length;
+  $("#cHeld").textContent = list.length; setTc("#tHeld", list.length);
   $("#lHeld").innerHTML = list.length ? list.map(x => rowHTML(x, "held")).join("")
     : `<div class="empty"><b>لا يوجد طلبات معلّقة</b>علّق أي طلب فيه مشكلة ترخيص أو خطأ في البيانات</div>`;
 }
+function setTc(sel, n) { const el = $(sel); if (!el) return; el.textContent = n > 99 ? "99+" : n; el.classList.toggle("zero", !n); }
+// (15/12) فلتر «تم الرفع»: اليوم / أمس / آخر ٧ أيام (على المحمّل بس — ما يزيد قراءات)
+S.dayf = "today";
+const dayStart = (off = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - off); return +d; };
+const dayOk = x => { if (S.pin?.id === x.id) return true; const t = x.doneAt || 0; return S.dayf === "yday" ? t >= dayStart(1) && t < dayStart(0) : S.dayf === "week" ? t >= dayStart(6) : t >= dayStart(0); };
+const DAYF_AR = { today: "اليوم", yday: "أمس", week: "آخر ٧ أيام" };
 function renderDone() {
   if (S.q) renderGlobal();
-  const list = S.done.filter(match);
-  $("#cDone").textContent = S.doneToday;
+  const list = S.done.filter(match).filter(dayOk);
+  $("#cDone").textContent = S.doneToday; setTc("#tDone", S.doneToday);
   $("#doneToday").textContent = "اليوم";
-  $("#lDone").innerHTML = (list.length ? list.map(x => rowHTML(x, "done")).join("") : `<div class="empty"><b>لا يوجد طلبات مرفوعة بعد</b>أي طلب تضغط عليه "تم الرفع" ينتقل هنا</div>`)
-    + (S.doneMore ? `<button class="more" id="more">عرض الأقدم</button>` : "");
+  const oldest = S.done.length ? Math.min(...S.done.map(x => x.doneAt || Date.now())) : Date.now();
+  const need = S.doneMore && oldest >= (S.dayf === "yday" ? dayStart(1) : S.dayf === "week" ? dayStart(6) : dayStart(0));   // المحمّل ما غطّى الفترة كلها
+  $("#lDone").innerHTML = (list.length ? list.map(x => rowHTML(x, "done")).join("") : `<div class="empty"><b>ما فيه مرفوع ${DAYF_AR[S.dayf]}</b>${S.dayf === "today" ? "أي طلب تضغط عليه «تم الرفع» ينتقل هنا" : need ? "" : "جرّب فترة ثانية"}</div>`)
+    + (S.doneMore ? `<button class="more" id="more">${need ? "حمّل باقي " + DAYF_AR[S.dayf] : "عرض الأقدم"}</button>` : "");
 }
+$("#dayf").onclick = e => { const b = e.target.closest("[data-d]"); if (!b) return; S.dayf = b.dataset.d; document.querySelectorAll("#dayf button").forEach(x => x.classList.toggle("on", x === b)); renderDone(); };
+
+/* ---------- (15/12) «حالتها في صحة» في تبويب تم الرفع ----------
+   «بحث في صحة» = الأداة في هالجهاز تفتح صحة وتقرأ الحالة (نفس فحص البوت) — النتيجة تنحفظ في هالجهاز بس (صفر قراءات/كتابات)
+   والزر الثاني يطلع حسب النتيجة: بانتظار التدقيق ← تذكير الطبيب · مدققة ← «إجازتك في صحتي» · غير موجودة ← رجّعها للانتظار */
+const SST_K = "saba_seha_st";
+const SST = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem(SST_K) || "{}")).filter(([, v]) => Date.now() - (v.at || 0) < 7 * 864e5)); } catch { return new Map(); } })();
+const sstSave = () => { try { localStorage.setItem(SST_K, JSON.stringify(Object.fromEntries([...SST].slice(-300)))); } catch {} };
+const SST_AR = { busy: "⏳ يبحث في صحة…", ok: "مدققة", wait: "بانتظار التدقيق", missing: "غير موجودة", returned: "معادة للمدخل", rejected: "مرفوضة/ملغاة", unknown: "ما اتضحت", error: "تعذّر الفحص" };
+const SST_CLS = { busy: "busy", ok: "ok", wait: "wait", missing: "miss", returned: "miss", rejected: "miss" };
+function sehaCell(x) {
+  const v = SST.get(x.id), k = v?.k || "";
+  const id = esc(x.id);
+  const st = `<span class="sst ${SST_CLS[k] || ""}" title="${esc(v?.st || "")}">${k ? SST_AR[k] || k : "لم تُفحص"}</span>`;
+  const extra = k === "wait" ? `<button class="quick s-wait" data-sremind="${id}">تذكير الطبيب</button>`
+    : k === "ok" ? `<button class="quick s-ok" data-sok="${id}">إجازتك في صحتي</button>`
+    : ["missing", "returned", "rejected"].includes(k) ? `<button class="quick s-miss" data-sback="${id}">رجّعها للانتظار</button>` : "";
+  const act = `<div class="quick-row"><button class="quick s-find" data-sfind="${id}" ${k === "busy" ? "disabled" : ""}>بحث في صحة</button>${extra}<button class="quick wa" data-wa="${id}" title="واتساب للمراجع" aria-label="واتساب للمراجع">💬</button></div>`;
+  return { st, act };
+}
+// نفس منطق البوت (bot.js sehaVerdict): رمز الخدمة أول، وإلا نطابق تاريخ الإجازة من تفاصيل 👁
+const isoOfDmy = v => { const m = latinDigits(String(v || "")).match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : ""; };
+const HIJ = new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" });
+const hijriOf = iso => { try { const p = HIJ.formatToParts(new Date(iso + "T12:00:00Z")), g = t => p.find(z => z.type === t)?.value || ""; return `${g("year")}-${g("month")}-${g("day")}`; } catch { return ""; } };
+const isoAdd = (iso, n) => new Date(Date.parse(iso + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+const ourDates = r => { const iso = isoOfDmy(r.type === "attendance" ? (r.visitDate || r.leaveStart) : r.leaveStart); return iso ? [iso, ...[-1, 0, 1].map(n => hijriOf(isoAdd(iso, n)))].filter(Boolean) : []; };
+function datesIn(text) {
+  const t = latinDigits(String(text || "")).replace(/[\/.]/g, "-"), out = new Set();
+  for (const m of t.matchAll(/(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g)) out.add(`${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`);
+  for (const m of t.matchAll(/(?<!\d)(\d{1,2})-(\d{1,2})-(\d{4})(?!\d)/g)) out.add(`${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`);
+  return [...out];
+}
+const SEHA_DATE_LABELS = ["من تاريخ ميلادي", "من تاريخ هجري", "تاريخ المراجعة ميلادي", "تاريخ المراجعة هجري"];
+const sehaField = (det, label) => { const m = String(det || "").match(new RegExp(label.replace(/\s+/g, "\\s*") + "\\s*\\[([^\\]]*)\\]")); return m ? m[1].trim() : ""; };
+const leaveDatesIn = det => [...new Set(SEHA_DATE_LABELS.flatMap(l => datesIn(sehaField(det, l))))];
+function sameLeave(det, r) {
+  const iso = isoOfDmy(r.type === "attendance" ? (r.visitDate || r.leaveStart) : r.leaveStart); if (!iso) return false;
+  const g = [...datesIn(sehaField(det, "من تاريخ ميلادي")), ...datesIn(sehaField(det, "تاريخ المراجعة ميلادي"))];
+  if (g.length) return g.includes(iso);
+  const h = [...datesIn(sehaField(det, "من تاريخ هجري")), ...datesIn(sehaField(det, "تاريخ المراجعة هجري"))];
+  return h.some(d => ourDates(r).includes(d));
+}
+const sehaKind = st => /بانتظار|قيد التدقيق|قيد المراجع/.test(st) ? "wait" : /معاد/.test(st) ? "returned" : /مدقق|معتمد|تم التدقيق|مقبول|تم الاعتماد|صادر|مكتمل/.test(st) ? "ok" : /مرفوض|ملغ/.test(st) ? "rejected" : "unknown";
+function sehaVerdictPage(res, r) {
+  if (res.error) return { kind: "error", st: String(res.error) };
+  if (!res.rows?.length) return { kind: "missing" };
+  const headers = (res.headers || []).map(String);
+  let si = headers.findIndex(h => /حالة الطلب|^الحالة/.test(h)); if (si < 0) si = headers.findIndex(h => /حال/.test(h) && !/الدفع/.test(h));
+  const rows = res.rows.map((c, i) => ({ cells: (c || []).map(String), det: String(res.details?.[i]?.text || "") }));
+  const psl = String(r.sehaRef || "").trim().toUpperCase();
+  const pr = Number.isInteger(res.pslRow) ? rows[res.pslRow] : psl ? rows.find(z => z.cells.some(v => v.trim().toUpperCase() === psl)) : null;
+  if (pr) { const st = si >= 0 ? pr.cells[si] : pr.cells.join(" "); return { kind: sehaKind(st), st }; }
+  const withDet = rows.filter(z => z.det && leaveDatesIn(z.det).length);
+  if (!withDet.length) return { kind: "unknown" };
+  const m = ourDates(r).length ? withDet.find(z => sameLeave(z.det, r)) : null;
+  if (!m) return rows.length > withDet.length ? { kind: "unknown" } : { kind: "missing" };
+  const st = si >= 0 ? m.cells[si] : (m.det.match(/(بانتظار[^\s]*\s*\S+|معاد[^\s]*\s*\S+|مدقق\S*|معتمد\S*)/) || [])[0] || "";
+  return { kind: sehaKind(st || m.det), st };
+}
+let sstBusy = false;
+async function sehaCheckRow(x) {
+  if (!x?.idNumber) return toast("ما فيه رقم هوية في الطلب");
+  if (!extVersion || vnum(extVersion) < vnum("1.13.0")) return sehaFind(x);              // أداة قديمة/مو موجودة: نفتح البحث في صحة مثل قبل
+  if (sstBusy) return toast("فيه بحث شغّال في صحة — انتظره يخلص");
+  sstBusy = true; SST.set(x.id, { k: "busy", at: Date.now() }); renderDone();
+  toast(`أبحث عن ${x.patientName} في صحة (حساب ${SEHA_ACCOUNTS[x.branch]?.key || "الفرع"})…`);
+  try {
+    const res = await sehaStatusOnce(String(x.idNumber), SEHA_ACCOUNTS[x.branch] || null, x.patientName || "", x.ref || "", true, String(x.sehaRef || "").trim());
+    const v = sehaVerdictPage(res, x);
+    SST.set(x.id, { k: v.kind, st: v.st || "", at: Date.now() }); sstSave();
+    (S.sehaSearched ||= new Set()).add(x.id); syncSehaBtns();
+    if (v.kind === "error") toast(/login/.test(v.st) ? "سجّل دخول صحة في هالجهاز وجرّب مرة ثانية" : /timeout/.test(v.st) ? "صحة ما ردّت — تأكد إنها مفتوحة وجرّب مرة ثانية" : "تعذّر الفحص: " + v.st);
+    else if (v.kind === "unknown") { toast("ما اتضحت حالتها — فتحت لك البحث في صحة تشوفها بنفسك"); sehaFind(x); }
+  } catch (e) { console.warn(e); SST.set(x.id, { k: "error", st: String(e?.message || e), at: Date.now() }); }
+  finally { sstBusy = false; renderDone(); }
+}
+const doneById = id => S.done.find(r => r.id === id) || gServer.find(r => r.id === id) || (S.pin?.id === id ? S.pin : null);
+async function sehaBack(x) {
+  if (!confirm(`«${x.patientName}» ما انلقت في صحة.\nترجّعها من «تم الرفع» إلى «في الانتظار»؟`)) return;
+  try { await api.undoDone(x.id); dropFromDone(x); SST.delete(x.id); sstSave(); renderCounts(); renderDone(); toast(`رجع ${x.patientName} إلى «في الانتظار»`); }
+  catch (e) { console.error(e); toast("ما تم الحفظ — تأكد من الاتصال"); }
+}
+
+function sehaRowClick(e) {
+  const f = e.target.closest("[data-sfind],[data-sremind],[data-sok],[data-sback]"); if (!f) return false;
+  e.stopPropagation();
+  const id = f.dataset.sfind || f.dataset.sremind || f.dataset.sok || f.dataset.sback, x = doneById(id); if (!x) return true;
+  if (f.dataset.sfind) sehaCheckRow(x);
+  else if (f.dataset.sremind) sehaSend(x, false, f);
+  else if (f.dataset.sok) sehaSend(x, true, f);
+  else sehaBack(x);
+  return true;
+}
+/* ---------- (15/12) المهملات: وحدة لكل الفروع، تتحمّل بس لما تفتح التبويب ---------- */
+const TRASH_R = { other_hospital: "من مستشفى ثاني", dupe: "طلب مكرر", wrong: "صورة/بيانات غلط", other: "سبب ثاني" };
+const TRASH_DAYS = 15;
+S.trash = null; S.trashAt = 0;
+async function loadTrash(force) {
+  if (!force && S.trash && Date.now() - S.trashAt < 120000) return renderTrash();
+  if (!S.trash) $("#lTrash").innerHTML = '<div class="empty">جاري التحميل…</div>';
+  try { S.trash = await api.loadTrash(); S.trashAt = Date.now(); }
+  catch (e) { console.error(e); if (!S.trash) { $("#lTrash").innerHTML = `<div class="empty"><b>تعذّر تحميل المهملات</b>${esc(e.code || e.message || "")}</div>`; return; } }
+  renderTrash();
+}
+function renderTrash() {
+  const list = (S.trash || []).filter(match);
+  $("#cTrash").textContent = list.length; setTc("#tTrash", (S.trash || []).length); $("#tTrash").hidden = !S.trash;
+  $("#lTrash").innerHTML = list.length ? list.map(x => {
+    const left = Math.max(0, Math.ceil((x.trashAt + TRASH_DAYS * 864e5 - Date.now()) / 864e5));
+    return `<div class="row t trow" data-tid="${esc(x.id)}">
+      <div class="c-nm"><div class="nm">${esc(x.patientName)}<span class="chip">${esc(typeName(x.type))}</span></div>${x.trashNote ? `<div class="hold-note">${esc(x.trashNote)}</div>` : ""}</div>
+      <div class="c-id">${esc(x.idNumber)}</div>
+      <div class="c-doc">${esc(branchName(x.branch))}</div>
+      <div class="c-dt"><span class="rsn">${esc(TRASH_R[x.trashReason] || x.trashReason || "")}</span></div>
+      <div class="c-age">${esc(timeAgo(x.trashAt))}${x.trashBy ? " · " + esc(x.trashBy) : ""}<br><small>تنمسح بعد ${arNum(left)} ${left === 1 ? "يوم" : "يوم"}</small></div>
+      <div class="c-act"><div class="quick-row"><button class="quick" data-untrash="${esc(x.id)}">استرجاع</button></div></div>
+    </div>`;
+  }).join("") : `<div class="empty"><b>${S.q ? "لا نتائج مطابقة" : "المهملات فاضية"}</b>${S.q ? "" : "أي طلب مو لنا انقله هنا من زر 🗑 جنبه"}</div>`;
+}
+let trashId = null, trashReason = null;
+function openTrash(id) {
+  const x = liveReq(id); if (!x) return toast("هالطلب ما عاد في الانتظار");
+  if (openByOther(x)) return toast(`🔒 هالمراجع مفتوح عند ${openByOther(x)}`);
+  trashId = id; trashReason = null; $("#trNote").value = "";
+  $("#trWho").textContent = `${x.patientName} — ${x.idNumber || ""} · ${branchName(x.branch)} · ${typeName(x.type)}`;
+  document.querySelectorAll("#trReasons button").forEach(b => b.setAttribute("aria-pressed", "false"));
+  $("#trashModal").hidden = false;
+}
+$("#trReasons").onclick = e => { const b = e.target.closest("[data-r]"); if (!b) return; trashReason = b.dataset.r; document.querySelectorAll("#trReasons button").forEach(z => z.setAttribute("aria-pressed", String(z === b))); };
+$("#trCancel").onclick = () => { $("#trashModal").hidden = true; trashId = null; };
+$("#trGo").onclick = async () => {
+  const id = trashId, note = $("#trNote").value.trim();
+  if (!trashReason && !note) { $("#trNote").focus(); return toast("اختر السبب أو اكتبه"); }
+  const reason = trashReason || "other", by = myName();
+  const x = liveReq(id); $("#trashModal").hidden = true; trashId = null; if (!x) return;
+  myLocks.delete(id);
+  S.pending = S.pending.filter(r => r.id !== id); S.held = S.held.filter(r => r.id !== id);
+  if (S.openId === id) closeDrawer();
+  renderCounts(); renderPending(); renderHeld(); postQueue();
+  try {
+    await api.markTrash(id, reason, note, by);
+    if (S.trash) { S.trash.unshift({ ...x, status: "trash", trashReason: reason, trashNote: note, trashAt: Date.now(), trashBy: by }); renderTrash(); }
+    toast(`${x.patientName} انتقل للمهملات`, "تراجع", () => untrashReq(id, true));
+  } catch (e) {
+    console.error(e);
+    if (e?.code === "already_done") { toast(`ما انتقل — هالطلب رفعه ${e.by || "موظف ثاني"}`); loadDone(true); return; }
+    toast("ما تم الحفظ — تأكد من الاتصال");
+    (x.status === "held" ? S.held : S.pending).push(x); renderCounts(); renderPending(); renderHeld(); postQueue();
+  }
+};
+async function untrashReq(id, quiet) {
+  try {
+    await api.untrash(id);
+    if (S.trash) { S.trash = S.trash.filter(r => r.id !== id); renderTrash(); }
+    if (!quiet) toast("رجع الطلب إلى «في الانتظار»");
+  } catch (e) { console.error(e); toast("ما تم الحفظ — تأكد من الاتصال"); }
+}
+$("#lTrash").addEventListener("click", e => { const u = e.target.closest("[data-untrash]"); if (u) { e.stopPropagation(); untrashReq(u.dataset.untrash); } });
 let doneSeq = 0;
 async function loadDone(reset) {
   const seq = ++doneSeq, b = S.branch, t = S.type;
@@ -1000,47 +1240,100 @@ async function loadDone(reset) {
 
 $("#q").addEventListener("input", e => { S.q = e.target.value.trim(); renderPending(); renderHeld(); renderDone(); globalSearch(); });
 
-/* ---------- بحث في كل الفروع: يطلع فوق القوائم، والضغط يفتح الطلب في فرعه ونوعه ---------- */
+/* ---------- (15/12) البحث: أول ما تكتب التبويبات تختفي ويطلع جدول واحد من كل الحالات وكل الفروع ----------
+   المحمّل عندنا على طول، والقديم من قاعدة البيانات (هوية/جوال/رقم طلب/بداية الاسم — مثل قبل) */
 let gSeq = 0, gTimer = 0, gServer = [];
 function globalSearch() {
   clearTimeout(gTimer);
-  const q = S.q; if (!q || q.length < 3) { $("#gres").hidden = true; gServer = []; return; }
-  renderGlobal();                                                        // المحمّل عندنا على طول
-  gTimer = setTimeout(async () => {                                      // والقديم من قاعدة البيانات (هوية/جوال/رقم طلب)
+  const q = S.q;
+  document.body.classList.toggle("searching", q.length >= 2);
+  if (q.length < 2) { $("#gres").hidden = true; gServer = []; return; }
+  renderGlobal();
+  if (q.length < 3) return;
+  gTimer = setTimeout(async () => {
     const seq = ++gSeq;
-    try { const r = await api.searchAll?.(q) || []; if (seq !== gSeq || q !== S.q) return; gServer = r; renderGlobal(); } catch (e) { console.warn(e); }
+    try { const r = await api.searchAll?.(q) || []; if (seq !== gSeq || q !== S.q) return; gServer = r; renderGlobal(); autoOpenExact(); } catch (e) { console.warn(e); }
   }, 350);
 }
-const STATUS_AR = { pending: "بالانتظار", held: "معلّق", done: "تم الرفع" };
-function renderGlobal() {
-  if (!S.q || S.q.length < 3) { $("#gres").hidden = true; return; }
+const STATUS_AR = { pending: "بالانتظار", held: "معلّق", done: "تم الرفع", trash: "المهملات" };
+const hl = v => { const t = String(v ?? ""), q = S.q.trim(); if (!q) return esc(t); const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? esc(t) : esc(t.slice(0, i)) + `<mark class="hl">${esc(t.slice(i, i + q.length))}</mark>` + esc(t.slice(i + q.length)); };
+function gList() {
   const all = new Map();
-  for (const x of [...S.pending, ...S.held, ...S.done, ...gServer]) if (match(x)) all.set(x.id, x);
-  const list = [...all.values()].sort((a, b) => ({ pending: 0, held: 1, done: 2 }[a.status] - { pending: 0, held: 1, done: 2 }[b.status]) || (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 30);
-  const here = list.filter(x => x.branch === S.branch && x.type === S.type).length;
-  $("#gres").hidden = false;
-  $("#gres").innerHTML = `<h3>🔎 نتائج البحث في كل الفروع <small>${list.length ? list.length + " طلب" + (here < list.length ? ` — ${list.length - here} في فروع/أنواع ثانية` : "") : ""}</small></h3>`
-    + (list.length ? list.map(x => `<button class="gi" data-gid="${esc(x.id)}"><b>${esc(x.patientName)}</b><span class="st ${x.status}">${STATUS_AR[x.status] || ""}</span>
-      <span class="mt"><span>${esc(branchName(x.branch))}</span><span>${esc(typeName(x.type))}</span><span class="id">${esc(x.idNumber)}</span><span>${esc(x.ref || "")}</span><span>${esc(dates(x))}</span>${x.status === "done" && x.doneAt ? `<span>رُفع ${esc(timeAgo(x.doneAt))}${x.doneBy ? " — " + esc(x.doneBy) : ""}</span>` : ""}</span></button>`).join("")
-      : `<div class="empty" style="padding:10px 0"><b>ما فيه طلب بهالبحث</b>للمرفوع القديم اكتب رقم الهوية أو الجوال أو رقم الطلب كامل، أو بداية الاسم</div>`);
+  for (const x of [...S.pending, ...S.held, ...S.done, ...(S.trash || []), ...gServer]) if (match(x)) all.set(x.id, x);
+  return [...all.values()].sort((a, b) => ({ pending: 0, held: 1, done: 2, trash: 3 }[a.status] ?? 4) - ({ pending: 0, held: 1, done: 2, trash: 3 }[b.status] ?? 4) || (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 40);
 }
-$("#q").addEventListener("keydown", e => { if (e.key === "Enter") { const all = $("#gres").querySelectorAll("[data-gid]"); if (all.length === 1) all[0].click(); } });   // نتيجة وحدة → Enter يفتحها
-$("#gres").addEventListener("click", e => {
-  const b = e.target.closest("[data-gid]"); if (!b) return;
-  const x = [...S.pending, ...S.held, ...S.done, ...gServer].find(r => r.id === b.dataset.gid); if (!x) return;
+function renderGlobal() {
+  if (!S.q || S.q.length < 2) { $("#gres").hidden = true; return; }
+  const list = gList(), here = x => x.branch === S.branch && x.type === S.type;
+  const cnt = k => list.filter(x => x.status === k).length, other = list.filter(x => !here(x)).length;
+  $("#gres").hidden = false;
+  $("#gres").innerHTML = `<div class="gr-head"><b>نتائج «${esc(S.q)}» — ${arNum(list.length)} طلب</b>
+      ${cnt("pending") ? `<span class="sumc st2 pending">بالانتظار ${arNum(cnt("pending"))}</span>` : ""}${cnt("held") ? `<span class="sumc st2 held">معلّق ${arNum(cnt("held"))}</span>` : ""}${cnt("done") ? `<span class="sumc st2 done">تم الرفع ${arNum(cnt("done"))}</span>` : ""}${cnt("trash") ? `<span class="sumc st2 trash">المهملات ${arNum(cnt("trash"))}</span>` : ""}${other ? `<span class="sumc st2 other">فرع/نوع ثاني ${arNum(other)}</span>` : ""}
+      <button class="gx" id="gx">إلغاء البحث ✕</button></div>`
+    + (list.length ? `<div class="thead g"><span>المراجع</span><span>الهوية</span><span>الطبيب</span><span>الإجازة</span><span>الحالة</span><span>إجراء</span></div>` + list.map(x => {
+      const id = esc(x.id), h = here(x), sk = SST.get(x.id)?.k;
+      const st = !h ? `<span class="st2 other">${esc(branchName(x.branch).replace(/^سابا\s+/, ""))} · ${esc(typeName(x.type))} · ${STATUS_AR[x.status] || ""}</span>`
+        : x.status === "pending" ? `<span class="st2 pending">${isFix(x) ? "تعديل تاريخ" : "بالانتظار"} · ${esc(timeAgo(x.createdAt))}</span>`
+        : x.status === "held" ? `<span class="st2 held">معلّق · ${esc(holdName(x.holdReason))}</span>`
+        : x.status === "done" ? `<span class="st2 done">تم الرفع${sk && SST_AR[sk] && sk !== "busy" ? " · " + SST_AR[sk] : ""}</span>`
+        : `<span class="st2 trash">المهملات</span>`;
+      const act = !h && x.status !== "trash" ? `<button class="quick go" data-gid="${id}">انتقل للفرع</button>`
+        : x.status === "pending" ? (isFix(x) ? `<button class="quick" data-gopen="${id}">أكّد التاريخ</button>` : `<button class="quick" data-quick="${id}">${CHECK}تم الرفع</button>`)
+        : x.status === "held" ? `<button class="quick ghost" data-unhold="${id}">إرجاع</button>`
+        : x.status === "done" ? `<button class="quick s-find" data-sfind="${id}">بحث في صحة</button>`
+        : `<button class="quick" data-untrash="${id}">استرجاع</button>`;
+      return `<div class="row g" data-gid="${id}" role="button" tabindex="0">
+        <div class="c-nm"><div class="nm">${hl(x.patientName)}</div><div class="hold-note" style="color:var(--muted)">${hl(x.ref || "")}${x.type === "companion" && x.companionName ? " · مرافق: " + hl(x.companionName) : ""}</div></div>
+        <div class="c-id">${hl(x.idNumber)}</div><div class="c-doc">${esc(shownDoctor(x))}</div><div class="c-dt">${esc(dates(x))}</div>
+        <div class="c-st">${st}</div><div class="c-act"><div class="quick-row">${act}</div></div></div>`;
+    }).join("")
+      : `<div class="empty" style="padding:14px 0"><b>ما فيه طلب بهالبحث</b>للمرفوع القديم اكتب رقم الهوية أو الجوال أو رقم الطلب كامل، أو بداية الاسم</div>`);
+}
+// رقم هوية أو رقم طلب كامل وطلع طلب واحد بس → يفتح على طول (مرة وحدة لنفس البحث)
+function autoOpenExact() {
+  const t = latinDigits(S.q).trim().toUpperCase().replace(/\s+/g, "");
+  if (!/^[12]\d{9}$/.test(t) && !/^SB-?[A-Z0-9]{5}$/.test(t)) return;
+  const list = gList(); if (list.length !== 1 || S.autoOpened === t || list[0].status === "trash") return;
+  S.autoOpened = t; openFromSearch(list[0]);
+}
+function openFromSearch(x) {
+  if (x.status === "trash") { clearSearch(); document.querySelector('.lane-switch button[data-lane="trash"]')?.click(); return; }
   S.pin = x.status === "done" ? x : null;                                    // المرفوع القديم: يثبت في قائمة «تم الرفع» عشان يفتح
   const lane = x.status === "done" ? "done" : x.status === "held" ? "held" : isFix(x) ? "fix" : "pending";
   select(x.branch, x.type);
   if (S.pin && !S.done.some(r => r.id === x.id)) { S.done = [x, ...S.done]; renderDone(); }
   document.querySelector(`.lane-switch button[data-lane="${lane}"]`)?.click();
   openDrawer(x.id);
+}
+function clearSearch() { $("#q").value = ""; S.q = ""; S.autoOpened = ""; document.body.classList.remove("searching"); $("#gres").hidden = true; gServer = []; renderPending(); renderHeld(); renderDone(); if (S.trash) renderTrash(); }
+$("#q").addEventListener("keydown", e => { if (e.key === "Enter") { const l = gList(); if (l.length === 1) openFromSearch(l[0]); } if (e.key === "Escape" && S.q) clearSearch(); });   // نتيجة وحدة → Enter يفتحها
+$("#gres").addEventListener("click", async e => {
+  if (e.target.closest("#gx")) return clearSearch();
+  if (sehaRowClick(e)) { setTimeout(renderGlobal, 50); return; }
+  const q = e.target.closest("[data-quick]");
+  if (q) { e.stopPropagation(); await markDone(q.dataset.quick); return renderGlobal(); }
+  const u = e.target.closest("[data-unhold]");
+  if (u) { e.stopPropagation(); await unholdRequest(u.dataset.unhold); return renderGlobal(); }
+  const t = e.target.closest("[data-untrash]");
+  if (t) { e.stopPropagation(); await untrashReq(t.dataset.untrash); gServer = gServer.filter(r => r.id !== t.dataset.untrash); return renderGlobal(); }
+  const b = e.target.closest("[data-gid],[data-gopen]"); if (!b) return;
+  const id = b.dataset.gid || b.dataset.gopen;
+  const x = [...S.pending, ...S.held, ...S.done, ...(S.trash || []), ...gServer].find(r => r.id === id); if (!x) return;
+  openFromSearch(x);
 });
+$("#gres").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.classList.contains("row")) e.target.click(); });
 document.querySelector(".lane-switch").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll(".lane-switch button").forEach(x => x.classList.toggle("on", x === b));
   $("#lanes").dataset.show = b.dataset.lane;
+  $("#dayf").hidden = b.dataset.lane !== "done";
+  if (b.dataset.lane === "trash") loadTrash();
 };
 $("#lanes").addEventListener("click", e => {
+  if (e.target.closest(".l-trash")) return;                                     // المهملات لها معالجها
+  if (sehaRowClick(e)) return;
+  const tr = e.target.closest("[data-trash]");
+  if (tr) { e.stopPropagation(); return openTrash(tr.dataset.trash); }
   const w = e.target.closest("[data-wa]");
   if (w) { e.stopPropagation(); return openWa(w.dataset.wa); }
   const q = e.target.closest("[data-quick]");
@@ -1301,6 +1594,7 @@ async function unholdRequest(id, quiet) {
   catch (e) { console.error(e); toast("ما تم الحفظ — تأكد من الاتصال"); }
 }
 $("#dUnhold").onclick = () => S.openId && unholdRequest(S.openId);
+$("#dTrash").onclick = () => S.openId && openTrash(S.openId);
 
 /* ---------- إرجاع طلب «تم الرفع» إلى معلّق أو انتظار ---------- */
 function dropFromDone(x) {

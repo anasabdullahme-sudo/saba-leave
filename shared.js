@@ -987,6 +987,25 @@ async function liveBackend(role) {
       if (cur.data()?.status !== "held") return;
       tx.update(ref, { status: "pending", holdReason: null, holdNote: null, heldAt: null, heldBy: null });
     }),
+    /* (15/12) المهملات: طلبات مو لنا (إجازة من مستشفى ثاني/مكرر/غلط). تطلع من القائمة المباشرة (صفر قراءات)،
+       ما ينرسل للمراجع شي، والبوت يمسحها بعد 15 يوم. المرفوع ما ينقل للمهملات */
+    markTrash: (id, reason, note, by) => FS.runTransaction(db, async tx => {
+      const ref = FS.doc(col, id), cur = await tx.get(ref);
+      if (!cur.exists()) throw Object.assign(new Error("gone"), { code: "gone" });
+      if (cur.data().status === "done") throw Object.assign(new Error("already_done"), { code: "already_done", by: cur.data().doneBy });
+      tx.update(ref, { status: "trash", trashReason: reason, trashNote: note || "", trashAt: FS.serverTimestamp(), trashBy: by || "", openedBy: "", openedAt: null });
+    }),
+    untrash: id => FS.runTransaction(db, async tx => {
+      const ref = FS.doc(col, id), cur = await tx.get(ref);
+      if (cur.data()?.status !== "trash") return false;
+      tx.update(ref, { status: "pending", trashReason: null, trashNote: null, trashAt: null, trashBy: null, holdReason: null, holdNote: null, heldAt: null, heldBy: null });
+      return true;
+    }),
+    // تتحمّل بس لما الموظف يفتح تبويب المهملات (قراءة لكل طلب فيها — عادة قليلة)
+    async loadTrash() {
+      const s = await FS.getDocs(FS.query(col, FS.where("status", "==", "trash")));
+      return s.docs.map(d => ({ ...toObj(d), trashAt: d.data().trashAt?.toMillis?.() ?? Date.now() })).sort((a, b) => b.trashAt - a.trashAt);
+    },
     update: (id, patch) => FS.updateDoc(FS.doc(col, id), patch),
     async imageUrl(path) {
       if (String(path).startsWith("fs:")) {
@@ -1227,6 +1246,9 @@ function demoBackend() {
     async undoDone(id) { const l = load(); const x = l.find(r => r.id === id); if (x) { x.status = "pending"; x.doneAt = null; x.doneBy = null; x.reopenN = (x.reopenN || 0) + 1; } save(l); },
     async markHeld(id, reason, note, by) { const l = load(); const x = l.find(r => r.id === id); if (x?.status === "done") throw Object.assign(new Error("already_done"), { code: "already_done", by: x.doneBy }); if (x) Object.assign(x, { status: "held", holdReason: reason, holdNote: note || "", heldAt: Date.now(), heldBy: by }); save(l); },
     async unhold(id) { const l = load(); const x = l.find(r => r.id === id); if (x) Object.assign(x, { status: "pending", holdReason: null, holdNote: null, heldAt: null, heldBy: null }); save(l); },
+    async markTrash(id, reason, note, by) { const l = load(); const x = l.find(r => r.id === id); if (x?.status === "done") throw Object.assign(new Error("already_done"), { code: "already_done", by: x.doneBy }); if (x) Object.assign(x, { status: "trash", trashReason: reason, trashNote: note || "", trashAt: Date.now(), trashBy: by || "", openedBy: "", openedAt: null }); save(l); },
+    async untrash(id) { const l = load(); const x = l.find(r => r.id === id); if (x?.status !== "trash") return false; Object.assign(x, { status: "pending", trashReason: null, trashNote: null, trashAt: null, trashBy: null, holdReason: null, holdNote: null, heldAt: null, heldBy: null }); save(l); return true; },
+    async loadTrash() { return (load() || []).filter(x => x.status === "trash").sort((a, b) => b.trashAt - a.trashAt); },
     async update(id, patch) { const l = load(); const x = l.find(r => r.id === id); if (x) Object.assign(x, patch); save(l); },
     imageUrl: async path => path,
     async sendWa(data) { const id = "wa" + Date.now(); api._wa = { ...data, sendStatus: "queued" }; setTimeout(() => { api._wa = { ...api._wa, sendStatus: "sent" }; }, 1500); return id; },
