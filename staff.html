@@ -124,6 +124,7 @@ main{max-width:1320px;margin:0 auto;padding:30px 22px 60px}
 .quick.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
 .quick.ghost:hover{background:#FFF1DC;color:#9A5B00;border-color:#F3D3A2}
 .btn-row{display:grid;grid-template-columns:1fr auto;gap:8px}
+.seha-row{flex-wrap:wrap}.seha-row .btn{flex:1 1 30%;min-width:120px;font-size:14px;padding-inline:8px}.seha-row .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn-hold{background:#FFF7EA;color:#9A5B00;border:1px solid #F3D3A2}
 .btn-hold:hover{background:#FFEFD6}
 .hold-box{border:1px solid #F3D3A2;background:#FFFBF4;border-radius:14px;padding:12px;display:grid;gap:10px}
@@ -314,7 +315,6 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
       <span id="demoPill" class="demo-pill" hidden>وضع تجريبي</span>
       <span class="who" id="who" title="اسم هالجهاز"></span>
       <button class="bot-pill team" data-team="anas" title="أرسل رسالة أو ملف لأنس على الواتساب">💬 أنس</button>
-      <button class="bot-pill team" id="inqBtn" title="استفسارات المراجعين على الواتساب (تتحمّل لما تضغط — توفير قراءات)">💬 الاستفسارات</button>
       <button class="bot-pill team" id="inBtn" title="ملفات أرسلها أنس للبوت">📥 الوارد<b id="inN" hidden></b></button>
       <button class="bot-pill" id="botPill" title="بوت الواتساب لطلبات التعديل"><i></i><span>واتساب</span></button>
       <button class="admin-btn" id="btnClean" hidden>تنظيف الصور</button>
@@ -332,18 +332,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
     </div>
     <div class="lane-switch"><button class="on" data-lane="pending">في الانتظار</button><button data-lane="fix">تعديل تاريخ</button><button data-lane="held">معلّق</button><button data-lane="done">تم الرفع</button></div>
     <section class="gres" id="gres" hidden></section>
-    <aside id="inqBox" hidden></aside>
     <style>
-      #inqBox{position:fixed;left:12px;top:132px;width:270px;max-height:calc(100vh - 160px);overflow:auto;z-index:40;background:#fff;border:2px solid #E59A1A;border-radius:12px;box-shadow:0 6px 22px rgba(0,0,0,.12);font-size:13px}
-      #inqBox .ih{position:sticky;top:0;background:#FFF3DE;padding:8px 10px;font-weight:800;cursor:pointer;display:flex;justify-content:space-between;align-items:center}
-      #inqBox.min .il{display:none}
-      #inqBox .ir{display:flex;align-items:center;gap:6px;padding:6px 8px;border-top:1px solid #f1e6d2}
-      #inqBox .in{flex:1;min-width:0}
-      #inqBox .in b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      #inqBox .in small{color:#667}
-      #inqBox .ib{border:0;background:#EEF6FC;border-radius:8px;padding:5px 7px;cursor:pointer;font-size:14px;line-height:1}
-      #inqBox .ib:disabled{opacity:.5;cursor:default}
-      #inqBox .st{font-size:11px;padding:1px 6px;border-radius:9px;background:#FDEBD0;color:#9a5b00;margin-inline-start:4px}
     </style>
 
     <div class="lanes" id="lanes" data-show="pending">
@@ -396,6 +385,11 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
       <div class="btn-row" id="dDoneActions" hidden>
         <button class="btn btn-hold" id="dRehold">إرجاع إلى معلّق</button>
         <button class="btn btn-ghost" id="dRepend">إرجاع للانتظار</button>
+      </div>
+      <div class="btn-row seha-row" id="dSehaActions" hidden>
+        <button class="btn btn-ghost" id="dFind">🔍 بحث في صحة</button>
+        <button class="btn btn-ghost" id="dRemind" disabled>🔔 تذكير الطبيب</button>
+        <button class="btn btn-ghost" id="dInSeha" disabled>✅ «إجازتك في صحتي»</button>
       </div>
       <button class="btn btn-fix" id="dFix" style="width:100%"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>طلب تعديل من المريض (واتساب)</span></button>
       <button class="btn btn-ghost" id="dWa" style="width:100%">💬 واتساب للمراجع (رسالة أو ملف)</button>
@@ -557,91 +551,37 @@ autoUpdate(() => !!S.openId || !!(S.sehaBusy && S.sehaBusy.size) || !!document.q
    «🔍 افتح في صحة» = الأداة (نسخة التجربة) تبدّل لحساب الفرع في تبويب صحة المفتوح، تفتح الإجازات المرضية، تكتب الهوية وتضغط بحث.
    «🔔 ذكّر الطبيب» = البوت يرسل تذكير للطبيب (يدوي — بعد ما يتأكد الموظف إنها مرفوعة وبانتظار الطبيب)
    «✅ أكّد للمراجع» = رسالة واتساب للمراجع إنها مرفوعة ومدقّقة ويلقاها في صحتي. الزرين يتفعّلون بعد 🔍 */
-const TEST_MODE = true;   // (7/12) الاستفسارات صارت للكل (كانت تجربة بـ ?test=1)
-const INQ_HIDE = "saba_inq_hide";
-const inqHidden = () => { try { return JSON.parse(localStorage.getItem(INQ_HIDE) || "{}"); } catch { return {}; } };
-const msOf = v => typeof v === "number" ? v : v?.toMillis?.() || 0;
-// (10/12) المصدر: اللي تحمّل بزر «💬 الاستفسارات» + الطلبات المعلّقة/المنتظرة اللي عندنا أصلاً من القائمة المباشرة (بدون قراءات زيادة)
-function inqSrc() {
-  const m = new Map((S.inqWa || []).map(x => [x.id, x]));
-  for (const x of [...(S.held || []), ...(S.pending || [])]) {
-    const old = m.get(x.id);
-    if (x.inquiryAt || old) m.set(x.id, { ...(old || {}), ...x, inquiryAt: msOf(x.inquiryAt) || old?.inquiryAt || 0, inqHandledAt: msOf(x.inqHandledAt) || old?.inqHandledAt || 0 });
-  }
-  // كان «تم الرفع» وقت التحميل ورجع للانتظار/التعليق → الحالة الحية هي اللي تمشي (فوق)؛ ولو انرفع بعد التحميل نشيله من الحالة القديمة
-  return [...m.values()];
+/* (14/12) قائمة «💬 الاستفسارات» انشالت — البوت يرد على المراجعين ويتأكد من صحة بنفسه.
+   بدالها: في نافذة أي طلب «تم الرفع» ثلاث أزرار: 🔍 بحث في صحة · 🔔 تذكير الطبيب · ✅ «إجازتك في صحتي» (الأخيرين بعد البحث) */
+function sehaFind(x) {
+  if (!x?.idNumber) return toast("ما فيه رقم هوية في الطلب");
+  if (!extVersion) return toast("أداة «موظفين ← صحة» مو شغّالة في هالجهاز — ثبّتها/فعّلها من كروم وحدّث الصفحة");
+  if (vnum(extVersion) < vnum("1.11.0")) return toast(`الأداة في هالجهاز نسختها ${extVersion} — البحث يحتاج 1.11.0. حدّثها من chrome://extensions (زر Update)`);
+  const acc = SEHA_ACCOUNTS[x.branch] || null;
+  (S.sehaSearched ||= new Set()).add(x.id); syncSehaBtns();
+  window.postMessage({ type: "SABA_SEHA_SEARCH", id: String(x.idNumber), account: acc, ref: x.ref || "", name: x.patientName || "", at: Date.now() }, location.origin);
+  toast(`أفتح الطلب في صحة (حساب ${acc ? acc.key : "الفرع"})…`);
 }
-function inqList() {
-  // الاستفسار مربوط برقم الطلب نفسه (البوت يحطه على الطلب اللي ذكر رقمه، أو آخر طلب للمراجع) — ونحسبه بس لو جا بعد ما صار الطلب بحالته الحين:
-  // «تم الرفع» من ٨ ساعات وأكثر وسأل بعد الرفع · أو «معلّق» وسأل بعد التعليق. طلب قديم مدقّق ما يختلط بطلب جديد
-  const now = Date.now(), H = inqHidden();
-  return inqSrc().filter(x => {
-    if (!x.inquiryAt || H[x.id] >= x.inquiryAt || x.inqHandledAt >= x.inquiryAt) return false;   // (7/12) انرسل تأكيد/تذكير → يختفي عند الكل
-    if (x.status === "done") return x.doneAt && now - x.doneAt >= 8 * 3600e3 && x.inquiryAt > x.doneAt;
-    if (x.status === "held") return x.inquiryAt > (x.heldAt || x.createdAt || 0);
-    return false;
-  }).sort((a, b) => b.inquiryAt - a.inquiryAt);
-}
-const INQ_MIN = "saba_inq_min";
-function renderInq() {
-  const box = $("#inqBox"); if (!box) return;
-  const L = inqList(); box.hidden = !L.length;
-  const min = localStorage.getItem(INQ_MIN) === "1";
-  document.body.style.paddingLeft = L.length && !min && innerWidth > 1100 ? "290px" : "";      // القوائم ما تنغطى تحت القائمة الجانبية
-  if (!L.length) { box.innerHTML = ""; return; }
-  box.classList.toggle("min", min);
-  box.innerHTML = `<div class="ih" data-inq-tog="1"><span>💬 استفسارات (${L.length})</span><span><button class="ib" data-inq-ref="1" title="${S.inqAt ? "آخر تحديث " + timeAgo(S.inqAt) + " — " : ""}حدّث القائمة">↻</button> ${box.classList.contains("min") ? "▸" : "▾"}</span></div><div class="il">` + L.map(x => `
-    <div class="ir">
-      <div class="in"><b title="${esc(x.patientName || "")}">${esc(x.patientName || "—")}</b>
-        <small>${esc(x.ref || "")} · ${esc(branchName(x.branch))}${x.status === "held" ? '<span class="st">معلّق</span>' : ""} · سأل ${timeAgo(x.inquiryAt)}</small></div>
-      <button class="ib" title="افتح في صحة (يبحث بالهوية)" data-inq-seha="${esc(x.id)}">🔍</button>
-      ${x.status === "done" ? (lk => `<button class="ib" title="${lk ? "اضغط 🔍 أول" : "ذكّر الطبيب يعتمدها"}" data-inq-remind="${esc(x.id)}"${lk ? " disabled" : ""}>🔔</button><button class="ib" title="${lk ? "اضغط 🔍 أول" : "أكّد للمراجع إنها مرفوعة ومدقّقة (واتساب)"}" data-inq-ok="${esc(x.id)}"${lk ? " disabled" : ""}>✅</button>`)(!S.inqSearched?.has(x.id)) : ""}
-      <button class="ib" title="إخفاء" data-inq-hide="${esc(x.id)}">✕</button>
-    </div>`).join("") + `</div>`;
-}
-let inqLoading = false;
-async function loadInq(show) {
-  if (inqLoading || !api.loadInquiries) return; inqLoading = true;
-  const b = $("#inqBtn"); if (b) { b.disabled = true; b.textContent = "⏳ الاستفسارات"; }
+async function sehaSend(x, ok, b) {
+  const first = String(x.patientName || "").trim().split(/\s+/)[0] || "";
+  const text = ok ? `✅ هلا${first ? " " + first : ""}، إجازتك${x.ref ? ` (رقم الطلب ${x.ref})` : ""} مرفوعة ومدقّقة على منصة صحة 🌷\nتقدر تدخل على تطبيق «صحتي» وتلقاها في قسم الإجازات المرضية.` : "تذكير الطبيب";
+  b.disabled = true; const old = b.innerHTML; b.textContent = "⏳ يرسل…";
   try {
-    S.inqWa = await api.loadInquiries(); S.inqAt = Date.now();
-    localStorage.setItem(INQ_MIN, "0"); renderInq();
-    if (show) toast(inqList().length ? `💬 ${inqList().length} استفسار يحتاج متابعة` : "✓ ما فيه استفسارات تحتاج متابعة");
-  } catch (err) { console.warn("inquiries", err); toast("ما قدرت أجيب الاستفسارات (تأكد من الاتصال)"); }
-  finally { inqLoading = false; if (b) { b.disabled = false; b.textContent = "💬 الاستفسارات"; } }
+    const id = await api.sendWa({ reqId: (ok ? "ok:" : "doc:") + x.id, text, by: myName() });
+    const un = api.watchWa(id, st => {
+      if (st?.sendStatus === "sent") { un?.(); b.textContent = "✓ انرسل"; toast(ok ? "✓ انرسل للمراجع إنها في صحتي" : "✓ انرسل التذكير للطبيب"); }
+      if (st?.sendStatus === "failed") { un?.(); b.disabled = false; b.innerHTML = old; toast("✗ ما انرسل: " + (st.sendError || "خطأ")); }
+    });
+  } catch (err) { console.error(err); b.disabled = false; b.innerHTML = old; toast("ما قدرت أرسل (تأكد من الاتصال)"); }
 }
-setInterval(() => { if (TEST_MODE) renderInq(); }, 5 * 60000);
-addEventListener("resize", () => { if (TEST_MODE) renderInq(); });          // يدخل طلب جديد بعد ما تكمل ٨ ساعات
-document.addEventListener("click", async e => {
-  if (e.target.closest("#inqBtn, [data-inq-ref]")) return loadInq(true);
-  if (e.target.closest("[data-inq-tog]")) { localStorage.setItem(INQ_MIN, $("#inqBox").classList.contains("min") ? "0" : "1"); return renderInq(); }
-  const b = e.target.closest("[data-inq-seha], [data-inq-remind], [data-inq-ok], [data-inq-hide]"); if (!b || b.disabled) return;
-  const x = inqSrc().find(y => y.id === (b.dataset.inqSeha || b.dataset.inqRemind || b.dataset.inqOk || b.dataset.inqHide)); if (!x) return;
-  if (b.dataset.inqHide) { const H = inqHidden(); H[x.id] = x.inquiryAt; localStorage.setItem(INQ_HIDE, JSON.stringify(H)); return renderInq(); }
-  if (b.dataset.inqSeha) {
-    const acc = SEHA_ACCOUNTS[x.branch] || null;
-    if (!x.idNumber) return toast("ما فيه رقم هوية في الطلب");
-    // (7/12) البحث يحتاج الأداة 1.11.0 — جهاز عليه نسخة أقدم من المتجر ما يسوي شي، فنقول له بوضوح
-    const vn = v => String(v || "0").split(".").map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
-    if (!extVersion) return toast("أداة «موظفين ← صحة» مو شغّالة في هالجهاز — ثبّتها/فعّلها من كروم وحدّث الصفحة");
-    if (vn(extVersion) < vn("1.11.0")) return toast(`الأداة في هالجهاز نسختها ${extVersion} — البحث يحتاج 1.11.0. حدّثها من chrome://extensions (زر Update) بعد ما تنقبل في المتجر`);
-    (S.inqSearched ||= new Set()).add(x.id); renderInq();          // (7/12) 🔔 و ✅ ما يشتغلون إلا بعد البحث
-    window.postMessage({ type: "SABA_SEHA_SEARCH", id: String(x.idNumber), account: acc, ref: x.ref || "", name: x.patientName || "", at: Date.now() }, location.origin);
-    return toast(`أفتح الطلب في صحة (حساب ${acc ? acc.key : "الفرع"})…`);
-  }
-  if (b.dataset.inqRemind || b.dataset.inqOk) {
-    const ok = !!b.dataset.inqOk, first = String(x.patientName || "").trim().split(/\s+/)[0] || "";
-    const text = ok ? `✅ هلا${first ? " " + first : ""}، إجازتك${x.ref ? ` (رقم الطلب ${x.ref})` : ""} مرفوعة ومدقّقة على منصة صحة 🌷\nتقدر تدخل على تطبيق «صحتي» وتلقاها في قسم الإجازات المرضية.` : "تذكير الطبيب";
-    b.disabled = true; const old = b.textContent; b.textContent = "⏳";
-    try {
-      const id = await api.sendWa({ reqId: (ok ? "ok:" : "doc:") + x.id, text, by: myName() });
-      const un = api.watchWa(id, st => {
-        if (st?.sendStatus === "sent") { un?.(); b.textContent = "✓"; toast(ok ? "✓ انرسل التأكيد للمراجع" : "✓ انرسل التذكير للطبيب"); const H = inqHidden(); H[x.id] = x.inquiryAt; localStorage.setItem(INQ_HIDE, JSON.stringify(H)); setTimeout(renderInq, 1200); }
-        if (st?.sendStatus === "failed") { un?.(); b.disabled = false; b.textContent = old; toast("✗ ما انرسل: " + (st.sendError || "خطأ")); }
-      });
-    } catch (err) { console.error(err); b.disabled = false; b.textContent = old; toast("ما قدرت أرسل (تأكد من الاتصال)"); }
-  }
-});
+function syncSehaBtns() {
+  const lk = !S.sehaSearched?.has(S.openId);
+  for (const id of ["dRemind", "dInSeha"]) { const b = $("#" + id); if (!b || /انرسل|يرسل/.test(b.textContent)) continue; b.disabled = lk; b.title = lk ? "اضغط «🔍 بحث في صحة» أول وتأكد من حالتها" : ""; }
+}
+const curReq = () => S.done.find(y => y.id === S.openId) || [...S.pending, ...S.held].find(y => y.id === S.openId);
+$("#dFind").onclick = () => sehaFind(curReq());
+$("#dRemind").onclick = e => { const x = curReq(); if (x) sehaSend(x, false, e.currentTarget); };
+$("#dInSeha").onclick = e => { const x = curReq(); if (x) sehaSend(x, true, e.currentTarget); };
 /* ---------- (2.25.0) كمبيوتر البيت: «🏥 الإجازة في صحة» من قائمة أنس في الواتساب ----------
    افتح staff.html?checker=on مرة وحدة في كمبيوتر البيت (ينحفظ فيه) · ?checker=off يوقفه.
    البوت يكتب طلب ← هالصفحة تحجزه ← الأداة تبحث بالهوية في صحة وتقرأ النتيجة ← نكتبها والبوت يرسلها لأنس */
@@ -758,7 +698,7 @@ function start() {
     reroute(list);
     archiveExactDupes(list);
     syncLocks(list); lostMine(ids); syncSehaReqs();
-    renderCounts(); renderPending(); renderHeld(); postQueue(); if (TEST_MODE) renderInq();
+    renderCounts(); renderPending(); renderHeld(); postQueue();
     if (S.wantOpen && liveReq(S.wantOpen)) { const w = S.wantOpen; S.wantOpen = null; setTimeout(() => openFromTool(w), 300); }
     if (doneMsgQueue) handleSehaDone(doneMsgQueue);
     if (S.openId) {
@@ -1322,7 +1262,7 @@ $("#reasons").onclick = e => {
 function showHoldBox(on) {
   const isDone = S.done.some(r => r.id === S.openId) && !S.pending.some(r => r.id === S.openId) && !S.held.some(r => r.id === S.openId);
   $("#holdBox").hidden = !on; $("#dActions").hidden = on || isDone; $("#sehaDrawer").hidden = on || isDone; $("#extHint").hidden = on || isDone;
-  $("#dDoneActions").hidden = on || !isDone;
+  $("#dDoneActions").hidden = on || !isDone; $("#dSehaActions").hidden = on || !isDone;
   if (on) { holdReason = null; $("#holdNote").value = ""; document.querySelectorAll("#reasons button").forEach(x => x.setAttribute("aria-pressed", "false")); }
 }
 $("#dHold").onclick = () => showHoldBox(true);
@@ -1473,7 +1413,8 @@ async function openDrawer(id, holdNow) {
   }
   const isDone = x.status === "done", isHeld = x.status === "held";
   showHoldBox(false);
-  $("#dActions").hidden = isDone; $("#sehaDrawer").hidden = isDone; $("#extHint").hidden = isDone; $("#dDoneActions").hidden = !isDone;
+  $("#dActions").hidden = isDone; $("#sehaDrawer").hidden = isDone; $("#extHint").hidden = isDone; $("#dDoneActions").hidden = !isDone; $("#dSehaActions").hidden = !isDone;
+  for (const [id, t] of [["dRemind", "🔔 تذكير الطبيب"], ["dInSeha", "✅ «إجازتك في صحتي»"]]) { const b = $("#" + id); b.textContent = t; } syncSehaBtns();
   const acc = SEHA_ACCOUNTS[x.branch];
   $("#sehaAcc").textContent = acc ? `الحساب: ${acc.group} ← ${acc.role}` : "حساب صحة لهذا الفرع غير محدد";
   renderExtHint();

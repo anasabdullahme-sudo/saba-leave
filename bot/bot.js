@@ -1087,7 +1087,8 @@ async function onIncoming(m) {
     const age = ageH < 48 ? Math.round(ageH) + " ساعة" : Math.round(ageH / 24) + " أيام";
     await relay({ ack: false, note: `⏰ طلب ${r.ref || ""} له ${age} — الحالة: ${ST[r.status] || r.status}${r.status === "held" && r.holdNote ? " (" + String(r.holdNote).slice(0, 80) + ")" : ""}${who}` }).catch(e => log.warn({ err: String(e?.message || e) }, "تحويل طلب قديم"));
   }
-  const flag = () => doc.ref.update({ inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: (text || "📎 أرسل ملف/صورة").slice(0, 160) }).catch(() => {});
+  // (14/12) قائمة الاستفسارات في الموقع انشالت: طلب «تم الرفع» ما نعلّمه (كتابة بلا فايدة = قراءات في كل شاشة). المنتظر/المعلّق يظل يطلع فوق في قائمته
+  const flag = () => r.status === "done" ? Promise.resolve() : doc.ref.update({ inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: (text || "📎 أرسل ملف/صورة").slice(0, 160) }).catch(() => {});
   // (2.26.0) استفسار عن طلب «تم الرفع» وكمبيوتر البيت جاهز → نتأكد من صحة أول ونرد (ما تنحط في قائمة الاستفسارات)
   if (r.status === "done" && !it.social && !isAdminPhone(senderPhone) && sehaReady()) {
     const handled = await autoSeha(doc, r, jid, senderPhone, hi, text).catch(e => { log.warn({ err: String(e?.stack || e) }, "صحة: استفسار تلقائي"); return false; });
@@ -1115,7 +1116,7 @@ async function onIncoming(m) {
     if (ai?.other && !looksLeave(text) && relayOn() && await relay()) { remember(ck, "user", text || "(صورة)"); return; }
     if (ai) {
       remember(ck, "user", text || "(صورة)");
-      if (!it.social || ai.notify) doc.ref.update({ inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: (ai.note || text || "📎 أرسل ملف/صورة").slice(0, 160) }).catch(() => {});
+      if ((!it.social || ai.notify) && r.status !== "done") doc.ref.update({ inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: (ai.note || text || "📎 أرسل ملف/صورة").slice(0, 160) }).catch(() => {});
       // (2.24.0) تذكير الطبيب صار يدوي بس: الموظف يتأكد إنها مرفوعة وبانتظار الطبيب ويضغط 🔔 في «الاستفسارات» باللوحة
       if (ai.staff && relayOn() && !isAdminPhone(senderPhone)) await relay({ ack: false, note: `🙋 يحتاج موظف — طلب ${r.ref || ""} (${({ pending: "بالانتظار", held: "معلّق", done: "انرفع، ينتظر اعتماد الطبيب" })[r.status] || r.status})${who}${ai.note ? "\n💬 " + ai.note : ""}${transcript(ck) ? "\n\n🗂 آخر المحادثة:\n" + transcript(ck) : ""}` }).catch(() => {});
       if (fixOpen && ai.reply.includes(r.fixToken)) fref.update({ nudgedAt: TS() }).catch(() => {});
