@@ -99,7 +99,7 @@
   }
   function whenTxt(n) {
     if (!n) return "خارج الدوام";
-    if (n.day === 0) return `دوامه يبدأ ${hm(n.s)} — بعد ${left(n.mins)}`;
+    if (n.day === 0) return `دوامه يبدأ ${hm(n.s)}`;   // (1.14.0) بدون عدّ تنازلي
     return `دوامه ${n.day === 1 ? "بكرة" : WD[n.wd]} ${hm(n.s)}`;
   }
   // إجازة جاية خلال أسبوع: عدّ تنازلي بالأيام («إجازة بعد 3 أيام — من السبت 7/11»)
@@ -123,27 +123,27 @@
     if (s?.kind === "appt") {                                              // مواعيد فقط + متى يخلص دوامه
       const end = s.until ?? (a ? a.e : null);
       if (s.until != null && t.m >= s.until) return ["gray", "خلص دوامه اليوم"];
-      return ["amber", `مواعيد فقط${end != null ? " — لين " + hm(end) + (end - t.m <= 60 && end > t.m ? ` (باقي ${left(end - t.m)})` : "") : ""}`];
+      return ["amber", `مواعيد فقط${end != null ? " — لين " + hm(end) : ""}`];
     }
     if (s?.kind === "absent" && s.off) return ["gray", "خلص دوامه اليوم"];
     if (s?.kind === "absent") return ["red", "غير متواجد اليوم"];
     const walkTxt = () => s.apptFrom != null ? (t.m < s.apptFrom ? ` · انتظار لين ${hm(s.apptFrom)}` : " · مواعيد فقط") : "";
-    if (s?.kind === "late" && t.m < s.from) return ["amber", `متأخر — يوصل ${hm(s.from)} (بعد ${left(s.from - t.m)})${s.apptFrom != null ? ` · انتظار لين ${hm(s.apptFrom)}` : ""}`];
+    if (s?.kind === "late" && t.m < s.from) return ["amber", `متأخر — يوصل ${hm(s.from)}${s.apptFrom != null ? ` · انتظار لين ${hm(s.apptFrom)}` : ""}`];
     if (s?.kind === "late" && s.apptFrom != null) return [t.m >= s.apptFrom ? "amber" : "green", `✓ متواجد الحين${a ? " — لين " + hm(a.e) : ""}${walkTxt()}`];
     if (s?.kind === "busy") return ["amber", `زحمة${s.count ? " — " + s.count + " بالانتظار" : ""}`];
     // دوام اليوم بس (من القروب): «اليوم من 2م إلى 7م» + «انتظار لين 5م»
     if (s?.kind === "starts" && s.from != null) {
       const end = s.until ?? null;
-      if (t.m < s.from) return ["amber", `اليوم يبدأ ${hm(s.from)} — بعد ${left(s.from - t.m)}`];
+      if (t.m < s.from) return ["amber", `اليوم يبدأ ${hm(s.from)}`];
       if (end != null && t.m >= end) return ["gray", "خلص دوامه اليوم"];
       const walk = s.apptFrom != null ? (t.m < s.apptFrom ? ` · انتظار لين ${hm(s.apptFrom)}` : " · مواعيد فقط") : "";
       return [s.apptFrom != null && t.m >= s.apptFrom ? "amber" : "green", `✓ متواجد الحين${end != null ? " — لين " + hm(end) : ""}${walk}`];
     }
     if (s?.kind === "appt_at") return ["amber", t.m < s.from ? `انتظار لين ${hm(s.from)} · بعدها مواعيد فقط` : "مواعيد فقط"];
-    if (s?.kind === "leaves" && s.until != null) return t.m >= s.until ? ["gray", "خلص دوامه اليوم"] : ["green", `✓ متواجد الحين — اليوم لين ${hm(s.until)}${s.until - t.m <= 60 ? ` (باقي ${left(s.until - t.m)})` : ""}`];
+    if (s?.kind === "leaves" && s.until != null) return t.m >= s.until ? ["gray", "خلص دوامه اليوم"] : ["green", `✓ متواجد الحين — اليوم لين ${hm(s.until)}`];
     if ((s?.kind === "free" || s?.kind === "present") && s.until != null) return t.m >= s.until ? ["gray", "خلص دوامه اليوم"] : ["green", `✓ متواجد الحين — لين ${hm(s.until)}`];
     if (s?.kind === "free" || s?.kind === "present") { const e = presentEnd(d, t, a); return e === "done" ? ["gray", "خلص دوامه اليوم"] : ["green", `✓ متواجد الحين${e != null ? " — لين " + hm(e) : ""}`]; }   // (1.13.3) «موجود» بدون «لين» → نهاية شفته من الجدول
-    if (a) { const endIn = (a.e > a.s ? a.e : a.e + (t.m >= a.s ? 1440 : 0)) - t.m; return ["green", `✓ متواجد الحين — لين ${hm(a.e)}${endIn <= 60 ? ` (باقي ${left(endIn)})` : ""}`]; }
+    if (a) return ["green", `✓ متواجد الحين — لين ${hm(a.e)}`];
     const n = nextStart(d, t);
     return [n && n.day === 0 && n.mins <= 60 ? "amber" : "gray", whenTxt(n)];
   }
@@ -174,7 +174,7 @@
     if (a) return "";
     if (!(d.workdays || []).includes(t.wd)) return "اليوم مو من أيام دوامه";
     const n = nextStart(d, t);
-    if (n && n.day === 0) return n.mins > 60 ? `دوامه يبدأ ${hm(n.s)} — بعد ${left(n.mins)}` : "";
+    if (n && n.day === 0) return n.mins > 60 ? `دوامه يبدأ ${hm(n.s)}` : "";
     return (shiftsFor(d, t.wd) || []).length ? "خلص دوامه اليوم" : "اليوم مو من أيام دوامه";
   }
   // في فرع ثاني اليوم (كل أسبوع أو يوم واحد) — نفس صفحة الأطباء
