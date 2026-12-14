@@ -149,6 +149,11 @@ form{padding:18px}
 .dp-native::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:auto;height:auto;margin:0;padding:0;cursor:pointer}
 .f .err{display:none;font-size:13px;color:var(--red);margin-top:5px}
 .f.bad .err{display:block}
+/* (14/12) إجازة مرافق: التقرير فيه بيانات المريض بس → خانات المرافق الفاضية حمراء وواضحة */
+.f.need input{border:2px solid var(--red);background:#FFF5F5;box-shadow:0 0 0 4px rgba(229,56,59,.12)}
+.f.need .lb{color:var(--red);font-weight:700}
+.f.need::after{content:"✍️ اكتبها بنفسك — مو موجودة في التقرير";display:block;font-size:13px;font-weight:600;color:var(--red);margin-top:5px}
+.group-title.need{background:#FDECEC;color:#B4232A;border:1.5px solid #F5B5B5;border-radius:12px;padding:10px 12px;font-weight:700;line-height:1.6}
 .loading .f input{color:transparent;background:linear-gradient(90deg,#F1F7FB 25%,#E3F1F9 50%,#F1F7FB 75%);background-size:200% 100%;animation:shim 1.2s infinite;pointer-events:none}
 @keyframes shim{to{background-position:-200% 0}}
 .submit{margin-top:10px;width:100%}
@@ -619,7 +624,7 @@ async function onPhoto(file) {
     if (switched) {
       $("#note").innerHTML = `حوّلنا طلبك إلى «<b>${typeName(state.type)}</b>» لأن التقرير كذا. <button type="button" id="undoType" style="all:unset;cursor:pointer;color:#0082D4;font-weight:700;text-decoration:underline">لا، اختياري «${typeName(switched)}» صحيح</button>`;
       $("#note").classList.add("on");
-      $("#undoType").onclick = () => { setType(switched); renderForm(); resolveAiDates(state.ai, state.type); fillFromAI(state.ai); $("#note").classList.remove("on"); };
+      $("#undoType").onclick = () => { setType(switched); renderForm(); resolveAiDates(state.ai, state.type); fillFromAI(state.ai); markCompanion(); $("#note").classList.remove("on"); };
     }
     // مو تقرير إجازة (وصفة علاج، تحليل، فاتورة…) → ما نقبله
     state.notLeave = r?.document_kind === "other" || r?.quality === "not_document" || !leaveTitleOk(r?.doc_title);   // العنوان فوق لازم «إجازة مرضية» (أو مشهد)
@@ -636,8 +641,9 @@ async function onPhoto(file) {
       $("#note").textContent = msg; $("#note").classList.add("on");
     }
     // البطاقة تصير خضراء (انقرت كلها) أو برتقالية (فيه خانات فاضية) — وقت الخروج دايم يكتبه المراجع
-    const empty = [...$("#form").querySelectorAll("input[required]:not([name=exitTime])")].some(i => !i.value.trim());
-    scanDone(empty ? "part" : "ok");
+    const compNeed = markCompanion();
+    const empty = [...$("#form").querySelectorAll("input[required]:not([name=exitTime])")].some(i => !i.value.trim() && !COMP_K.includes(i.name));
+    scanDone(empty ? "part" : compNeed ? "comp" : "ok");
   } catch (e) {
     console.warn("AI", e);
     endScan();
@@ -650,7 +656,7 @@ async function onPhoto(file) {
         state.scanInfo = `${((performance.now() - tScan) / 1000).toFixed(1)}ث (قراءة ناقصة: ${String(e?.message || e).slice(0, 40)})`.slice(0, 120);
         resolveAiDates(state.ai, state.type); fillFromAI(state.ai);
         setStatus("قرينا جزء من الصورة — كمّل الخانات الفاضية وراجع الباقي", "warn");
-        scanDone("part"); return;
+        markCompanion(); scanDone("part"); return;
       } catch (e2) { console.warn("partial", e2); }
     }
     setStatus("ما قدرنا نقرأ الصورة تلقائياً — عبّ البيانات يدوياً", "warn");
@@ -664,9 +670,30 @@ async function onPhoto(file) {
     if (state.blob === myBlob) setLoading(false);
   }
 }
+// (14/12) إجازة مرافق: ورقة الإجازة فيها بيانات المريض بس — خانات المرافق الفاضية نلوّنها أحمر ونقول له يكتبها (بدل «ما قدرنا نقرا الصورة كاملة»)
+const COMP_K = ["companionName", "companionId", "companionDob"];
+function markCompanion() {
+  if (state.type !== "companion") return false;
+  let n = 0;
+  for (const k of COMP_K) {
+    const i = $(`#form [name="${k}"]`); if (!i) continue;
+    const f = i.closest(".f"), need = !i.value.trim();
+    f.classList.toggle("need", need); if (need) n++;
+    if (!i._needL) { i._needL = 1; i.addEventListener("input", () => { if (i.value.trim()) f.classList.remove("need"); updCompTitle(); }); }
+  }
+  updCompTitle();
+  return n > 0;
+}
+function updCompTitle() {
+  const t = $("#compTitle"); if (!t) return;
+  const need = !!$("#form .f.need");
+  t.classList.toggle("need", need);
+  t.textContent = need ? "⚠️ الصورة فيها بيانات المريض بس — اكتب بيانات المرافق (صاحب الإجازة) بنفسك في الخانات الحمراء" : "بيانات المرافق (صاحب الإجازة)";
+}
 function scanDone(kind) {
-  const c = $("#scanCard"); c.hidden = false; c.className = "scan-card " + (kind === "ok" ? "done" : "warn");
+  const c = $("#scanCard"); c.hidden = false; c.className = "scan-card " + (kind === "ok" || kind === "comp" ? "done" : "warn");
   const [t, s, b] = kind === "ok" ? ["✅ تم أخذ بياناتك من الصورة", "راجع الخانات تحت، وعدّل أي شي غلط، وبعدين اضغط «إرسال»", "✓"]
+    : kind === "comp" ? ["✅ تم سحب بيانات المريض من الصورة", "الرجاء إدخال بيانات المرافق في الخانات الحمراء تحت 👇", "✓"]
     : kind === "part" ? ["⚠️ ما قدرنا نقرا الصورة كاملة", "عبّي الخانات الفاضية بنفسك، وراجع الباقي قبل الإرسال", "!"]
     : ["⚠️ ما قدرنا نقرا الصورة", "عبّي بياناتك بنفسك كما هي في التقرير، وراجعها قبل الإرسال", "!"];
   c.querySelector(".sc-t").textContent = t; $("#scanStep").textContent = s; $("#scanSec").textContent = b; $("#scanBar").style.width = "100%";
@@ -683,7 +710,7 @@ function renderForm() {
   const t = state.type, date = { mode: "numeric", ph: "اكتب أو اختر من التقويم", max: 10, date: true, ltr: true, err: "اكتب التاريخ بالشكل 25/10/2026 أو اختره من التقويم" };
   let h = "";
   if (t === "companion") {
-    h += `<div class="group-title">بيانات المرافق (صاحب الإجازة)</div>`;
+    h += `<div class="group-title" id="compTitle">بيانات المرافق (صاحب الإجازة)</div>`;
     h += F("companionName", "اسم المرافق", { req: true });
     h += `<div class="grid2">${F("companionId", "رقم هوية المرافق", { req: true, mode: "numeric", max: 10, ltr: true, err: "رقم الهوية 10 أرقام ويبدأ بـ 1 أو 2" })}${F("companionDob", "تاريخ ميلاد المرافق", { ...date, req: true })}</div>`;
     h += F("relationship", "صلة القرابة بالمريض", { ph: "مثال: ابن" });
