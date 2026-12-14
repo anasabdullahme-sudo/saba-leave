@@ -186,10 +186,9 @@ async function sendWaOne(id) {
   // (2.23.0) «🔔 ذكّر الطبيب» من الاستفسارات في اللوحة: reqId = "doc:<id>" → تذكير للطبيب (يدوي من الموظف، بدون حد الـ12 ساعة)
   if (String(o.reqId || "").startsWith("doc:")) {
     try {
-      const d = await db.doc(`requests/${o.reqId.slice(4)}`).get(); if (!d.exists) throw new Error("الطلب مو موجود");
+      const d = memDoc(o.reqId.slice(4)) || await db.doc(`requests/${o.reqId.slice(4)}`).get(); if (!d.exists) throw new Error("الطلب مو موجود");   // (3.1.0) من الذاكرة
       if (d.get("status") !== "done") throw new Error("الطلب مو مرفوع");
       await remindDoctor(d, d.data(), true);
-      await d.ref.update({ inqHandledAt: TS() }).catch(() => {});      // (7/12) يختفي من قائمة الاستفسارات عند الكل
       await ref.update({ sendStatus: "sent", sentAt: TS() });
       log.info({ id, req: o.reqId, by: o.by }, "تذكير للطبيب من اللوحة");
     } catch (e) { await ref.update({ sendStatus: "failed", sendError: String(e?.message || e).slice(0, 200) }).catch(() => {}); log.warn({ id, err: String(e?.message || e) }, "تذكير الطبيب من اللوحة"); }
@@ -198,7 +197,7 @@ async function sendWaOne(id) {
   // (7/12) «✅ أكّد للمراجع» من الاستفسارات: reqId = "ok:<id>" → رسالة للمراجع + يختفي الاستفسار من القائمة
   const okInq = String(o.reqId || "").startsWith("ok:"); if (okInq) o.reqId = o.reqId.slice(3);
   try {
-    const r = (await db.doc(`requests/${o.reqId}`).get()).data();
+    const r = reqMem.get(o.reqId) || (await db.doc(`requests/${o.reqId}`).get()).data();   // (3.1.0) من الذاكرة
     if (!r) throw new Error("الطلب مو موجود");
     const num = toJidNumber(r.phone); if (!num) throw new Error("رقم جوال المراجع غير صحيح");
     const [w] = await sock.onWhatsApp(num); if (!w?.exists) throw new Error("رقم المراجع ما عليه واتساب");
@@ -210,7 +209,6 @@ async function sendWaOne(id) {
       else await sock.sendMessage(w.jid, { document: buf, mimetype: o.file.mime || "application/pdf", fileName: o.file.name || "ملف.pdf", caption: text || undefined });
     } else await sock.sendMessage(w.jid, { text });
     markOut(w.jid, num); if (text) remember(chatKey(w.jid, normPhone(num)), "model", text);
-    if (okInq) await db.doc(`requests/${o.reqId}`).update({ inqHandledAt: TS() }).catch(() => {});
     await ref.update({ sendStatus: "sent", sentAt: TS(), file: FieldValue.delete() });
     log.info({ id, req: o.reqId }, "رسالة من اللوحة انرسلت");
   } catch (e) {
