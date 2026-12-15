@@ -36,6 +36,18 @@ export const AI_FALLBACK_MODELS = ["gemini-3.1-flash-lite", AI_GEMMA];   // flas
 export const AI_APPCHECK = false;
 export const AI_HEDGE_MS = 6000;  // نسخة مستقرة حتى مايو 2027 على الأقل
 export const FB_VERSION = "13.0.0";
+/* (15/12) جوالات قديمة (آيفون iOS أقدم من 17.4): مكتبة Firebase AI تستخدم AbortSignal.any (و timeout) — ناقصة عندهم
+   فكانت قراءة الإجازة تفشل فوراً «AbortSignal.any is not a function» والمراجع يكتب كل شي بيده. نكمّلها هنا قبل ما تتحمّل المكتبة */
+try {
+  if (typeof AbortSignal !== "undefined") {
+    if (typeof AbortSignal.any !== "function") AbortSignal.any = signals => {
+      const c = new AbortController();
+      for (const sg of signals || []) { if (!sg) continue; if (sg.aborted) { c.abort(sg.reason); break; } sg.addEventListener("abort", () => c.abort(sg.reason), { once: true }); }
+      return c.signal;
+    };
+    if (typeof AbortSignal.timeout !== "function") AbortSignal.timeout = ms => { const c = new AbortController(); setTimeout(() => c.abort(Object.assign(new Error("timeout"), { name: "TimeoutError" })), ms); return c.signal; };
+  }
+} catch {}
 export const SEHA_URL = "https://www.seha.sa/";   // الصفحة الرئيسية (مو صفحة الدخول — فتحها وأنت داخل كان يطلّع الموظف)
 
 export const DEMO = !firebaseConfig.apiKey;
