@@ -980,7 +980,7 @@ async function manasaMsg(m, jid, text) {
     const r = d?.data();
     const id = x.id || r?.idNumber || "";
     if (!id) { await say(`🪪 ${x.name || x.phone}: ما عندي هويته ولا لقيت له طلب بالجوال — أرسل الهوية مع «منصه».`); continue; }
-    await sehaRun({ id, reqId: d?.id || "", name: x.name || r?.patientName || "", phone: x.phone || r?.phone || "", branch: r?.branch || x.branch || "" }, say, "ask")
+    await sehaRun({ id, reqId: d?.id || "", name: x.name || r?.patientName || "", phone: x.phone || r?.phone || "", branch: r?.branch || "" }, say, "ask")   // فرع الرسالة (سابا ١…) = وين وجّه الكول سنتر السؤال، مو حساب صحة — بدون طلب عندنا ندوّر في كل الحسابات (البوادي أول)
       .catch(e => { log.warn({ err: String(e?.stack || e) }, "منصه"); return say(`❌ ${x.name || id}: ${String(e?.message || e).slice(0, 120)}`); });
     if (list.length > 1) await new Promise(res => setTimeout(res, 3000));                 // نهدّي بين بحث والثاني (ما نضغط على حساب صحة)
   }
