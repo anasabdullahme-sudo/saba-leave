@@ -336,6 +336,27 @@ export function validDmy(s) {
   const [d, mo, y] = [+m[1], +m[2], +m[3]];
   return d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 1300 && y <= 2100;
 }
+/* (16/12) هجري (أم القرى) ⇄ ميلادي — للتاريخ الميلاد في رابط التعديل. الصيغة dd/mm/yyyy في الجهتين */
+const HIJ_FMT = (() => { try { return new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn", { timeZone: "UTC", year: "numeric", month: "numeric", day: "numeric" }); } catch { return null; } })();
+const hijParts = t => { const p = HIJ_FMT.formatToParts(new Date(t)), g = k => +(p.find(x => x.type === k)?.value || 0); return [g("day"), g("month"), g("year")]; };
+const p2 = n => String(n).padStart(2, "0");
+export function gregToHijri(dmy) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dmy || ""); if (!m || !HIJ_FMT || +m[3] < 1900) return "";
+  const t = Date.UTC(+m[3], +m[2] - 1, +m[1], 12); const d = new Date(t);
+  if (d.getUTCDate() !== +m[1] || d.getUTCMonth() !== +m[2] - 1) return "";
+  const [hd, hm, hy] = hijParts(t); return hd ? `${p2(hd)}/${p2(hm)}/${hy}` : "";
+}
+export function hijriToGreg(dmy) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dmy || ""); if (!m || !HIJ_FMT) return "";
+  const [d, mo, y] = [+m[1], +m[2], +m[3]];
+  if (y < 1300 || y > 1500 || mo < 1 || mo > 12 || d < 1 || d > 30) return "";
+  const guess = Date.UTC(622, 6, 16, 12) + ((y - 1) * 354.36707 + (mo - 1) * 29.530588 + (d - 1)) * 864e5;
+  for (let k = 0; k <= 45; k++) for (const s of k ? [k, -k] : [0]) {
+    const t = guess + s * 864e5, [hd, hm, hy] = hijParts(t);
+    if (hd === d && hm === mo && hy === y) { const g = new Date(t); return `${p2(g.getUTCDate())}/${p2(g.getUTCMonth() + 1)}/${g.getUTCFullYear()}`; }
+  }
+  return "";                                                        // يوم ما يوجد (مثلاً 30 في شهر 29)
+}
 export const dmyKey = s => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s || ""); return m ? +(m[3] + m[2] + m[1]) : 0; };
 export function normPhone(s = "") {
   let p = latinDigits(s).replace(/\D/g, "");

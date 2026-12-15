@@ -804,6 +804,42 @@
     "ext": "1021",
     "fee": "125"
    }
+  },
+  {
+   "id": "p1612c1",
+   "findName": "كريم شديد",
+   "ifName": "كريم",
+   "set": {
+    "noIns": true,
+    "noGov": true
+   }
+  },
+  {
+   "id": "p1612c2",
+   "findName": "مجد العدواني",
+   "ifName": "مجد",
+   "set": {
+    "noIns": true,
+    "noGov": true
+   }
+  },
+  {
+   "id": "p1612c3",
+   "findName": "شريف الأتربي",
+   "ifName": "شريف",
+   "set": {
+    "noIns": true,
+    "noGov": true
+   }
+  },
+  {
+   "id": "p1612c4",
+   "findName": "هبة باخريبة",
+   "ifName": "هبة",
+   "set": {
+    "noIns": true,
+    "noGov": true
+   }
   }
  ],
  "today": [
@@ -923,6 +959,14 @@
    "id": "pd0512nr",
    "planId": "sip3u77h",
    "note": "نيرمين السبت: بدل «غير متواجدة لين ١٢» → متواجدة ٦م–١١م"
+  }
+ ],
+ "depNotes": [
+  {
+   "id": "p1612n1",
+   "depName": "النفسية",
+   "ifNotes": "التعاونية",
+   "notes": "كاش فقط — لا تقبل التأمين ولا أي خصم حكومي"
   }
  ]
 }

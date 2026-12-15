@@ -1,6 +1,6 @@
 // استفسارات المراجعين اللي مو عن الإجازات (موافقة تأمين، موعد، دوام طبيب، أسعار…):
 // البوت يحوّلها للمسؤول على الخاص، والمسؤول يرد على رسالة البوت (سحب/رد) → البوت يرسل الرد للمراجع.
-let db, log, getSock, admins = [], onSent = null;
+let db, log, getSock, admins = [], onSent = null, onCmd = null;
 const DAY = 864e5, OPEN_MS = 3 * 3600e3;
 const ref = () => db.doc("bot/relay");                       // مستند خاص (القواعد ما تسمح لأحد يقراه غير البوت)
 const latin = s => String(s || "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
@@ -8,7 +8,7 @@ const code4 = () => "P" + Array.from({ length: 3 }, () => "ABCDEFGHJKLMNPQRSTUVW
 const adminJids = new Map();
 
 export function initRelay(o) {
-  ({ db, log, getSock } = o); onSent = o.onSent || null;
+  ({ db, log, getSock } = o); onSent = o.onSent || null; onCmd = o.onCmd || null;
   admins = String(o.admin || "").split(/[,\s]+/).map(p => latin(p).replace(/\D/g, "").replace(/^(00)?966/, "").replace(/^0/, "")).filter(p => /^5\d{8}$/.test(p));
 }
 export const relayOn = () => admins.length > 0;
@@ -36,7 +36,20 @@ export const looksOther = text => !!text && OTHER.test(text) && !LEAVE.test(text
 export async function openFor(jid) { return (await load()).find(i => i.jid === jid && Date.now() - Math.max(i.at, i.lastAdminAt || 0, i.lastPatientAt || 0) < OPEN_MS) || null; }
 
 // نحوّل رسالة المراجع للمسؤول. يرجع true لو انرسلت
-export async function relayToAdmin({ m, jid, phone, name, text, media, note = "" }) {
+/* (3.2.0) أوامر أنس بالرد على رسالة الاستفسار — ما تنرسل للمراجع:
+   «ابحث في صحتي» (وأشكالها) → نبحث في صحة · «صورة» → ملف الإجازة من صحة */
+const nAr = s => latin(String(s || "")).replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/[.!؟?،,:;\-_*~"'«»()\[\]]/g, " ").replace(/\s+/g, " ").trim();
+export function relayCmd(text) {
+  const t = nAr(text);
+  if (!t || t.length > 40) return "";
+  if (/^(صوره|الصوره|ارسل الصوره|ابي الصوره|ابغى الصوره|ابغا الصوره|pdf|بي دي اف|ملف الاجازه|الملف)$/.test(t)) return "pdf";
+  const V = "(ابحث|ابحثي|بحث|دور|دوري|شيك|تشيك|افحص|فتش|تاكد|شوف|طالع|check)(لي|لنا|له|لها)?";
+  const verb = new RegExp(`(^| )${V}( |$)`).test(t);
+  const seha = /(صحتي|صحه|منصه|المنصه|سكليف)/.test(t);
+  if ((verb && seha && t.split(" ").length <= 6) || /^(صحتي|منصه|المنصه)$/.test(t) || new RegExp(`^${V}( (لي|له|لها|لنا))?$`).test(t)) return "seha";
+  return "";
+}
+export async function relayToAdmin({ m, jid, phone, name, text, media, note = "", reqId = "" }) {
   if (!relayOn()) return false;
   const sock = getSock(); if (!sock) return false;
   const jids = await adminJidList(); if (!jids.length) return false;
@@ -44,6 +57,7 @@ export async function relayToAdmin({ m, jid, phone, name, text, media, note = ""
   const isNew = !it;
   if (!it) { it = { code: code4(), jid, phone: phone || "", name: name || "", at: Date.now(), msgIds: [] }; items.push(it); }
   it.lastPatientAt = Date.now();
+  if (reqId) it.reqId = reqId;
   const head = isNew
     ? `📨 استفسار مراجع  #${it.code}\n${it.name ? it.name + " — " : ""}${it.phone || "رقم مخفي"}${note ? "\n" + note : ""}\n\n«${(text || "📎 أرسل ملف/صورة").slice(0, 600)}»\n\n↩️ اسحب هذي الرسالة (رد) واكتب جوابك، وأنا أرسله له.`
     : `📨 #${it.code} ${it.name || it.phone || ""}:${note ? "\n" + note : ""}\n«${(text || "📎 ملف/صورة").slice(0, 600)}»`;
@@ -73,6 +87,14 @@ export async function handleAdminRelay(m, phone, text) {
   if (!it) { const c = /^#?(P[A-Z0-9]{3})\s+([\s\S]+)/i.exec(latin(body).trim()); if (c) { it = items.find(i => i.code === c[1].toUpperCase()); if (it) body = c[2]; } }
   if (!it) return false;
   const sock = getSock(); if (!sock) return true;
+  // (3.2.0) «ابحث في صحتي» / «صورة» = أمر للبوت، مو رد للمراجع
+  const cmd = !msg.imageMessage && !msg.documentMessage && !msg.audioMessage && !msg.videoMessage ? relayCmd(body) : "";
+  if (cmd && onCmd) {
+    await sock.sendMessage(m.key.remoteJid, { react: { text: "🔎", key: m.key } }).catch(() => {});
+    try { await onCmd(cmd, { ...it }, m); }
+    catch (e) { log.warn({ err: String(e?.stack || e) }, "أمر صحة من الاستفسار"); await sock.sendMessage(m.key.remoteJid, { text: "❌ " + String(e?.message || e).slice(0, 150) }, { quoted: m }).catch(() => {}); }
+    return true;
+  }
   const hasMedia = !!(msg.imageMessage || msg.documentMessage || msg.audioMessage || msg.videoMessage);
   try {
     if (hasMedia) await sock.sendMessage(it.jid, { forward: m });

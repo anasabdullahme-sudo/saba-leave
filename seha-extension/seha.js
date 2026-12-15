@@ -576,6 +576,28 @@
     if (!cur) return { state: "unknown" };
     return { state: norm(cur).includes(norm(acc.key)) ? "ok" : "wrong", cur };
   }
+  // (1.15.0) الأداة «نايمة» لين تسجّل دخول صحتي وتدخل حساب فرع — قبلها ما تعبّي ولا تضغط ولا تبدّل الحساب
+  // (كانت تعبّي في صفحة الدخول وتلخبطها وتضطر تسجّل دخول أكثر من مرة)
+  let gateFrame = true;                                                    // الإطارات الداخلية تاخذ الحالة من الصفحة الرئيسية
+  function gateOk() {
+    if (!TOP) return gateFrame;
+    if (/Account\/Login|login/i.test(location.hash + location.pathname)) return false;
+    const t = document.body?.innerText || "";
+    if (/حسابات صحة طبي|تسجيل الدخول|كلمة المرور|رمز التحقق/.test(t) && !currentAccountText()) return false;
+    return !!currentAccountText();
+  }
+  let lastGate = null;
+  function gateCheck() {
+    if (!TOP) return;
+    const g = gateOk(); if (g === lastGate) return g;
+    lastGate = g;
+    try { chrome.storage.local.set({ sabaGate: { ok: g, at: Date.now() } }); } catch { /* */ }
+    render();
+    if (g && req && auto && fillActive()) setTimeout(() => { fill(req); updateDots(); openAddForm(); }, 600);   // دخلت الحين → نبدأ
+    return g;
+  }
+  if (!TOP) { try { chrome.storage.local.get("sabaGate", d => { if (d?.sabaGate && Date.now() - d.sabaGate.at < 12 * 3600e3) gateFrame = d.sabaGate.ok !== false; }); chrome.storage.onChanged.addListener((ch, a) => { if (a === "local" && ch.sabaGate?.newValue) gateFrame = ch.sabaGate.newValue.ok !== false; }); } catch { /* */ } }
+  const GATE_TXT = "🔒 سجّل دخول صحتي واختر الفرع — أبدأ بعدها";
   // ---------- تبديل الحساب تلقائياً من قائمة المنشآت (أعلى الصفحة) ----------
   const accLabel = acc => `${acc.key} — ${acc.role}`;
   function accountItems() {
@@ -589,7 +611,7 @@
   }
   let swRef = "", swTries = 0, swNext = 0;
   async function switchAccount(force) {
-    const acc = req?.account; if (!TOP || !acc) return;
+    const acc = req?.account; if (!TOP || !acc || !gateOk()) return;
     if (swRef !== req.ref) { swRef = req.ref; swTries = 0; swNext = 0; }
     if (!force && (swTries >= 1 || Date.now() < swNext)) return;
     swTries++; swNext = Date.now() + 5000;
@@ -636,19 +658,17 @@
   // ---------- اللوحة العائمة (Shadow DOM حتى ما تتأثر بتصميم صحة) ----------
   if (TOP) document.getElementById("saba-seha-host")?.remove();            // نسخة قديمة من الأداة قبل التحديث التلقائي
   const host = document.createElement("div"); host.id = "saba-seha-host";
-  host.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:2147483646;transition:transform .25s ease";
+  host.style.cssText = "position:fixed;left:12px;top:56px;z-index:2147483646";                 // (1.15.0) فوق يسار (تحت شريط صحة) — كانت تحت يسار وتغطي زر الوصول
   const root = host.attachShadow({ mode: "open" });
   // تنبيهات الأطباء تطلع تحت يسار: اللوحة تنزاح فوقها (ما تنغطى ولا تغطيها)، وترجع مكانها لما تروح
   let alertArea = null;
   function dodge() {
     if (!TOP) return;
-    if (!alertArea) { host.style.transform = ""; return; }
-    // مكان اللوحة الأصلي بدون الإزاحة (offset* ما تتأثر بالحركة)
-    const r = { left: host.offsetLeft, top: host.offsetTop, right: host.offsetLeft + host.offsetWidth, bottom: host.offsetTop + host.offsetHeight };
-    const hitX = r.left < alertArea.right + 8 && r.right > alertArea.left - 8, hitY = r.top < alertArea.bottom + 8 && r.bottom > alertArea.top - 8;
-    if (!hitX || !hitY) { host.style.transform = ""; return; }
-    const dy = Math.max(0, Math.min(r.bottom - alertArea.top + 12, r.top - 8));
-    host.style.transform = `translateY(-${Math.round(dy)}px)`;
+    const p = root.getElementById ? root.getElementById("p") : root.querySelector("#p"); if (!p) return;
+    if (!alertArea) { p.style.maxHeight = ""; return; }
+    const r = host.getBoundingClientRect();
+    const hitX = r.left < alertArea.right + 8 && r.right > alertArea.left - 8;
+    p.style.maxHeight = hitX && alertArea.top > r.top ? `${Math.max(160, Math.round(alertArea.top - 12 - r.top))}px` : "";   // (1.15.0) اللوحة فوق: تقصر لين فوق التنبيه بدل ما تتحرك
   }
   window.addEventListener("saba-alert-area", e => { try { alertArea = JSON.parse(e.detail); } catch { alertArea = null; } dodge(); });
   try { new ResizeObserver(() => alertArea && dodge()).observe(host); } catch {}
@@ -656,56 +676,59 @@
   <style>
     :host{all:initial}
     *{box-sizing:border-box;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif}
-    .p{direction:rtl;width:310px;max-height:72vh;display:flex;flex-direction:column;background:#fff;color:#0B2B47;border:1px solid #DCEBF4;border-radius:18px;box-shadow:0 18px 50px -12px rgba(0,55,101,.35);overflow:hidden}
-    .h{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#003765;color:#fff;cursor:grab;user-select:none;touch-action:none}
+    .p{direction:rtl;width:350px;max-height:calc(100vh - 130px);display:flex;flex-direction:column;background:rgba(255,255,255,.78);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#0B1F3A;border:1px solid rgba(255,255,255,.9);border-radius:20px;box-shadow:0 20px 50px -18px rgba(30,58,138,.45),0 0 0 1px rgba(148,163,184,.25);overflow:hidden}
+    .h{display:flex;align-items:center;gap:8px;padding:10px 14px;background:rgba(255,255,255,.55);color:#0B1F3A;border-bottom:1px solid rgba(203,213,225,.6);cursor:grab;user-select:none;touch-action:none}
     .h.drag{cursor:grabbing}
     .h .grip{opacity:.55;font-size:13px;letter-spacing:-2px}
     .h b{font-size:14px;flex:1}
-    .h .dot{width:9px;height:9px;border-radius:50%;background:#7FD0F0}
-    .h button{all:unset;cursor:pointer;color:#BFE6F7;font-size:18px;line-height:1;padding:0 4px}
-    .b{padding:10px;overflow:auto;display:grid;gap:8px}
-    .ft{display:grid;gap:6px;padding:8px 10px 10px;border-top:1px solid #DCEBF4;background:#fff}
+    .h .dot{width:9px;height:9px;border-radius:50%;background:#2563EB}
+    .h button{all:unset;cursor:pointer;color:#51637A;font-size:18px;line-height:1;padding:0 4px}
+    .b{padding:12px 14px;overflow:auto;display:grid;gap:9px}
+    .ft{display:grid;gap:6px;padding:10px 14px;border-top:1px solid rgba(203,213,225,.6);background:rgba(255,255,255,.35)}
     .min .ft{display:none}
     .links{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}
-    .lnk{all:unset;cursor:pointer;color:#0082D4}
+    .lnk{all:unset;cursor:pointer;color:#2563EB}
     .lnk:hover{text-decoration:underline}
-    .fx{background:#F6F1FF;color:#5B3CC4;border:2px solid #7B5BE0;font-weight:700;box-shadow:0 0 0 3px #EDE5FF}
+    .fx{background:#F5B700;color:#3D2E00;font-weight:700;box-shadow:0 8px 18px -10px rgba(180,130,0,.8)}
     .fxbox{border:1px solid #E3D8FF;background:#FBF9FF;border-radius:12px;padding:10px;display:grid;gap:8px}
     .fxbox .chips{display:flex;flex-wrap:wrap;gap:6px}
     .fxbox label{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;border:1px solid #DCEBF4;background:#fff;border-radius:999px;padding:4px 9px;cursor:pointer}
     .fxbox textarea{border-style:solid;border-color:#DCEBF4;min-height:38px}
     details.data summary{font-size:13px;color:#0B2B47;font-weight:600;padding:4px 0}
     .card{padding:8px 10px}
-    .card{border:1px solid #DCEBF4;border-radius:12px;padding:10px}
+    .card{background:rgba(255,255,255,.6);border-radius:14px;padding:10px}
     .card.withimg{display:flex;gap:10px;align-items:flex-start}
-    .thumb{all:unset;cursor:pointer;flex:none;width:64px;height:84px;border-radius:8px;overflow:hidden;border:1px solid #DCEBF4;background:#F3F7FA;position:relative;display:grid;place-items:center}
+    .thumb{all:unset;cursor:pointer;flex:none;width:52px;height:68px;border-radius:8px;overflow:hidden;background:rgba(203,213,225,.7);position:relative;display:grid;place-items:center}
     .thumb img{width:100%;height:100%;object-fit:cover}
     .thumb .pdf{font-weight:700;color:#B4232A;font-size:13px}
     .thumb i{position:absolute;bottom:2px;left:2px;font-style:normal;font-size:12px;background:#fff;border-radius:6px;padding:0 3px}
-    .nm{font-weight:700;font-size:15px}
-    .meta{font-size:12.5px;color:#5B7690;margin-top:3px;display:flex;flex-wrap:wrap;gap:4px 10px}
+    .nm{font-weight:700;font-size:16px;overflow-wrap:anywhere}
+    .meta{font-size:12px;color:#51637A;margin-top:3px;display:flex;flex-wrap:wrap;gap:4px 10px}
     .meta .ltr{direction:ltr}
-    .acc{font-size:13px;padding:8px 10px;border-radius:10px;line-height:1.6}
-    .acc.ok{background:#E3F6EF;color:#0B6E4F}
+    .acc{font-size:12.5px;font-weight:600;padding:7px 10px;border-radius:12px;line-height:1.6}
+    .acc.ok{background:rgba(16,185,129,.12);color:#047857}
     .acc.wrong{background:#FDECEC;color:#B4232A;font-weight:600}
     .acc.picker,.acc.unknown{background:#EAF6FC;color:#0B4A87}
     .row{display:flex;gap:6px}
-    .btn{all:unset;cursor:pointer;flex:1;text-align:center;height:40px;line-height:40px;border-radius:11px;font-weight:600;font-size:14px}
-    .pri{background:linear-gradient(180deg,#1495E4,#0082D4);color:#fff}
-    .sec{background:#F5FBFE;color:#0082D4;border:1px solid #DCEBF4}
-    .ok2{background:#0E9F6E;color:#fff}
-    #done{box-shadow:0 6px 16px -6px rgba(14,159,110,.55)}
+    .btn{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 0;min-width:0;text-align:center;height:40px;line-height:40px;border-radius:12px;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .pri{background:#2563EB;color:#fff;box-shadow:0 8px 18px -8px rgba(37,99,235,.7)}
+    .sec{background:rgba(255,255,255,.6);color:#0B1F3A;border:1px solid rgba(148,163,184,.6)}
+    .ok2{background:#059669;color:#fff}
+    #done{height:44px;line-height:44px;box-shadow:0 8px 18px -8px rgba(5,150,105,.7)}
+    .btn.fx{background:#F5B700;color:#3D2E00;box-shadow:0 8px 18px -10px rgba(180,130,0,.8)}
+    .gate{font-size:13px;font-weight:600;line-height:1.6;padding:9px 11px;border-radius:12px;background:#FEF3C7;color:#78350F}
     .btn:focus-visible{outline:3px solid #00A6E2;outline-offset:2px}
-    .tg{display:flex;align-items:center;gap:8px;font-size:12.5px;color:#5B7690}
+    .tg{display:flex;align-items:center;gap:8px;font-size:12px;color:#51637A}
     .fl{display:grid;gap:2px}
-    .f{display:grid;grid-template-columns:14px 92px 1fr 30px;align-items:center;gap:6px;padding:5px 0;border-bottom:1px dashed #E3EEF5;font-size:13px}
-    .f .k{color:#5B7690}
-    .f .v{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .f{display:grid;grid-template-columns:10px 88px minmax(0,1fr) 28px;align-items:start;gap:8px;padding:7px 0;border-bottom:1px solid rgba(203,213,225,.55);font-size:13px}
+    .f .k{color:#51637A;font-size:12px;padding-top:1px}
+    .f .v{font-weight:600;font-size:13.5px;overflow-wrap:anywhere;line-height:1.45}                       /* (1.15.0) الاسم الطويل (الطبيب) يطلع كامل على سطرين */
+    .f .s,.f .cp{margin-top:3px}
     .f .v.ltr{direction:ltr;text-align:right}
-    .f .s{width:9px;height:9px;border-radius:50%;background:#DCEBF4}
-    .f .s.ok{background:#0E9F6E}.f .s.check{background:#D98B12}
-    .cp{all:unset;cursor:pointer;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:#5B7690}
-    .cp:hover{background:#EAF6FC;color:#0082D4}
+    .f .s{width:8px;height:8px;border-radius:50%;background:#C7D2E0}
+    .f .s.ok{background:#10B981}.f .s.check{background:#D98B12}
+    .cp{all:unset;cursor:pointer;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#51637A;background:rgba(255,255,255,.7)}
+    .cp:hover{background:#DBEAFE;color:#2563EB}
     .empty{font-size:13.5px;color:#5B7690;line-height:1.7}
     textarea{width:100%;min-height:44px;border:1.5px dashed #7FD0F0;border-radius:10px;padding:8px;font-size:12.5px;resize:none;direction:rtl}
     input.psl{all:unset;box-sizing:border-box;width:100%;height:38px;border:1.5px solid #DCEBF4;border-radius:10px;padding:0 10px;direction:ltr;text-align:right;font-size:14px;font-family:inherit}
@@ -714,7 +737,7 @@
     .min .b{display:none}
     .p.min{width:auto;border-radius:999px}
     .p.min .h{padding:8px 14px}
-    .h .cnt{background:#E5484D;color:#fff;border-radius:999px;font-size:11.5px;font-weight:700;padding:1px 7px;margin-inline-start:4px}
+    .h .cnt{background:#2563EB;color:#fff;border-radius:999px;font-size:11.5px;font-weight:700;padding:1px 7px;margin-inline-start:4px}
     .qh{font-weight:700;font-size:14px}
     .ql{display:grid;gap:6px;max-height:46vh;overflow:auto}
     .qi{all:unset;cursor:pointer;display:grid;gap:2px;border:1px solid #DCEBF4;border-radius:11px;padding:8px 10px;font-size:13.5px}
@@ -724,7 +747,7 @@
     .qi.lk{opacity:.6;background:#F6F7F9}
     .lkb{font-style:normal;font-size:11.5px;font-weight:600;color:#B45309;background:#FEF3C7;border-radius:6px;padding:1px 6px;margin-inline-start:4px}
     .tiny{font-size:11.5px;color:#8AA0B4}
-    details summary{cursor:pointer;font-size:12.5px;color:#0082D4}
+    details summary{cursor:pointer;font-size:12.5px;color:#2563EB}
     .note{font-size:12px;color:#8A5A12;background:#FFF7EA;border-radius:8px;padding:6px 8px}
   </style>
   <div class="p" id="p">
@@ -855,7 +878,7 @@
       const free = pend.filter(q => !q.lockedBy && !q.dateLock);
       const hh = queueAt ? new Date(queueAt).toLocaleTimeString("ar-SA", { hour: "2-digit", minute: "2-digit" }) : "";
       const sameId = q => q.idNumber && queue.some(o => o.id !== q.id && o.idNumber === q.idNumber && !isHidden(o.id));
-      b.innerHTML = `${dupHtml()}${queueStale() && queueAt ? (wantAt && Date.now() - wantAt < 2500 ? `<div class="note" style="background:#EAF6FC;color:#0B4A87">⏳ يحدّث القائمة…</div>` : `<div class="note" style="background:#FFF4E5;color:#8A4B00;font-weight:600">⏳ القائمة مو محدّثة (آخر تحديث ${hh}) — الأداة تتأكد من كل طلب قبل ما تفتحه</div>`) : ""}<div class="note" style="background:#EAF6FC;color:#0B4A87">⏸ متوقفة — ما تعبّي ولا تبدّل العيادة لين تختار طلب</div>
+      b.innerHTML = `${dupHtml()}${queueStale() && queueAt ? (wantAt && Date.now() - wantAt < 2500 ? `<div class="note" style="background:#EAF6FC;color:#0B4A87">⏳ يحدّث القائمة…</div>` : `<div class="note" style="background:#FFF4E5;color:#8A4B00;font-weight:600">⏳ القائمة مو محدّثة (آخر تحديث ${hh}) — الأداة تتأكد من كل طلب قبل ما تفتحه</div>`) : ""}${gateOk() ? `<div class="note" style="background:#EAF6FC;color:#0B4A87">⏸ متوقفة — ما تعبّي ولا تبدّل العيادة لين تختار طلب</div>` : `<div class="gate">${GATE_TXT}</div>`}
         ${free.length ? `<button class="btn pri" id="nextReq" style="flex:none">▶ الطلب التالي: ${esc(free[0].patientName || "")}</button>` : ""}
         <div class="qh">الطلبات اللي تنتظر الرفع (${pend.length})</div>
         <div class="ql">${pend.map(q => `<button class="qi ${q.lockedBy ? "lk" : here(q) ? "here" : ""}" data-id="${esc(q.id)}"><b>${esc(q.patientName || "—")}${q.lockedBy ? ` <i class="lkb">🔒 عند ${esc(q.lockedBy)}</i>` : ""}${sameId(q) ? ` <i class="lkb" style="background:#EEE9FF;color:#5B3CC4">🔁 نفس المراجع — طلب ثاني</i>` : ""}${q.dateLock ? ` <i class="lkb" style="background:#FFE8CC;color:#8A4B00">🔒 تعديل تاريخ — أكّده في اللوحة</i>` : q.dateFlag ? ` <i class="lkb" style="background:#FDECEC;color:#9B1C1C">${/🙋/.test(q.dateFlag) ? "🙋 تعديل تاريخ" : "⚠ تاريخ"}</i>` : ""}</b><span>${esc(TYPE_AR[q.type] || q.type)} · ${esc(q.account?.key || q.branch || "")}${here(q) ? " · حسابك الحالي" : ""}</span></button>`).join("")
@@ -890,7 +913,7 @@
     const lk = lockInfo && lockInfo.id === req.id && !lockInfo.ok ? lockInfo : null;
     const lkTxt = lk?.reason === "taken" || (lockedNow && !lk) ? `🔒 هالمراجع صار عند <b>${esc(lk?.by || lockedNow)}</b> — لا ترفعه. لو رفعته فعلاً اضغط «تم الرفع» عشان ما يرفعه مرة ثانية`
       : lk?.reason === "idle" ? "⏱ انتهى وقتك على هالمراجع (5 دقايق بدون حركة) وصار متاح لغيرك — لو تكمّل الحين يرجع لك تلقائياً إذا ما أخذه أحد" : "";
-    b.innerHTML = `${dupInfo && req && dupInfo.id === req.id ? dupHtml() : ""}${lkTxt ? `<div class="acc wrong" style="font-weight:600">${lkTxt}</div>` : ""}
+    b.innerHTML = `${gateOk() ? "" : `<div class="gate">${GATE_TXT}<br><span style="font-weight:500">بعد ما تدخل الحساب تبدأ التعبئة لحالها.</span></div>`}${dupInfo && req && dupInfo.id === req.id ? dupHtml() : ""}${lkTxt ? `<div class="acc wrong" style="font-weight:600">${lkTxt}</div>` : ""}
       <div class="card ${reqImg?.id === req.id ? "withimg" : ""}">
         ${reqImg?.id === req.id ? `<button class="thumb" id="viewImg" title="افتح صورة التقرير">${reqImg.pdf ? '<span class="pdf">PDF</span>' : '<img alt="">'}<i>🔍</i></button>` : ""}
         <div><div class="nm">${esc(req.patientName)}</div>
@@ -901,7 +924,7 @@
       ${req.dateLock ? `<div class="acc wrong" style="font-weight:600;background:#FFF4E5;color:#8A4B00;border-color:#F3C178">🔒 <b>المراجع قال التاريخ غلط</b>${req.dateFix ? ` — كتب: <span class="ltr">${esc(req.dateFix)}</span>` : ""}<br><span style="font-weight:500">ما تقدر تعبّي لين تأكّد التاريخ من صورة التقرير في لوحة الموظفين.</span></div>` : ""}
       ${req.dateFlag && !req.dateLock ? `<div class="acc wrong" style="font-weight:600;background:#FDECEC;color:#9B1C1C;border-color:#F5B5B5">${/🙋/.test(req.dateFlag) ? "🙋 <b>المراجع يقول التاريخ غلط</b>" : "⚠ <b>انتبه للتاريخ</b>"}<br><span style="font-weight:500">${esc(req.dateFlag.replace(/^🙋 المراجع يقول التاريخ غلط( — )?/, ""))}</span><br><span style="font-weight:400;font-size:12px">تأكد من التاريخ من صورة التقرير قبل الرفع</span></div>` : ""}
       <div class="acc ${acc.state}">${accTxt}</div>
-      <div class="row">${req.dateLock ? `<button class="btn pri" id="toBoard" style="background:#E07B12">افتح الطلب للتأكيد</button>` : `<button class="btn pri" id="fill">تعبئة الخانات</button><button class="btn sec" id="goForm" title="الخدمات ← الإجازات المرضية ← إضافة">افتح النموذج</button>`}</div>
+      <div class="row">${req.dateLock ? `<button class="btn pri" id="toBoard" style="background:#E07B12">افتح الطلب للتأكيد</button>` : `<button class="btn pri" id="fill">تعبئة الخانات</button>${fixOpen ? "" : `<button class="btn fx" id="fxOpen" title="البوت يرسل للمريض واتساب يعدّل الناقص">✎ طلب تعديل</button>`}`}</div>
       <div class="links"><label class="tg" style="font-size:12px"><input type="checkbox" id="auto" ${auto ? "checked" : ""}> تعبئة تلقائية</label><button class="lnk" id="closeReq" title="ترجع لقائمة الطلبات بدون رفع">إغلاق الطلب</button><button class="lnk" id="diag">تقرير فني</button></div>
       ${fixOpen ? `<div class="fxbox" id="fxbox"><b style="font-size:13px">نوع الطلب الصحيح</b>
           <div class="chips" id="fxTypes">${["sick", "companion", "attendance"].map(t => `<label><input type="radio" name="fxt" value="${t}" ${t === fxType ? "checked" : ""}>${TYPE_AR[t]}</label>`).join("")}</div>
@@ -909,14 +932,14 @@
           <b style="font-size:13px">وش الغلط أو الناقص؟ (البوت يرسل للمريض واتساب)</b>
           <div class="chips">${fxFields.map(f => `<label><input type="checkbox" value="${f.k}" ${need.includes(f.k) || fxChecked.includes(f.k) ? "checked" : ""}>${f.ar}</label>`).join("")}</div>
           <textarea id="fxNote" maxlength="200" placeholder="ملاحظة للمريض (اختياري)">${esc(fxNoteVal)}</textarea>
-          <div class="row"><button class="btn fx" id="fxSend" style="background:#5B3CC4;color:#fff">أرسل للمريض</button><button class="btn sec" id="fxCancel">إلغاء</button></div></div>` : ""}
+          <div class="row"><button class="btn fx" id="fxSend">أرسل للمريض</button><button class="btn sec" id="fxCancel">إلغاء</button></div></div>` : ""}
       <details class="data" id="data" ${showFields ? "open" : ""}><summary>البيانات (${keys.length})${okN ? ` — ✓ ${okN} تعبّت` : ""}</summary>
       <div class="fl">${keys.map(k => `<div class="f"><span class="s ${lastReport[k] || ""}" data-s="${k}"></span><span class="k">${FIELD_LABELS[k] || k}</span><span class="v ${LTR.has(k) ? "ltr" : ""}" title="${esc(req[k])}">${esc(/Time$/.test(k) ? to12(req[k]) : req[k])}</span><button class="cp" data-k="${k}" title="نسخ">${COPY}</button></div>`).join("")}</div></details>
       <div class="tiny">الإضافة ما تضغط «تحقق» ولا «حفظ» — راجع واضغطها بنفسك.</div>
       <div id="pasteWrap" hidden><div class="lbl">الصق الطلب هنا (Ctrl+V)</div><textarea id="paste"></textarea></div>`;
     const foot = $("#foot"); foot.hidden = false;
     markFilled();
-    foot.innerHTML = `${canDone() ? `<button class="btn ok2" id="done" style="flex:none">تم الرفع — حدّث لوحة الموظفين</button>` : `<div class="tiny" id="noDone" style="text-align:center;padding:6px 4px;color:#8A4B00;background:#FFF4E5;border-radius:8px">زر «تم الرفع» يطلع أول ما تتعبى خانة ${req?.type === "attendance" ? "تاريخ الدخول" : "بداية الإجازة"} في نموذج صحة</div>`}${fixOpen ? "" : `<button class="btn fx" id="fxOpen" style="flex:none;height:34px;line-height:34px;font-size:13px">✎ طلب تعديل من المريض (واتساب)</button>`}`;
+    foot.innerHTML = `${canDone() ? `<button class="btn ok2" id="done" style="flex:none">تم الرفع — حدّث لوحة الموظفين</button>` : `<div class="tiny" id="noDone" style="text-align:center;padding:6px 4px;color:#8A4B00;background:#FFF4E5;border-radius:8px">زر «تم الرفع» يطلع أول ما تتعبى خانة ${req?.type === "attendance" ? "تاريخ الدخول" : "بداية الإجازة"} في نموذج صحة</div>`}`;
     $("#data").ontoggle = e => { showFields = e.target.open; chrome.storage.local.set({ sabaShowFields: showFields }); };
     bindDup();
     const ao = $("#alertOk"); if (ao) ao.onclick = () => { sehaAlert = null; chrome.storage.local.remove("sabaAlert"); render(); };
@@ -946,6 +969,7 @@
     }
     const tb = $("#toBoard"); if (tb) tb.onclick = () => openOnBoard(req.id);
     if ($("#fill")) $("#fill").onclick = async () => {
+      if (!gateOk()) return toastLocal(GATE_TXT);
       if (isSearchPage(norm(deepText()))) { openAddForm(true); return; }
       const r = fill(req, { explicit: true });
       const fr = await askFrames("sabaFillCmd", "sabaRep_");
@@ -954,7 +978,6 @@
       toastLocal(n ? `تعبّت ${n} خانة` : "ما لقيت خانات — اضغط «نسخ تقرير فني» وأرسله");
     };
     $("#auto").onchange = e => { auto = e.target.checked; chrome.storage.local.set({ sabaAuto: auto }); };
-    if ($("#goForm")) $("#goForm").onclick = () => openAddForm(true);
     $("#diag").onclick = async () => {
       const fr = await askFrames("sabaDiagCmd", "sabaDiag_");
       const frames = [...document.querySelectorAll("iframe, frame")].map(f => { const r = f.getBoundingClientRect(); return `iframe src=${String(f.src).slice(0, 140)} id=${f.id} @${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`; });
@@ -1007,16 +1030,16 @@
   let tt;
   function toastLocal(msg) {
     if (!TOP) return;
-    let t = $("#t"); if (!t) { t = document.createElement("div"); t.id = "t"; t.style.cssText = "position:absolute;bottom:100%;left:0;margin-bottom:8px;background:#003765;color:#fff;padding:8px 12px;border-radius:10px;font-size:13px;direction:rtl;white-space:nowrap"; $("#p").parentNode.append(t); }
+    let t = $("#t"); if (!t) { t = document.createElement("div"); t.id = "t"; t.style.cssText = "position:absolute;top:100%;left:0;margin-top:8px;background:#0B1F3A;color:#fff;padding:8px 12px;border-radius:10px;font-size:13px;direction:rtl;white-space:nowrap"; $("#p").parentNode.append(t); }
     t.textContent = msg; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 2200);
   }
   // سحب اللوحة من رأسها لأي مكان (وتنحفظ)، والضغط بدون سحب = تصغير/تكبير
   const clampPos = (x, y) => [Math.max(4, Math.min(innerWidth - 60, x)), Math.max(4, Math.min(innerHeight - 40, y))];
   function placeAt(x, y) { [x, y] = clampPos(x, y); host.style.left = x + "px"; host.style.top = y + "px"; host.style.bottom = "auto"; }
-  const dragStart = () => { host.style.transition = "none"; host.style.transform = ""; }, dragEnd = () => { host.style.transition = "transform .25s ease"; dodge(); };
+  const dragStart = () => {}, dragEnd = () => dodge();
   {
     const hd = $("#hd"); let st = null;
-    hd.addEventListener("pointerdown", e => { if (e.button !== 0) return; const tr = host.style.transform; host.style.transform = ""; const r = host.getBoundingClientRect(); host.style.transform = tr; st = { x: e.clientX, y: e.clientY, l: r.left, t: r.top, moved: false }; hd.setPointerCapture(e.pointerId); });
+    hd.addEventListener("pointerdown", e => { if (e.button !== 0) return; const r = host.getBoundingClientRect(); st = { x: e.clientX, y: e.clientY, l: r.left, t: r.top, moved: false }; hd.setPointerCapture(e.pointerId); });
     hd.addEventListener("pointermove", e => {
       if (!st) return; const dx = e.clientX - st.x, dy = e.clientY - st.y;
       if (!st.moved && Math.hypot(dx, dy) < 5) return;
@@ -1025,10 +1048,10 @@
     });
     hd.addEventListener("pointerup", () => {
       if (!st) return; const moved = st.moved; st = null; hd.classList.remove("drag");
-      if (moved) { const r = host.getBoundingClientRect(); chrome.storage.local.set({ sabaPos: { x: r.left, y: r.top } }); dragEnd(); return; }
+      if (moved) { const r = host.getBoundingClientRect(); chrome.storage.local.set({ sabaPos2: { x: r.left, y: r.top } }); dragEnd(); return; }
       setMin(!minimized); if (!minimized) render();
     });
-    hd.addEventListener("dblclick", () => { host.style.left = "16px"; host.style.top = "auto"; host.style.bottom = "16px"; chrome.storage.local.remove("sabaPos"); dodge(); });
+    hd.addEventListener("dblclick", () => { host.style.left = "12px"; host.style.top = "56px"; host.style.bottom = "auto"; chrome.storage.local.remove("sabaPos2"); dodge(); });
     addEventListener("resize", () => { if (host.style.top && host.style.top !== "auto") placeAt(parseFloat(host.style.left), parseFloat(host.style.top)); });
   }
 
@@ -1061,6 +1084,7 @@
   let navBusy = false, navRef = "", navTries = 0, navNext = 0, navUntil = Date.now() + 120000;
   async function openAddForm(force) {
     if (!TOP || !req || req.dateLock) return;
+    if (!gateOk()) { if (force) toastLocal(GATE_TXT); return; }
     if (navBusy) { if (force) toastLocal("لحظة… أفتح النموذج"); return; }
     const t = norm(deepText());
     if (isFormPage(t)) { if (force) toastLocal("النموذج مفتوح ✓"); return; }     // النموذج مفتوح
@@ -1106,23 +1130,23 @@
 
   // ---------- تشغيل ----------
   chrome.storage.local.get("sabaReqImg", d => { reqImg = d.sabaReqImg || null; if (reqImg && req?.id === reqImg.id) render(); });
-  chrome.storage.local.get(["sabaReq", "sabaAuto", "sabaQueue", "sabaHidden", "sabaPos", "sabaShowFields", "sabaAlert", "sabaDup", "sabaDoneLog", "sabaFilled2"], d => {
+  chrome.storage.local.get(["sabaReq", "sabaAuto", "sabaQueue", "sabaHidden", "sabaPos2", "sabaShowFields", "sabaAlert", "sabaDup", "sabaDoneLog", "sabaFilled2"], d => {
     doneLog = d.sabaDoneLog || {}; filledIds = d.sabaFilled2 || {}; chrome.storage.local.remove("sabaFilled");
     dupInfo = d.sabaDup && Date.now() - d.sabaDup.at < 30 * 60000 ? d.sabaDup : null;
     loadUnacked();
     req = d.sabaReq || null; auto = d.sabaAuto !== false; showFields = !!d.sabaShowFields; sehaAlert = d.sabaAlert || null;
-    if (TOP && d.sabaPos) placeAt(d.sabaPos.x, d.sabaPos.y);
+    if (TOP && d.sabaPos2) placeAt(d.sabaPos2.x, d.sabaPos2.y);
     queue = d.sabaQueue?.items || []; queueAt = d.sabaQueue?.at || 0; hidden = d.sabaHidden || {}; chrome.storage.local.remove("sabaDoneIds");
     if (req && !fillActive()) { req = null; if (TOP) chrome.storage.local.remove("sabaReq"); }   // طلب قديم → نتجاهله
     setMin(!req);                                                                             // بدون طلب: اللوحة مصغّرة وما تزعج
     if (TOP) document.documentElement.append(host);
     render();
-    if (req && auto) setTimeout(() => { fill(req); render(); if (navActive()) openAddForm(); }, 900);
+    if (req && auto) setTimeout(() => { if (!gateOk()) return; fill(req); render(); if (navActive()) openAddForm(); }, 900);
   });
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== "local") return;
     if (TOP && req) for (const [k, c] of Object.entries(ch)) if (k.startsWith("sabaAutoRep_") && c.newValue?.id === req.id) { lastReport = { ...lastReport, ...c.newValue.r }; updateDots(); }
-    if (!TOP && ch.sabaFillCmd?.newValue && req) { const r = fill(req, { explicit: true }); chrome.storage.local.set({ ["sabaRep_" + FID]: { at: ch.sabaFillCmd.newValue.at, r } }); }
+    if (!TOP && ch.sabaFillCmd?.newValue && req && gateOk()) { const r = fill(req, { explicit: true }); chrome.storage.local.set({ ["sabaRep_" + FID]: { at: ch.sabaFillCmd.newValue.at, r } }); }
     if (!TOP && ch.sabaDiagCmd?.newValue) chrome.storage.local.set({ ["sabaDiag_" + FID]: { at: ch.sabaDiagCmd.newValue.at, txt: diagText() } });
     if (ch.sabaAuto) auto = ch.sabaAuto.newValue !== false;
     if (ch.sabaLock && TOP) {
@@ -1163,13 +1187,13 @@
         if (changed.length) toastLocal("✎ تعدّل من اللوحة: " + changed.slice(0, 3).join("، "));
         render();
       }
-      if (auto && fillActive()) setTimeout(() => { fill(req); if (TOP) render(); }, 200);
+      if (auto && fillActive()) setTimeout(() => { if (!gateOk()) return; fill(req); if (TOP) render(); }, 200);
       return;
     }
     if (ch.sabaReq) {
       req = ch.sabaReq.newValue || null; lastReport = {}; newestPsl = ""; fixOpen = false; upSent = "";
       if (TOP) chrome.storage.local.get(null, all => { const ks = Object.keys(all).filter(k => k.startsWith("sabaAutoRep_") && all[k]?.id !== req?.id); if (ks.length) chrome.storage.local.remove(ks); });
-      if (req) { setMin(false); render(); if (auto) setTimeout(() => { fill(req); render(); openAddForm(); }, 300); toastLocal("وصل طلب جديد من لوحة الموظفين"); }
+      if (req) { setMin(false); render(); if (auto) setTimeout(() => { if (!gateOk()) return toastLocal(GATE_TXT); fill(req); render(); openAddForm(); }, 300); toastLocal("وصل طلب جديد من لوحة الموظفين"); }
       else { setMin(false); render(); }                                 // (1.9.7) بعد «تم الرفع»: الأداة تظل مفتوحة على «▶ الطلب التالي» (زي 1.8.8) — ما تتصغّر
     }
     if (!TOP && ch.sabaReq) return;
@@ -1182,15 +1206,16 @@
     if (muts.every(m => host.contains(m.target) || m.target === host)) return;
     clearTimeout(deb);
     deb = setTimeout(() => {
-      scanPsl(); healthCheck();
-      if (auto && fillActive()) { fill(req); updateDots(); if (navActive()) openAddForm(); }
+      scanPsl(); healthCheck(); gateCheck();
+      if (auto && fillActive() && gateOk()) { fill(req); updateDots(); if (navActive()) openAddForm(); }
       const pslIn = $("#psl"); if (pslIn && newestPsl && !pslIn.value) pslIn.value = newestPsl;
       const acc = $(".acc"); if (req && acc) { const st = accountState(req).state; if (!acc.classList.contains(st)) render(); }
       if (req && /حسابات صحة طبي/.test(document.body.innerText)) highlightPicker(req);
     }, 450);
   });
   mo.observe(document.body, { childList: true, subtree: true });
-  setInterval(() => { if (alive() && auto && fillActive() && shadowHosts.length && !document.hidden) { fill(req); updateDots(); } }, 2000);
+  setInterval(() => { if (alive() && auto && fillActive() && shadowHosts.length && !document.hidden && gateOk()) { fill(req); updateDots(); } }, 2000);
+  if (TOP) setInterval(() => { if (alive() && !document.hidden) gateCheck(); }, 3000);
   addEventListener("hashchange", () => setTimeout(() => render(), 500));
 
   /* ---------- (1.11.0) «🔍 افتح في صحة» من استفسارات اللوحة ----------
@@ -1283,6 +1308,44 @@
     }
     return srDet(g, k, { err: "no-change" });
   }
+  /* (1.15.0) ملف الإجازة من صحة (نفس زر «طباعة» في صفحة الإجازة) — بس للمكتملة. نطلب الملف من ورا الشاشة بدون ما نضغط شي */
+  const blobB64 = b => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.onerror = rej; fr.readAsDataURL(b); });
+  const isPdf = async b => !!b && b.size > 500 && (await b.slice(0, 4).text()) === "%PDF";
+  async function srPdf(g) {
+    const r = srRead(), id = String(g.id);
+    const trs = r ? r.els.filter(tr => srClean(tr).includes(id)) : [];
+    if (!trs.length) return { pdfErr: "no-row" };
+    const H = r.headers || [];
+    let si = H.findIndex(h => /حالة الطلب|^الحالة/.test(h)); if (si < 0) si = H.findIndex(h => /حال/.test(h) && !/الدفع/.test(h));
+    const stOf = tr => si >= 0 && tr.children[si] ? srClean(tr.children[si]) : srClean(tr);
+    const psl = String(g.psl || "").trim().toUpperCase();
+    let k = psl ? trs.findIndex(tr => srClean(tr).toUpperCase().includes(psl)) : -1;
+    if (k < 0) k = trs.findIndex(tr => /مكتمل/.test(stOf(tr)));                     // أحدث إجازة مكتملة
+    if (k < 0) return { pdfErr: "not-complete", pdfSt: stOf(trs[0]) };
+    const tr = trs[k], st = stOf(tr);
+    if (!/مكتمل/.test(st)) return { pdfErr: "not-complete", pdfSt: st };
+    const html = tr.outerHTML, m = html.match(/Print\D{0,8}(\d{5,})/i) || html.match(/Show\D{0,8}(\d{5,})/i);
+    if (!m) return { pdfErr: "no-print", pdfSt: st };
+    const base = location.origin;
+    const tokOf = d => d.querySelector('input[name="__RequestVerificationToken"]')?.value || "";
+    const getPdf = async (sid, idn, cid, tok) => {
+      const fd = new FormData(); fd.append("SickLeaveId", sid); fd.append("IdNumber", idn); fd.append("CompanionId", cid || ""); if (tok) fd.append("__RequestVerificationToken", tok);
+      const res = await fetch(base + "/Signature/GetSickleavePdf", { method: "POST", body: fd, credentials: "include" });
+      return res.ok ? res.blob() : null;
+    };
+    let b = await getPdf(m[1], id, g.cid || "", tokOf(document));
+    if (!(await isPdf(b))) {                                                            // احتياط: نفتح صفحة الطباعة (مثل الأيقونة) وناخذ بياناتها منها
+      const fd = new FormData(); const t0 = tokOf(document); if (t0) fd.append("__RequestVerificationToken", t0);
+      const pr = await fetch(base + "/ar/SickLeave/Print/" + m[1], { method: "POST", body: fd, credentials: "include" });
+      const txt = pr.ok ? await pr.text() : "", d = new DOMParser().parseFromString(txt, "text/html");
+      const v = re => (txt.match(re) || [])[1] || "";
+      const sid = v(/\bId\s*=\s*['"]?(\d{5,})/) || m[1], idn = v(/PatientId\s*=\s*['"]?(\d{10})/) || id, cid = d.querySelector("#CompanionIdNumber")?.value || g.cid || "";
+      b = await getPdf(sid, idn, cid, tokOf(d));
+    }
+    if (!(await isPdf(b))) return { pdfErr: "not-pdf", pdfSt: st };
+    if (b.size > 2.5 * 1024 * 1024) return { pdfErr: "too-big", pdfSt: st };
+    return { pdf: { b64: await blobB64(b), size: b.size }, pdfSt: st, pdfRow: k };
+  }
   // صفحة التفاصيل انفتحت كصفحة جديدة داخل الإطار → نقرأها هنا
   if (!TOP && /sickleave/i.test(location.hostname)) setTimeout(() => { try { chrome.storage.local.get("sabaDetail", async d => {
     const j = d?.sabaDetail; if (!j || j.done || Date.now() - j.t > 40000) return;
@@ -1352,7 +1415,7 @@
             hover(link); realClick(link);
           } else if (c.mode === "status" && attempt === 1 && detIdx === 0) await toList();   // ممكن الإطار واقف على صفحة تفاصيل من فحص قبل
           srSt(c, `search ${attempt}${detIdx ? " #" + detIdx : ""}`);
-          await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt, mode: c.mode || "", detail: !!c.detail, detIdx, psl: c.psl || "" } });
+          await chrome.storage.local.set({ sabaSearchGo: { at: c.at, id: c.id, n: attempt, mode: c.mode || "", detail: !!c.detail, detIdx, psl: c.psl || "", ...(c.pdf ? { pdf: true, cid: c.cid || "" } : {}) } });
           if (attempt === 1 && !detIdx) toastLocal(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
           let st = "";
           for (let i = 0; i < (c.mode === "status" ? 160 : 50) && Date.now() < deadline && !/^(done|nofield|form-open|noperm)/.test(st); i++) { await srWait(400); const x = (await chrome.storage.local.get("sabaSearchSt")).sabaSearchSt || {}; st = x.at === c.at ? x.step || "" : ""; }
@@ -1430,6 +1493,7 @@
           if (g.mode === "status") {
             srSt(g, "f:clicked " + diag);
             const out = await srResults(g);
+            if (g.pdf) { srSt(g, "f:pdf"); Object.assign(out, await srPdf(g).catch(e => ({ pdfErr: "err " + String(e?.message || e).slice(0, 60) }))); }
             if (!g.detail) await srRes(g, out);
             else {
               await chrome.storage.local.set({ sabaSearchPart: { at: g.at, ...out } });

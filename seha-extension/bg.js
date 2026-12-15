@@ -227,7 +227,8 @@ function waitStore(key, ok, ms) {
 }
 // بحث واحد في تبويب صحة (نفس طريقة «فحص صحة» في seha.js: sabaSearch ← sabaSearchAck ← sabaSearchRes)
 async function linkSearch(j, acc) {
-  const c = { id: String(j.idNumber), account: acc, ref: j.ref || "", name: j.name || "", at: Date.now(), mode: "status", detail: !!j.detail, psl: String(j.psl || "").slice(0, 30) };
+  const c = { id: String(j.idNumber), account: acc, ref: j.ref || "", name: j.name || "", at: Date.now(), mode: "status", detail: !j.pdf && !!j.detail, psl: String(j.psl || "").slice(0, 30),
+    ...(j.pdf ? { pdf: true, cid: String(j.companionId || "").slice(0, 12) } : {}) };          // (1.15.0) ملف الإجازة PDF من صحة (المكتملة بس)
   await chrome.storage.local.set({ sabaSearch: c, sabaSearchGo: null });
   const ack = await waitStore("sabaSearchAck", v => v?.at === c.at, 8000);
   if (!ack) return { error: "no-seha" };                                 // ما فيه تبويب صحة مفتوح
@@ -248,7 +249,9 @@ async function runLinkJobs() {
         error = "";
         if (r.rows?.length) {
           hits.push({ account: b, headers: (r.headers || []).map(String).slice(0, 20), rows: r.rows.slice(0, 10).map(cl => ({ cells: (cl || []).map(v => String(v).slice(0, 200)).slice(0, 20) })),
-            details: (r.details || []).slice(0, 3).map(d => ({ text: String(d?.text || "").slice(0, 3500), how: String(d?.how || d?.err || "") })), ...(Number.isInteger(r.pslRow) ? { pslRow: r.pslRow } : {}) });
+            details: (r.details || []).slice(0, 3).map(d => ({ text: String(d?.text || "").slice(0, 3500), how: String(d?.how || d?.err || "") })), ...(Number.isInteger(r.pslRow) ? { pslRow: r.pslRow } : {}),
+            ...(j.pdf ? { pdf: r.pdf || null, pdfErr: r.pdfErr || "", pdfSt: r.pdfSt || "" } : {}) });
+          if (j.pdf) chrome.storage.local.remove("sabaSearchRes");                                 // الملف ما يظل في التخزين
           break;
         }
       }

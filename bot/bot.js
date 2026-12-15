@@ -13,7 +13,8 @@ import { initHrVac, onTeamImage as hrImage } from "./hrvac.js";
 import { initCompare, isPackDoc, onPackDoc, compareText, COMPARE_RE } from "./compare.js";
 import { initEcg, isEcgGroup, onGroup as ecgGroup, onTeamDM as ecgDM, panoHttp, ecgFor, panoRequest, fileNums } from "./ecg.js";
 import { initPolls, onPoll, sendPoll, onPollVote } from "./polls.js";
-import { initLink, attachLink, linkOn, linkUp, linkJob, isOffline, remindedToday, markReminded, enqueue, takeQueue, waitingAlert, OPENED_RE } from "./sehalink.js";
+import { initLink, attachLink, linkOn, linkUp, linkJob, isOffline, takeQueue, waitingAlert, OPENED_RE, queueReminder, dueReminders, doneReminders, saveResult, getResult, updResult, linkVer, verAtLeast } from "./sehalink.js";
+import { MANASA_RE, parseManasa } from "./manasa.js";
 import { ai, aiReady, initAI, aiStats } from "./ai.js";
 import { wrapDb, readStats } from "./store.js";
 import { routeDb, migrateBoard } from "./route.js";
@@ -25,12 +26,12 @@ import { initGroup, handleGroupMessage, handleAdminMessage, handleMajedMessage, 
 import { initAssist, isAssistGroup, onAssistGroup, assistJid } from "./assist.js";
 import { initLicenses, siteDocs } from "./licenses.js";
 import { selfTest, localTest, setAssist } from "./brain.js";
-import { initRelay, relayOn, isAdminPhone, looksOther, looksLeave, openFor, relayToAdmin, handleAdminRelay } from "./relay.js";
+import { initRelay, relayOn, isAdminPhone, looksOther, looksLeave, openFor, relayToAdmin, handleAdminRelay, relayCmd } from "./relay.js";
 import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.1.1";
+const VERSION = "3.2.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -776,88 +777,256 @@ function sehaVerdict(x, r) {
   const st = si >= 0 ? m.cells[si] : (m.det.match(/(بانتظار[^\s]*\s*\S+|معاد[^\s]*\s*\S+|مدقق\S*|معتمد\S*)/) || [])[0] || "";
   return { kind: sehaKind(st || m.det), st, dates: leaveDatesIn(m.det) };
 }
-/* (3.1.0) فحص صحة عبر الخط المباشر مع أداة كمبيوتر البيت (sehalink.js) — بدون Firebase، صفر قراءات
-   ما فيه مراقبة: نعرف إن صحة مو جاهزة بس لما نحتاجها (استفسار) → رسالة وحدة لأنس، والاستفسارات تنتظر لين يقول «تم» */
+/* (3.2.0) فحص صحة يدوي بس — البوت ما يبحث لحاله. أنس يطلب:
+   • يرد على رسالة استفسار مراجع بـ «ابحث في صحتي» → نبحث ونسوي الإجراء على طول
+   • يرسل بالخاص هوية/بيانات فيها «منصه» → نبحث ونعطيه الحالة بس، وهو يرد «ارسل» عشان نسوي الإجراء
+   • يرد «صورة» على نتيجة إجازة «مكتملة» → ملف الإجازة PDF من صحة (يمر من البوت ولا ينحفظ)
+   تذكير الطبيب: ينتظر الساعة 10:30م — رسالة وحدة لكل طبيب فيها كل مراجعينه، والمراجع ياخذ «تم تذكير الطبيب» بنفس الوقت */
 const sehaReady = () => linkOn();
-const autoBusy = new Map(), autoCache = new Map();
 const SEHA_BACK = "🔄 رجّعها للانتظار", SEHA_KEEP = "✋ خلّها مثل ما هي";
 const sehaJob = r => ({ idNumber: String(r.idNumber || ""), accounts: [r.branch || "bawadi"], name: r.patientName || "", ref: r.ref || "", detail: true,
   psl: String(r.sehaRef || "").trim(), leaveStart: r.leaveStart || "", leaveEnd: r.leaveEnd || "", visitDate: r.visitDate || "", type: r.type || "" });
-async function sehaWait(doc, r, jid, senderPhone, hi, text) {
-  const first = enqueue({ reqId: doc.id, jid, phone: senderPhone, hi, text: String(text || "").slice(0, 160), ref: r.ref || "" });
-  if (first) dmAdmin(`⚠️ صحتي غير متصل في كمبيوتر البيت — عندي استفسار ينتظر${r.ref ? ` (${r.ref})` : ""}.\nافتح صحة وسجّل دخول، وأرسل لي «تم» وأكمل الفحص.`).catch(() => {});
-  await reply(jid, `${hi} 🌷\nنتأكد من إجازتك${r.ref ? ` (${r.ref})` : ""} في منصة صحة ونرد عليك هنا قريب.`, senderPhone);
-  log.info({ ref: r.ref, first }, "صحة: غير متصل — الاستفسار ينتظر");
+const firstName = r => String(r?.patientName || "").trim().split(/\s+/)[0] || "";
+const hiOf = r => firstName(r) ? `أهلاً ${firstName(r)}` : "أهلاً";
+const byNewest = (a, b) => ms(b.get("createdAt")) - ms(a.get("createdAt"));
+const SEHA_TIME = "10:30م";
+// حالة صحة نفسها (مثل ما تطلع في الجدول) للصف الأول / صف رمز الخدمة
+function sehaRowSt(hit, i = 0) {
+  const H = hit?.headers || [], row = (hit?.rows || [])[i]?.cells || [];
+  let si = H.findIndex(h => /حالة الطلب|^الحالة/.test(h)); if (si < 0) si = H.findIndex(h => /حال/.test(h) && !/الدفع/.test(h));
+  return si >= 0 ? String(row[si] || "").trim() : "";
+}
+function sehaRowGet(hit, i, re) { const H = hit?.headers || [], k = H.findIndex(h => re.test(h)); return k >= 0 ? String((hit.rows || [])[i]?.cells?.[k] || "").trim() : ""; }
+// نتيجة بدون طلب عندنا (منصه برقم ما رفعناه): أحدث صف
+function rawVerdict(x) {
+  if (!x || x.status !== "done") return { kind: "error" };
+  const hit = (x.result?.hits || [])[0];
+  if (!hit || !(hit.rows || []).length) return x.result?.error ? { kind: "error" } : { kind: "missing" };
+  const st = sehaRowSt(hit, 0);
+  return { kind: sehaKind(st), st, account: hit.account };
+}
+async function jidOfPhone(phone) {
+  const p = normPhone(phone); if (!/^05\d{8}$/.test(p) || !sock) return "";
+  try { const [w] = await sock.onWhatsApp("966" + p.slice(1)); return w?.exists ? w.jid : ""; } catch { return ""; }
+}
+const sehaNotReady = () => !linkOn() ? "⚠️ فحص صحة مو مفعّل — ناقص SEHA_LINK_KEY في Railway."
+  : !linkUp() ? "⚠️ صحتي غير متصل في كمبيوتر البيت — افتح صحة وسجّل دخول وادخل حساب الفرع، وبعدها اطلب مرة ثانية." : "";
+/** نبحث في صحة → { v, x, accounts } */
+async function sehaLookup({ r, id, branch, name }) {
+  const accounts = r?.branch ? [r.branch] : branch ? [branch] : SEHA_ORDER;
+  const job = r ? sehaJob(r) : { idNumber: id, name: name || "", detail: false };
+  job.accounts = accounts;
+  const x = await linkJob(job, { totalMs: accounts.length * 330e3 });
+  if (isOffline(x)) return { offline: true, x, accounts };
+  const v = r ? sehaVerdict(x, r) : rawVerdict(x);
+  const hit = (x.result?.hits || [])[0];
+  if (!v.st && hit && (!r || Number.isInteger(hit.pslRow))) v.st = sehaRowSt(hit, Number.isInteger(hit.pslRow) ? hit.pslRow : 0);   // حالة إجازة ثانية ما نعرضها كأنها حقته
+  v.account = hit?.account || accounts[0];
+  return { v, x, accounts };
+}
+// الإجراء المقترح حسب حالة صحة + حالة طلبنا
+function sehaPlan(v, r) {
+  if (!r) return v.kind === "ok" ? { act: "ok", txt: "أبلّغ المراجع إن إجازته موجودة في صحتي" } : { act: "", txt: v.kind === "wait" ? "ما عندي طلبه في الموقع — ما أعرف الطبيب عشان أذكّره" : "" };
+  if (r.status === "held") return { act: "fix", txt: "أرسل له رابط التعديل مرة ثانية" };
+  if (r.status === "pending") return { act: "", txt: "الطلب بالانتظار في الموقع (ما انرفع)" };
+  if (v.kind === "ok") return { act: "ok", txt: "أبلّغ المراجع إن إجازته موجودة في صحتي" };
+  if (v.kind === "wait") return { act: "wait", txt: `أذكّر ${r.doctorName ? "د. " + r.doctorName : "الطبيب"} الساعة ${SEHA_TIME} وأبلّغ المراجع بنفس الوقت` };
+  if ((v.kind === "missing" || v.kind === "returned") && r.status === "done") return { act: "back", txt: "أرجّعها للانتظار في الموقع وأبلّغ المراجع" };
+  return { act: "", txt: "" };
+}
+const KIND_LINE = { ok: "✅ مكتملة — موجودة في صحتي", wait: "⏳ بانتظار التدقيق (الطبيب)", returned: "↩️ معادة للمدخل", rejected: "⛔ مرفوضة/ملغاة", missing: "🔍 ما لقيتها في صحة", unknown: "❔ ما قدرت أتأكد", error: "❌ ما قدرت أبحث" };
+function sehaResultText(c, v, plan, mode) {
+  const head = `🏥 ${c.name || c.r?.patientName || "مراجع"} · ${c.id || c.r?.idNumber || ""}${v.account ? ` · حساب ${BR_AR[v.account] || v.account}` : ""}`;
+  const lines = [head, `حالة صحة: ${v.st ? `*${v.st}*` : ""}${v.st ? " — " : ""}${KIND_LINE[v.kind] || v.kind}${v.other ? " (فيه إجازات بتواريخ ثانية بس)" : ""}`];
+  if (c.r) lines.push(`📄 عندنا: ${c.r.ref || ""} · ${stLine(c.r)}`);
+  else lines.push("📄 ما له طلب عندنا في الموقع");
+  if (plan.txt) lines.push((mode === "auto" && plan.act ? "➡️ " : "💡 ") + plan.txt);
+  return lines.join("\n");
+}
+// ننفّذ الإجراء. يرجّع سطر يوصف وش صار
+async function sehaDo(c) {
+  const r = c.reqId ? memDoc(c.reqId)?.data() : null;
+  const hi = hiOf(r || { patientName: c.name }), ref = r?.ref || "";
+  const pj = c.jid || await jidOfPhone(c.phone || r?.phone);
+  if (c.act === "ok") {
+    if (!pj) return "⚠️ ما عندي رقم واتساب للمراجع — ما أرسلت له";
+    await reply(pj, `${hi} 🌷\nإجازتك${ref ? ` (${ref})` : ""} موجودة في منصة صحة ✅\nادخل تطبيق «صحتي» ← الإجازات المرضية وبتلقاها.`, c.phone || r?.phone);
+    return `✅ أرسلت للمراجع إن إجازته موجودة في صحتي`;
+  }
+  if (c.act === "wait") {
+    if (!r) return "⚠️ ما لقيت الطلب";
+    const dp = doctorPhoneFor(r);
+    if (!/^05\d{8}$/.test(dp)) return `⚠️ رقم ${r.doctorName ? "د. " + r.doctorName : "الطبيب"} مو مسجّل — ما أقدر أذكّره (أضفه من «أرقام الأطباء»)`;
+    const q = queueReminder({ reqId: c.reqId, docKey: dp, doctorName: r.doctorName || "", jid: pj || "", phone: normPhone(c.phone || r.phone) });
+    return `🔔 انحفظ: أذكّر ${r.doctorName ? "د. " + r.doctorName : "الطبيب"} ${q.day === riyadhIso() ? "الليلة" : "بكرة"} الساعة ${SEHA_TIME}، والمراجع ياخذ «تم تذكير الطبيب» بنفس الوقت${q.dup ? " (كان محفوظ قبل)" : ""}`;
+  }
+  if (c.act === "back") {
+    const d = memDoc(c.reqId), cur = d?.data();
+    if (!cur) return "⚠️ ما لقيت الطلب";
+    if (cur.status !== "done") return `⚠️ ${cur.ref || "الطلب"} حالته تغيّرت (${({ pending: "بالانتظار", held: "معلّق", trash: "المهملات" })[cur.status] || cur.status}) — ما غيّرت شي`;
+    await db.doc(`requests/${c.reqId}`).update({ status: "pending", doneAt: null, doneBy: null, reopenN: FieldValue.increment(1), doneNotifiedAt: FieldValue.delete(), openedBy: "", openedAt: null,
+      inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: "صحة: " + (c.kind === "returned" ? "معادة للمدخل" : "ما انلقت"), sehaState: c.kind || "missing", sehaCheckedAt: TS() });
+    if (pj) await reply(pj, c.kind === "returned"
+      ? `${hi} 🌷\nفيه ملاحظة من منصة صحة على إجازتك${ref ? ` (${ref})` : ""}، الفريق يراجعها ويرفعها من جديد، وبتوصلك رسالة أول ما تنرفع.`
+      : `${hi} 🌷\nتأكدنا من منصة صحة وإجازتك${ref ? ` (${ref})` : ""} للحين ما ظهرت فيها — رجّعناها للفريق يرفعها، وبتوصلك رسالة أول ما تنرفع.`, c.phone || cur.phone);
+    return `🔄 رجّعت ${cur.ref || "الطلب"} للانتظار في الموقع${pj ? " وبلّغت المراجع" : ""}`;
+  }
+  if (c.act === "fix") {
+    if (!r?.fixToken) return "⚠️ الطلب معلّق بس ما له رابط تعديل — أرسل طلب التعديل من الأداة";
+    const f = await db.doc(`fixes/${r.fixToken}`).get();
+    if (!f.exists || f.get("status") !== "open") return "ℹ️ المراجع أرسل تعديله من قبل — الطلب ينتظر الموظفين يكملون";
+    const flds = (f.get("fields") || []).map(k => FIELD_AR[k] || k).join("، ");
+    if (!pj) return "⚠️ ما عندي رقم واتساب للمراجع";
+    await reply(pj, `${hi} 🌷\nباقي خطوة بسيطة عشان نرفع إجازتك${ref ? ` (${ref})` : ""}:\nعدّل${flds ? ` (${flds})` : " بياناتك"} من هنا 👇\n${SITE_URL}?fix=${r.fixToken}\n\nأول ما ترسل التعديل نكمل الرفع على طول.`, c.phone || r.phone);
+    db.doc(`fixes/${r.fixToken}`).update({ nudgedAt: TS() }).catch(() => {});
+    return "✏️ أرسلت له رابط التعديل مرة ثانية";
+  }
+  return "";
+}
+const riyadhIso = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+/** بحث واحد ونتيجته لأنس. mode: "auto" (من رد الاستفسار — ننفّذ على طول) أو "ask" (منصه — الحالة بس) */
+async function sehaRun(c, say, mode) {
+  const r = c.reqId ? memDoc(c.reqId)?.data() : null;
+  c.r = r;
+  if (r && r.status !== "done" && mode === "auto") {                      // ما انرفع/معلّق → ما فيه شي ندوّره في صحة
+    const plan = sehaPlan({ kind: "" }, r);
+    const lines = [`🏥 ${r.patientName || ""} · ${r.idNumber || ""}`, `📄 ${r.ref || ""} · ${stLine(r)}`];
+    if (plan.act) lines.push("➡️ " + await sehaDo({ ...c, act: plan.act }));
+    else lines.push("ما دوّرت في صحة لأنه ما انرفع.");
+    return say(lines.join("\n"));
+  }
+  const nr = sehaNotReady(); if (nr) return say(nr);
+  const L = await sehaLookup({ r, id: c.id, branch: c.branch, name: c.name });
+  if (L.offline) return say(`⚠️ صحتي ما استلم الطلب في كمبيوتر البيت${L.x?.error === "login" ? " (مو مسجّل دخول)" : ""} — افتحه وجرّب مرة ثانية.`);
+  const v = L.v, plan = sehaPlan(v, r);
+  let txt = sehaResultText(c, v, plan, mode);
+  const ctx = { id: c.id || r?.idNumber || "", reqId: c.reqId || "", name: c.name || r?.patientName || "", phone: c.phone || r?.phone || "", jid: c.jid || "", branch: c.branch || r?.branch || "",
+    account: v.account || "", st: v.st || "", kind: v.kind, act: plan.act, psl: String(r?.sehaRef || "").trim(), companionId: r?.type === "companion" ? String(r.companionId || "") : "", done: false };
+  if (mode === "auto" && plan.act) { const did = await sehaDo(ctx).catch(e => "❌ " + String(e?.message || e).slice(0, 120)); txt += "\n" + did; ctx.done = true; }
+  const tips = [];
+  if (mode !== "auto" && plan.act) tips.push("«ارسل» أسوي الإجراء");
+  if (/مكتمل/.test(v.st || "")) tips.push("«صورة» أرسل لك ملف الإجازة");
+  if (tips.length) txt += `\n\n↩️ رد على هالرسالة: ${tips.join(" · ")}`;
+  const sent = await say(txt);
+  saveResult(sent?.key?.id, ctx);
+  log.info({ ref: r?.ref || "", kind: v.kind, st: v.st, act: plan.act, mode }, "صحة: بحث يدوي");
+}
+// ملف الإجازة من صحة (مكتملة بس)
+async function sehaPdf(c, say) {
+  if (c.st && !/مكتمل/.test(c.st)) return say(`📄 ما لها طباعة للحين — حالتها في صحة: ${c.st}`);
+  if (!c.id) return say("أحتاج رقم الهوية.");
+  const nr = sehaNotReady(); if (nr) return say(nr);
+  if (!verAtLeast(linkVer(), "1.15.0")) return say(`⚠️ ملف الإجازة يحتاج الأداة 1.15.0 في كمبيوتر البيت (اللي متصلة الحين ${linkVer() || "قديمة"}) — حدّثها من المتجر.`);
+  const accounts = c.account ? [c.account] : c.branch ? [c.branch] : SEHA_ORDER;
+  await say(`📄 أجيب ملف الإجازة من صحة (${accounts.map(b => BR_AR[b] || b).join("، ")})…`);
+  const x = await linkJob({ idNumber: c.id, accounts, name: c.name || "", psl: c.psl || "", companionId: c.companionId || "", pdf: true }, { totalMs: accounts.length * 200e3 });
+  if (isOffline(x)) return say("⚠️ صحتي ما استلم الطلب في كمبيوتر البيت — افتحه وجرّب مرة ثانية.");
+  const hit = (x.result?.hits || [])[0], pdf = hit?.pdf;
+  if (!pdf?.b64) {
+    const why = { "not-complete": `حالتها في صحة: ${hit?.pdfSt || "مو مكتملة"} — ما لها طباعة`, "no-print": "ما لقيت زر الطباعة في صحة", "not-pdf": "صحة ما رجّعت ملف PDF", "no-row": "ما لقيت الإجازة في صحة", "too-big": "الملف كبير (أكثر من 2.5 ميجا)" }[hit?.pdfErr] || (x.result?.error ? (SEHA_ERR[String(x.result.error).split(" ")[0]] || x.result.error) : "ما قدرت أجيب الملف");
+    return say("📄 " + why);
+  }
+  const buf = Buffer.from(pdf.b64, "base64");
+  if (buf.length < 500 || buf.subarray(0, 4).toString() !== "%PDF") return say("📄 الملف اللي رجع من صحة مو PDF — جرّب مرة ثانية.");
+  const nm = String(c.name || "").trim().split(/\s+/).slice(0, 2).join(" ");
+  await say({ document: buf, mimetype: "application/pdf", fileName: `إجازة - ${nm || "مراجع"} - ${c.id}.pdf`, caption: `📄 ${[c.name, c.id, hit.account && (BR_AR[hit.account] || hit.account)].filter(Boolean).join(" · ")}\nحالة صحة: ${hit.pdfSt || c.st || "مكتملة"}` });
+  log.info({ acc: hit.account, kb: Math.round(buf.length / 1024) }, "صحة: ملف الإجازة");               // الملف ما ينحفظ — يروح للواتساب ويطلع من الذاكرة
+}
+// أنس رد على رسالة استفسار: «ابحث في صحتي» / «صورة»
+async function relaySehaCmd(cmd, it, m) {
+  const say = t => sock.sendMessage(m.key.remoteJid, typeof t === "string" ? { text: t } : t, { quoted: m });
+  let d = it.reqId ? memDoc(it.reqId) : null;
+  if (!d && it.phone) d = memFind(x => !isDupe(x) && normPhone(x.phone) === normPhone(it.phone)).sort(byNewest)[0] || null;
+  if (!d) return say(`ما لقيت طلب لـ ${it.name || it.phone || "هالمراجع"} في الموقع.\nأرسل لي هويته مع كلمة «منصه» وأدوّر في صحة.`);
+  const r = d.data();
+  const c = { id: String(r.idNumber || ""), reqId: d.id, name: r.patientName || it.name || "", phone: it.phone || r.phone || "", jid: it.jid || "", branch: r.branch || "" };
+  if (cmd === "pdf") return sehaPdf({ ...c, psl: String(r.sehaRef || "").trim(), companionId: r.type === "companion" ? String(r.companionId || "") : "" }, say);
+  await say(`🔎 أدوّر على ${r.patientName || ""} (${r.ref || ""}) في صحة — حساب ${BR_AR[r.branch] || r.branch || "البوادي"}…`);
+  return sehaRun(c, say, "auto");
+}
+// رد أنس على رسالة نتيجة: «ارسل/نعم» أو «صورة»
+const YES_RE = /^(ارسل|أرسل|ارسله|ارسلها|أرسلها|نعم|ايه|ايوه|اي|اوك|اوكي|ok|تمام|سو|سوي|سويه|سويها|نفذ|نفّذ|طبق|يلا|موافق|✅|👍)[\s.!]*$/i;
+async function sehaResultReply(m, jid, text) {
+  const ci = m.message?.extendedTextMessage?.contextInfo, qid = ci?.stanzaId;
+  const c = qid && getResult(qid); if (!c) return false;
+  const say = t => sock.sendMessage(jid, typeof t === "string" ? { text: t } : t, { quoted: m });
+  const cmd = relayCmd(text);
+  if (cmd === "pdf") { await sehaPdf(c, say); return true; }
+  if (YES_RE.test(normMsg(text).replace(/ة/g, "ه"))) {
+    if (!c.act) { await say("ما فيه إجراء أسويه لهالنتيجة."); return true; }
+    if (c.done) { await say("سويته قبل ✅"); return true; }
+    const did = await sehaDo(c);
+    updResult(qid, { done: true });
+    await say(did || "تم");
+    return true;
+  }
+  if (/^(لا|لاء|خلاص|اتركه|اتركها|خلها|خله|لا ترسل)[\s.!]*$/.test(normMsg(text))) { updResult(qid, { done: true }); await say("✋ تمام، ما سويت شي."); return true; }
+  if (cmd === "seha") { await say("🔎 أعيد البحث…"); await sehaRun({ id: c.id, reqId: c.reqId, name: c.name, phone: c.phone, jid: c.jid, branch: c.branch }, say, "ask"); return true; }
+  return false;
+}
+/* ---------- «منصه»: أنس يرسل بيانات (فرع، اسم، جوال، هوية) — لو أكثر من مراجع كل واحد بنتيجة لحاله ---------- */
+async function manasaMsg(m, jid, text) {
+  const ci = m.message?.extendedTextMessage?.contextInfo;
+  if (ci?.quotedMessage || !MANASA_RE.test(text)) return false;
+  const all = parseManasa(text); if (!all.length) return false;
+  const list = all.filter(x => x.want), skipped = all.filter(x => !x.want);
+  if (!list.length) return false;
+  const say = t => sock.sendMessage(jid, typeof t === "string" ? { text: t } : t, { quoted: m });
+  const nr = sehaNotReady(); if (nr) { await say(nr); return true; }
+  await say(`🔎 أدوّر في صحة على ${list.length > 1 ? `${list.length} مراجعين — كل واحد بنتيجة لحاله` : list[0].name || list[0].id || list[0].phone}…${skipped.length ? `\n(ما دوّرت على ${skipped.map(x => x.name || x.id || x.phone).join("، ")} — ما فيها «منصه»)` : ""}`);
+  for (const x of list) {
+    let d = x.id ? memFind(r => !isDupe(r) && (String(r.idNumber || "") === x.id || String(r.companionId || "") === x.id)).sort(byNewest)[0] : null;
+    if (!d && !x.id && x.phone) d = memFind(r => !isDupe(r) && normPhone(r.phone) === x.phone).sort(byNewest)[0] || null;
+    const r = d?.data();
+    const id = x.id || r?.idNumber || "";
+    if (!id) { await say(`🪪 ${x.name || x.phone}: ما عندي هويته ولا لقيت له طلب بالجوال — أرسل الهوية مع «منصه».`); continue; }
+    await sehaRun({ id, reqId: d?.id || "", name: x.name || r?.patientName || "", phone: x.phone || r?.phone || "", branch: r?.branch || x.branch || "" }, say, "ask")
+      .catch(e => { log.warn({ err: String(e?.stack || e) }, "منصه"); return say(`❌ ${x.name || id}: ${String(e?.message || e).slice(0, 120)}`); });
+    if (list.length > 1) await new Promise(res => setTimeout(res, 3000));                 // نهدّي بين بحث والثاني (ما نضغط على حساب صحة)
+  }
   return true;
 }
-/* أول ما يجي استفسار عن طلب «تم الرفع»: نتأكد من صحة (بالتاريخ) ← مدققة / بانتظار الطبيب (تذكير مرة باليوم) / ما انلقت (أنس يختار)
-   true = انرد عليه وخلصنا · false = نكمل الطريقة العادية (ما قدرنا نقرأ النتيجة) */
-async function autoSeha(doc, r, jid, senderPhone, hi, text, o = {}) {
-  const key = doc.id;
-  if (autoBusy.has(key)) return true;                                 // للحين نفحص — ما نرد مرتين
-  let x = autoCache.get(key)?.at > Date.now() - 20 * 60e3 ? autoCache.get(key).x : null;
-  if (!x) {
-    if (!linkUp()) return sehaWait(doc, r, jid, senderPhone, hi, text);
-    autoBusy.set(key, 1);
-    try {
-      if (!o.fromQueue) await reply(jid, `${hi} 🌷 لحظة أتأكد من منصة صحة… ⏳`, senderPhone);
-      x = await linkJob(sehaJob(r));
-    } finally { autoBusy.delete(key); }
-    if (isOffline(x)) return sehaWait(doc, r, jid, senderPhone, hi, text);
-    if (x.status === "done" && !x.result?.error) autoCache.set(key, { at: Date.now(), x });
-  }
-  const v = sehaVerdict(x, r), ref = r.ref || "";
-  log.info({ ref, kind: v.kind, st: v.st }, "صحة: استفسار تلقائي");
-  if (v.kind === "wait") {
-    let reminded = remindedToday(key);
-    if (!reminded) {
-      reminded = await sendDoctorReminder(r).catch(e => { log.warn({ err: String(e?.message || e) }, "تذكير الطبيب"); return false; });
-      if (reminded) markReminded(key);
-      else dmAdmin(`🔔 ما قدرت أذكّر ${r.doctorName || "الطبيب"} بإجازة ${ref} — رقمه مو مسجّل أو ما عليه واتساب.`).catch(() => {});
+/* ---------- التذكير الساعة 10:30م ---------- */
+let remindBusy = false;
+async function sendDueReminders() {
+  if (remindBusy || !connected || !sock) return; remindBusy = true;
+  try {
+    const groups = dueReminders(); if (!groups.length) return;
+    const report = [];
+    for (const g of groups) {
+      const rs = g.items.map(q => ({ q, r: memDoc(q.reqId)?.data() })).filter(x => x.r && x.r.status === "done");
+      const ids = g.items.map(q => q.reqId);
+      if (!rs.length) { doneReminders(ids); continue; }
+      let ok = false, why = "";
+      try {
+        const [w] = await sock.onWhatsApp("966" + String(g.docKey).slice(1));
+        if (!w?.exists) throw new Error("رقم الطبيب ما عليه واتساب");
+        const lines = rs.map(({ r }, i) => { const dates = r.type === "attendance" ? (r.visitDate || r.leaveStart) : [r.leaveStart, r.leaveEnd].filter(Boolean).join(" ← "); return `${i + 1}) *${r.patientName || ""}* — ${TYPE_SHORT[r.type] || ""}${dates ? ` — ${dates}` : ""}${r.sehaRef ? ` — ${r.sehaRef}` : ""}`; });
+        await sock.sendMessage(w.jid, { text: `🔔 تذكير من الموظفين\n\n${rs.length > 1 ? "عندك إجازات مرفوعة" : "عندك إجازة مرفوعة"} على منصة صحة بانتظار اعتمادك:\n\n${lines.join("\n")}\n\nنأمل اعتمادها 🙏` });
+        ok = true;
+      } catch (e) { why = String(e?.message || e); }
+      if (ok) for (const { q, r } of rs) {
+        db.doc(`requests/${q.reqId}`).update({ doctorRemindedAt: TS(), doctorRemindCount: FieldValue.increment(1) }).catch(() => {});
+        const pj = q.jid || await jidOfPhone(q.phone || r.phone);
+        if (pj) await reply(pj, `${hiOf(r)} 🌷\nإجازتك${r.ref ? ` (${r.ref})` : ""} مرفوعة على منصة صحة وحالتها *بانتظار تدقيق الطبيب*، وتم تذكير الطبيب يعتمدها.\nأول ما تنعتمد بتلقاها في تطبيق «صحتي».`, q.phone || r.phone).catch(() => {});
+        await new Promise(res => setTimeout(res, 1500));
+      }
+      doneReminders(ids, ok ? g.docKey : "");
+      report.push(ok ? `✅ ${rs[0].r.doctorName ? "د. " + rs[0].r.doctorName : g.docKey} (${rs.length})` : `❌ ${rs[0].r.doctorName || g.docKey}: ${why}`);
     }
-    await reply(jid, `${hi} 🌷\nإجازتك${ref ? ` (${ref})` : ""} مرفوعة على منصة صحة وحالتها *بانتظار تدقيق الطبيب*${reminded ? "، وتم تذكيره يعتمدها" : ""}.\nأول ما تنعتمد بتلقاها في تطبيق «صحتي».`, senderPhone);
-    return true;
-  }
-  if (v.kind === "ok") {
-    await reply(jid, `${hi} 🌷\nإجازتك${ref ? ` (${ref})` : ""} مرفوعة ومدقّقة على منصة صحة ✅\nادخل تطبيق «صحتي» ← الإجازات المرضية وبتلقاها.`, senderPhone);
-    return true;
-  }
-  if (v.kind === "returned" || v.kind === "missing") {
-    await askPoll(`${v.kind === "returned" ? "↩️ صحة رجّعت" : "🔍 ما لقيت في صحة"} إجازة ${ref} (${r.patientName || ""})${v.other ? " — فيه إجازات بتواريخ ثانية بس" : ""}\nالمراجع يستفسر عنها. وش أسوي؟`,
-      [SEHA_BACK, SEHA_KEEP], "sehaBack", { reqId: key, jid, phone: senderPhone, hi, ref, kind: v.kind, text: String(text || "").slice(0, 160) }).catch(e => log.warn({ err: String(e?.message || e) }, "صحة: تصويت"));
-    await reply(jid, `${hi} 🌷\nاستلمنا استفسارك عن إجازتك${ref ? ` (${ref})` : ""}، نراجعها ونرد عليك هنا قريب.`, senderPhone);
-    return true;
-  }
-  return false;                                                       // ما قدرنا نتأكد (صحة بطيئة/ما انفتحت التفاصيل) → الطريقة العادية
+    if (report.length) dmAdmin(`🔔 تذكيرات ${SEHA_TIME}:\n${report.join("\n")}`).catch(() => {});
+    log.info({ n: report.length }, "تذكيرات الأطباء 10:30");
+  } catch (e) { log.warn({ err: String(e?.stack || e) }, "تذكيرات الأطباء"); }
+  finally { remindBusy = false; }
 }
-// أنس اختار من تصويت «ما لقيتها في صحة»
+// أنس اختار من تصويت «ما لقيتها في صحة» (تصويتات قديمة من 3.1)
 async function sehaBackPick(opt, c, { say }) {
   if (opt === SEHA_KEEP) return say(`✋ تمام، خليت ${c.ref || "الطلب"} مثل ما هي.`);
-  const d = reqMem.get(c.reqId);
-  if (!d) return say("ما لقيت الطلب.");
-  if (d.status !== "done") return say(`${c.ref || "الطلب"} حالته تغيّرت (${({ pending: "بالانتظار", held: "معلّق" })[d.status] || d.status}) — ما غيّرت شي.`);
-  await db.doc(`requests/${c.reqId}`).update({ status: "pending", doneAt: null, doneBy: null, reopenN: FieldValue.increment(1), doneNotifiedAt: FieldValue.delete(), openedBy: "", openedAt: null,
-    inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: String(c.text || "").slice(0, 160), sehaState: c.kind || "missing", sehaCheckedAt: TS() });
-  await say(`🔄 رجّعت ${c.ref || "الطلب"} للانتظار في الموقع.`);
-  if (c.jid) await reply(c.jid, c.kind === "returned"
-    ? `${c.hi || "أهلاً"} 🌷\nفيه ملاحظة من منصة صحة على إجازتك${c.ref ? ` (${c.ref})` : ""}، الفريق يراجعها ويرفعها من جديد، وبتوصلك رسالة أول ما تنرفع.`
-    : `${c.hi || "أهلاً"} 🌷\nتأكدنا من منصة صحة وإجازتك${c.ref ? ` (${c.ref})` : ""} للحين ما ظهرت فيها — رجّعناها للفريق يرفعها، وبتوصلك رسالة أول ما تنرفع.`, c.phone);
+  const did = await sehaDo({ act: "back", reqId: c.reqId, jid: c.jid, phone: c.phone, kind: c.kind });
+  return say(did);
 }
-// أنس قال «تم» بعد «صحتي غير متصل» → نفحص كل اللي ينتظر
-async function sehaResume(say) {
-  if (!linkUp()) return say("⚠️ للحين ما وصلني اتصال من أداة صحة في كمبيوتر البيت — تأكد إن تبويب صحة مفتوح ومسجّل دخول، وأرسل «تم» مرة ثانية.");
-  const q = takeQueue();
-  await say(`✅ وصلني صحتي — أفحص ${q.length} استفسار…`);
-  let n = 0;
-  for (const it of q) {
-    const doc = memDoc(it.reqId), r = doc?.data();
-    if (!r || r.status !== "done") continue;                          // الموظفين غيّروا حالته من وقتها
-    const ok = await autoSeha(doc, r, it.jid, it.phone, it.hi || "أهلاً", it.text, { fromQueue: true }).catch(e => { log.warn({ err: String(e?.stack || e) }, "صحة: الانتظار"); return false; });
-    if (!ok) await reply(it.jid, `${it.hi || "أهلاً"} 🌷\nإجازتك${r.ref ? ` (${r.ref})` : ""} مرفوعة على منصة صحة، وباقي اعتماد الطبيب — أول ما تنعتمد بتلقاها في تطبيق «صحتي».`, it.phone).catch(() => {});
-    n++;
-  }
-  if (!waitingAlert()) await say(`✅ خلصت — رديت على ${n} مراجع.`);
-}
+// «تم/فتحت» بعد تنبيه قديم (3.1) — ما عاد فيه انتظار
+async function sehaResume(say) { takeQueue(); return say("✅ تمام. الحين البحث يدوي: رد على الاستفسار بـ «ابحث في صحتي»."); }
 /* ---------- (2.25.0) قائمة أنس: يرسل هوية / رقم ملف / جوال (أو يعيد توجيه رسالة الكول سنتر) → تصويت بالضغط ----------
    الموقع · صحة (من كمبيوتر البيت) · ECG · بانوراما · تذكير الطبيب · تأكيد للمراجع */
 const MENU = { site: "📄 الإجازة في الموقع", seha: "🏥 الإجازة في صحة", ecg: "🩺 ECG", pano: "🦷 بانوراما", remind: "🔔 ذكّر الطبيب", ok: "✅ أكّد للمراجع إنها مرفوعة" };
@@ -1012,6 +1181,11 @@ async function onIncoming(m) {
   if (await handleAdminRelay(m, senderPhone, text).catch(e => { log.warn({ err: String(e?.message || e) }, "رد المسؤول للمراجع"); return false; })) return;   // رد المسؤول على استفسار مراجع
   if (admin && text && await answerAdminFile(m, text).catch(e => { log.warn({ err: String(e?.message || e) }, "ملف المسؤول"); return false; })) return;   // «نعم/لا» على «أحط الملف في الموقع؟»
   if (team === "anas" && text && !media && text.length < 25 && COMPARE_RE.test(text.replace(/[ةه]$/, "ه").trim())) { await compareText(jid).catch(() => {}); return; }   // (3.0.1) «مقارنة» → الشرح
+  // (3.2.0) رد أنس على نتيجة بحث صحة («ارسل» / «صورة») · رسالة فيها «منصه» → بحث في صحة
+  if ((team === "anas" || isAdminPhone(senderPhone)) && text && !media) {
+    if (await sehaResultReply(m, jid, text).catch(e => { log.warn({ err: String(e?.stack || e) }, "رد على نتيجة صحة"); return false; })) return;
+    if (await manasaMsg(m, jid, text).catch(e => { log.warn({ err: String(e?.stack || e) }, "منصه"); return false; })) return;
+  }
   if (team === "anas" || isAdminPhone(senderPhone)) { if (text && !media && await adminMenu(m, jid, text).catch(e => { log.warn({ err: String(e?.message || e) }, "قائمة أنس"); return false; })) return; }   // (2.25.0) هوية/ملف/جوال → تصويت
   // (2.18.4) أنس رد (سحب) على ملف/صورة أرسلها هو: «هذا امجد» → ربط الترخيص بالطبيب (بدل ما يروح للمساعد ويفهمه غلط)
   if (admin && text && LIC) {
@@ -1036,7 +1210,7 @@ async function onIncoming(m) {
 
   // ---- استفسار مو عن الإجازات → يتحوّل للمسؤول على الخاص، وهو يرد والبوت يوصّل
   const relay = async (o = {}) => {
-    const r = await relayToAdmin({ m, jid, phone: senderPhone, name: m.pushName || "", text, media, note: o.note || "" });
+    const r = await relayToAdmin({ m, jid, phone: senderPhone, name: m.pushName || "", text, media, note: o.note || "", reqId: o.reqId || "" });
     if (!r) return false;
     if (o.ack !== false && r.isNew && once("relayack", 30 * 60e3)) await reply(jid, `${hello}وصل استفسارك 🌷 حوّلته لموظف في العيادة وبيرد عليك هنا قريب.`, senderPhone);
     return true;
@@ -1095,18 +1269,14 @@ async function onIncoming(m) {
   const kind = TYPE_AR[r.type] || "طلبك";
   // طلب له أكثر من 24 ساعة وللحين يسأل → البوت يرد عادي، ونسخة للمسؤول يشيك ويرد بنفسه
   const ageH = (now - ms(r.createdAt)) / 3600e3;
-  if (ageH > 24 && !it.social && relayOn() && !isAdminPhone(senderPhone) && !(r.status === "done" && sehaReady())) {
+  // (3.2.0) استفسار عن طلب «تم الرفع» يتحوّل لأنس دايماً (يرد «ابحث في صحتي» لو يبي نتأكد) — والقديم (+24 ساعة) مثل قبل
+  if ((ageH > 24 || r.status === "done") && !it.social && relayOn() && !isAdminPhone(senderPhone)) {
     const ST = { pending: "بالانتظار (ما انرفع)", held: "معلّق", trash: "في المهملات", done: "انرفع على صحة" + (r.sehaRef ? " — " + r.sehaRef : "") + " (ينتظر اعتماد الطبيب)" };
-    const age = ageH < 48 ? Math.round(ageH) + " ساعة" : Math.round(ageH / 24) + " أيام";
-    await relay({ ack: false, note: `⏰ طلب ${r.ref || ""} له ${age} — الحالة: ${ST[r.status] || r.status}${r.status === "held" && r.holdNote ? " (" + String(r.holdNote).slice(0, 80) + ")" : ""}${who}` }).catch(e => log.warn({ err: String(e?.message || e) }, "تحويل طلب قديم"));
+    const age = ageH < 1 ? "أقل من ساعة" : ageH < 48 ? Math.round(ageH) + " ساعة" : Math.round(ageH / 24) + " أيام";
+    await relay({ ack: false, reqId: doc.id, note: `${r.status === "done" ? "📤" : "⏰"} طلب ${r.ref || ""} له ${age} — الحالة: ${ST[r.status] || r.status}${r.status === "held" && r.holdNote ? " (" + String(r.holdNote).slice(0, 80) + ")" : ""}${who}${r.status === "done" && sehaReady() ? "\n🔎 تبيني أتأكد من صحة؟ رد على هالرسالة بـ «ابحث في صحتي»" : ""}` }).catch(e => log.warn({ err: String(e?.message || e) }, "تحويل طلب قديم"));
   }
   // (14/12) قائمة الاستفسارات في الموقع انشالت: طلب «تم الرفع» ما نعلّمه (كتابة بلا فايدة = قراءات في كل شاشة). المنتظر/المعلّق يظل يطلع فوق في قائمته
   const flag = () => r.status === "done" ? Promise.resolve() : doc.ref.update({ inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: (text || "📎 أرسل ملف/صورة").slice(0, 160) }).catch(() => {});
-  // (2.26.0) استفسار عن طلب «تم الرفع» وكمبيوتر البيت جاهز → نتأكد من صحة أول ونرد (ما تنحط في قائمة الاستفسارات)
-  if (r.status === "done" && !it.social && !isAdminPhone(senderPhone) && sehaReady()) {
-    const handled = await autoSeha(doc, r, jid, senderPhone, hi, text).catch(e => { log.warn({ err: String(e?.stack || e) }, "صحة: استفسار تلقائي"); return false; });
-    if (handled) { remember(ck, "user", text || "(صورة)"); return; }
-  }
 
   // ---- عنده تعديل مطلوب؟
   let fix = null, fref = null;
@@ -1383,7 +1553,8 @@ async function applyPatches() {
       const pls = (p.plans || []).filter(u => !done.has(u.id));
       const drops = (p.vacDrops || []).filter(u => !done.has(u.id));            // حذف إجازة مكررة بعينها (برقمها)
       const pdrops = (p.planDrops || []).filter(u => !done.has(u.id));          // (26/11) حذف خطة غلط بعينها (برقمها)
-      if (!todo.length && !newDocs.length && !ups.length && !ves.length && !pls.length && !drops.length && !pdrops.length) return [];
+      const dnotes = (p.depNotes || []).filter(u => !done.has(u.id));          // (16/12) ملاحظة قسم (تظهر للموظفين)
+      if (!todo.length && !newDocs.length && !ups.length && !ves.length && !pls.length && !drops.length && !pdrops.length && !dnotes.length) return [];
       const next = structuredClone(cur);
       if (pls.length || pdrops.length) {                                        // أحداث مجدولة (مثل شيل طبيب يوم معيّن)
         const pref = db.doc("board/bawadi_plan"), pc = (await tx.get(pref)).data() || {};
@@ -1412,6 +1583,11 @@ async function applyPatches() {
       // نسخ بيانات (غرفة/تحويلة/كشفية) من طبيب لطبيب — بس الخانات الفاضية
       const nd = next.departments.flatMap(d => d.doctors || []);
       const nz = x => String(x || "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+      for (const u of dnotes) {
+        const dep = next.departments.find(q => nz(q.name).includes(nz(u.depName)));
+        if (dep && (!u.ifNotes || nz(dep.notes).includes(nz(u.ifNotes)))) dep.notes = u.notes;
+        todo.push({ id: u.id, name: dep ? "ملاحظة " + dep.name : "", isDoc: true, upd: true, quiet: true, skip: !dep });
+      }
       for (const u of ups) {
         // الطبيب: بالـ id، وإلا بالاسم (لو الـ id في الجدول الحي غير)، وإلا نضيفه في القسم (orAdd)
         const byName = names => { for (const n of [].concat(names || [])) { const m = nd.filter(d => nz(d.name).includes(nz(n)) || (d.fullName && nz(d.fullName).includes(nz(n)))); if (m.length === 1) return m[0]; } return null; };
@@ -1633,13 +1809,13 @@ async function main() {
   startFixApplier();
   deployRules().then(seedBoard).then(applyPatches).then(cleanupNov2);
   if (!globalThis.__patchTimer) globalThis.__patchTimer = setInterval(applyPatches, 20 * 60000);   // تعديلات بتاريخ (طبيب يباشر بكرة) تنطبق في يومها
-  initRelay({ db, log, admin: process.env.ADMIN_PHONE || "", getSock: () => sock,
+  initRelay({ db, log, admin: process.env.ADMIN_PHONE || "", getSock: () => sock, onCmd: (cmd, it, m) => relaySehaCmd(cmd, it, m),
     onSent: (jid, phone, text) => { const k = chatKey(jid, normPhone(phone || "")); loadChat(k).then(() => remember(k, "model", text)); lastReply.set(jid, Date.now()); } });
   initCompare({ log, getSock: () => sock });
   initHrVac({ db, log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });
   initEcg({ db: diskDb(rawDb, (fs.existsSync("/data") ? "/data/store" : "./store") + "/fdb", log), log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });   // (3.1.0) ECG والبانوراما على قرص البوت — صفر قراءات
   initPolls({ log, getSock: () => sock }); onPoll("menu", menuPick); onPoll("sehaBack", sehaBackPick);
-  initLink({ log, dmAdmin });                                                         // (3.1.0) خط صحة المباشر
+  initLink({ log, dmAdmin }); takeQueue();                                            // (3.1.0) خط صحة المباشر — (3.2.0) ما عاد فيه انتظار تلقائي
   // (2.15.0) سيرفر صغير: جهاز الأشعة (SabaPano) يسأل البوت عن طلبات البانوراما ويرجّع الصور — يحتاج «Generate Domain» في Railway + PANO_KEY
   if (!globalThis.__sabaHttp) {
     globalThis.__sabaHttp = http.createServer((req, res) => panoHttp(req, res).catch(e => { log.warn({ err: String(e?.message || e) }, "pano http"); try { if (!res.headersSent) { res.writeHead(500); res.end("error"); } } catch {} }));
@@ -1662,6 +1838,7 @@ async function main() {
   };
   setTimeout(daily, 3 * 60000);
   setInterval(daily, 24 * 3600000);
+  if (!globalThis.__remindTimer) globalThis.__remindTimer = setInterval(() => sendDueReminders().catch(() => {}), 60e3);   // (3.2.0) تذكير الأطباء 10:30م
   setTimeout(() => purgeTrash().catch(() => {}), 5 * 60000); setInterval(() => purgeTrash().catch(() => {}), 6 * 3600e3);   // (3.1.1) المهملات بعد 15 يوم
 
   await connect();

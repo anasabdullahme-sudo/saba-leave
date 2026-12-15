@@ -13,7 +13,8 @@ let C = { log: console, dmAdmin: async () => {} };
 let KEY = "", wss = null, client = null, seq = 0;
 const jobs = new Map();
 // remind: { reqId: "YYYY-MM-DD" } آخر يوم انرسل فيه تذكير للطبيب · queue: استفسارات تنتظر صحة · alerted: انرسل «غير متصل»
-let S = { remind: {}, queue: [], alerted: false };
+// (3.2.0) drq: تذكيرات الأطباء تنتظر الساعة 10:30م · dsent: آخر يوم انرسل فيه لكل طبيب · res: نتائج البحث (رقم رسالة البوت ← وش نسوي لو قال «ارسل»/«صورة»)
+let S = { remind: {}, queue: [], alerted: false, drq: [], dsent: {}, res: {} };
 
 const riyadhDay = (t = Date.now()) => new Date(t + 3 * 3600e3).toISOString().slice(0, 10);
 const safeEq = (a, b) => { const x = Buffer.from(String(a || "")), y = Buffer.from(String(b || "")); return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y); };
@@ -21,7 +22,7 @@ const safeEq = (a, b) => { const x = Buffer.from(String(a || "")), y = Buffer.fr
 export function initLink(ctx = {}) {
   C = { ...C, ...ctx };
   KEY = String(process.env.SEHA_LINK_KEY || ctx.key || "").trim();
-  try { S = { remind: {}, queue: [], alerted: false, ...JSON.parse(fs.readFileSync(FILE, "utf8")) }; } catch { /* أول مرة */ }
+  try { S = { remind: {}, queue: [], alerted: false, drq: [], dsent: {}, res: {}, ...JSON.parse(fs.readFileSync(FILE, "utf8")) }; } catch { /* أول مرة */ }
   prune();
 }
 let saveT = 0;
@@ -37,10 +38,50 @@ function prune() {
   for (const [k, d] of Object.entries(S.remind)) if (d !== today) delete S.remind[k];
   S.queue = S.queue.filter(q => Date.now() - (q.at || 0) < QUEUE_KEEP);
   if (!S.queue.length) S.alerted = false;
+  S.drq = (S.drq || []).filter(q => q.day >= riyadhDay(Date.now() - 2 * 864e5));   // ما ينرسل تذكير عمره أكثر من يومين
+  for (const [k, d] of Object.entries(S.dsent || {})) if (d < riyadhDay(Date.now() - 2 * 864e5)) delete S.dsent[k];
+  for (const [k, v] of Object.entries(S.res || {})) if (Date.now() - (v.at || 0) > RES_KEEP) delete S.res[k];
 }
+const RES_KEEP = 3 * 864e5;
+
+/* ---------- (3.2.0) تذكير الطبيب الساعة 10:30م — مرة وحدة لكل طبيب باليوم، برسالة فيها كل مراجعينه ---------- */
+export const REMIND_AT = 22 * 60 + 30;
+const riyadhMin = (t = Date.now()) => { const d = new Date(t + 3 * 3600e3); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+/** اليوم اللي ينرسل فيه التذكير: اليوم لو قبل 10:30م، وإلا بكرة */
+export const remindDay = (t = Date.now()) => riyadhMin(t) < REMIND_AT ? riyadhDay(t) : riyadhDay(t + 864e5);
+/** يحط إجازة في تذكير الطبيب. يرجع { day, dup } */
+export function queueReminder(item) {
+  prune();
+  const day = remindDay();
+  const ex = S.drq.find(q => q.reqId === item.reqId && q.day === day);
+  if (ex) { Object.assign(ex, item, { day }); save(); return { day, dup: true }; }
+  S.drq.push({ ...item, day, at: Date.now() }); save();
+  return { day, dup: false };
+}
+/** اللي جا وقته (الساعة 10:30م أو بعدها، أو يوم فات) — مجمّعة لكل طبيب */
+export function dueReminders(t = Date.now()) {
+  prune();
+  const today = riyadhDay(t), late = riyadhMin(t) >= REMIND_AT;
+  const due = S.drq.filter(q => q.day < today || (q.day === today && late));
+  const by = new Map();
+  for (const q of due) { const k = q.docKey || "?"; if (!by.has(k)) by.set(k, []); by.get(k).push(q); }
+  return [...by.entries()].map(([docKey, items]) => ({ docKey, items }));
+}
+export function doneReminders(reqIds, docKey) {
+  const ids = new Set(reqIds); S.drq = S.drq.filter(q => !ids.has(q.reqId)); if (docKey) S.dsent[docKey] = riyadhDay(); save();
+}
+export const pendingReminders = () => (prune(), S.drq.slice());
+
+/* ---------- نتيجة بحث صحة: رسالة البوت ← وش نسوي لو رد عليها أنس ---------- */
+export function saveResult(msgId, ctx) { if (!msgId) return; S.res[msgId] = { ...ctx, at: Date.now() }; save(); }
+export const getResult = msgId => (prune(), msgId ? S.res[msgId] || null : null);
+export function updResult(msgId, patch) { if (S.res[msgId]) { Object.assign(S.res[msgId], patch); save(); } }
 
 /** الميزة شغّالة؟ (فيه كلمة سر في Railway) */
 export const linkOn = () => !!KEY;
+/** نسخة الأداة المتصلة (1.15.0 …) */
+export const linkVer = () => String(client?.info?.v || "");
+export const verAtLeast = (v, min) => { const a = String(v || "0").split(".").map(Number), b = String(min).split(".").map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); } return true; };
 /** الأداة متصلة الحين؟ */
 export const linkUp = () => !!(client && client.readyState === 1 && client.authed);
 
@@ -145,5 +186,5 @@ export const waitingAlert = () => (prune(), S.alerted && S.queue.length > 0);
 export const OPENED_RE = /^\s*(تم|تم\s*(الفتح|فتحت(ه|ها)?)|فتحت(ه|ها)?|فتحته|شغلت(ه|ها)?|اشتغل|جاهز|خلاص\s*فتحت(ه|ها)?)\s*[.!✅👍]*\s*$/;
 
 /** للاختبار */
-export function _reset() { S = { remind: {}, queue: [], alerted: false }; for (const id of [...jobs.keys()]) finish(id, { offline: true }); client = null; }
+export function _reset() { S = { remind: {}, queue: [], alerted: false, drq: [], dsent: {}, res: {} }; for (const id of [...jobs.keys()]) finish(id, { offline: true }); client = null; }
 export const _state = () => S;

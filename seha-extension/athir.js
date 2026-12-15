@@ -253,11 +253,14 @@
       .r1{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:700;color:#003765;flex-wrap:wrap}
       .r1 span{background:#EAF6FC;border-radius:8px;padding:1px 8px}
       .r2{font-size:12.5px;font-weight:600}.r3{font-size:12px;color:#9A5B00;background:#FFF4E5;border-radius:6px;padding:2px 6px;margin-top:2px}.green{color:#0A7A55}.red{color:#B4232A}.amber,.vac{color:#9A5B00}.gray{color:#5B7690}
-      .no{font-size:12.5px;color:#5B7690}`;
+      .no{font-size:12.5px;color:#5B7690}
+      .cash{font-size:12.5px;font-weight:700;color:#B4232A;background:#FDECEC;border-radius:6px;padding:3px 7px;margin-top:2px}`;
     try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; root.innerHTML = '<div class="b"></div>'; } catch { root.innerHTML = `<style>${CSS}</style><div class="b"></div>`; }
     box = root.querySelector(".b");
     document.documentElement.append(host);
   }
+  // (1.15.0) طبيب ما يقبل التأمين/الخصم الحكومي (من «تعديل طبيب» في صفحة الأطباء) → سطر أحمر آخر البطاقة. اللي يقبلون ما يطلع لهم شي
+  const cashLine = d => d.noIns && d.noGov ? "⛔ كاش فقط — لا يقبل التأمين ولا الخصومات الحكومية" : d.noIns ? "⛔ لا يقبل التأمين" : d.noGov ? "⛔ لا يقبل الخصومات الحكومية" : "";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   function place() {
     if (!host || host.style.display === "none" || !field) return;
@@ -293,7 +296,7 @@
       if (!d) box.innerHTML = `<div class="no">د. ${esc(txt.split("|")[0].trim())} — مو موجود في جدول البوادي</div>`;
       else {
         const fl = board.floorNames?.[d.fl] || FLOOR_DEF[d.fl] || "الدور " + d.fl, [cls, st] = status(d);
-        box.innerHTML = `<div class="r1"><span>${esc(fl)}</span>${d.room ? `<span>عيادة ${esc(d.room)}</span>` : ""}${d.ext ? `<span>☎ ${esc(d.ext)}</span>` : ""}</div><div class="r2 ${cls}">${esc(st)}</div>${(() => { const sv = soonVac(d); return sv ? `<div class="r3">${esc(sv)}</div>` : ""; })()}`;
+        box.innerHTML = `<div class="r1"><span>${esc(fl)}</span>${d.room ? `<span>عيادة ${esc(d.room)}</span>` : ""}${d.ext ? `<span>☎ ${esc(d.ext)}</span>` : ""}</div><div class="r2 ${cls}">${esc(st)}</div>${(() => { const sv = soonVac(d); return sv ? `<div class="r3">${esc(sv)}</div>` : ""; })()}${cashLine(d) ? `<div class="cash">${esc(cashLine(d))}</div>` : ""}`;
       }
       host.style.display = "block";
     }

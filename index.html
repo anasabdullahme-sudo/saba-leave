@@ -147,6 +147,13 @@ form{padding:18px}
 .dp:hover,.dp:focus-within{background:var(--ice,#EAF6FC)}
 .dp-native{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0;margin:0;font-size:16px}
 .dp-native::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:auto;height:auto;margin:0;padding:0;cursor:pointer}
+.dp[hidden]{display:none}
+.cal{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:7px}
+.calTg{display:inline-flex;border:1.5px solid var(--line,#DCEBF4);border-radius:99px;overflow:hidden}
+.calTg button{all:unset;cursor:pointer;font-size:13px;font-weight:600;padding:5px 14px;color:var(--muted,#5B7690)}
+.calTg button[aria-pressed="true"]{background:var(--blue,#0082D4);color:#fff}
+.calTg button:focus-visible{outline:3px solid #00A6E2;outline-offset:-3px}
+.calOther{font-size:13px;color:var(--muted,#5B7690);direction:rtl}
 .f .err{display:none;font-size:13px;color:var(--red);margin-top:5px}
 .f.bad .err{display:block}
 /* (14/12) إجازة مرافق: التقرير فيه بيانات المريض بس → خانات المرافق الفاضية حمراء وواضحة */
@@ -353,7 +360,7 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script type="module">
-import { TYPES, typeName, DEMO, backend, matchDoctor, doctorById, compressImage, fmtDateInput, isoToDmy, validDmy, validPhone, normPhone, validId, latinDigits, makeRef, addDaysDmy, attachDatePicker, dmyKey, fixLabel, dupKey, trackKey, doctorFits, leaveTitleOk, resolveAiDates, chooseDoctor, DEFAULT_BRANCH } from "./shared.js?v=20261215c";
+import { TYPES, typeName, DEMO, backend, matchDoctor, doctorById, compressImage, fmtDateInput, isoToDmy, validDmy, validPhone, normPhone, validId, latinDigits, makeRef, addDaysDmy, attachDatePicker, dmyKey, gregToHijri, hijriToGreg, fixLabel, dupKey, trackKey, doctorFits, leaveTitleOk, resolveAiDates, chooseDoctor, DEFAULT_BRANCH } from "./shared.js?v=20261216a";
 
 const $ = s => document.querySelector(s);
 const ICONS = {
@@ -463,6 +470,41 @@ async function openFixPage(id) {
   form.querySelectorAll("input[data-date]").forEach(i => { i.addEventListener("input", () => { i.value = fmtDateInput(i.value); }); attachDatePicker(i); });
   form.querySelectorAll("input[name=idNumber],input[name=companionId]").forEach(i => i.addEventListener("input", () => { i.value = latinDigits(i.value).replace(/\D/g, ""); }));
   form.querySelectorAll("input").forEach(i => i.addEventListener("input", () => i.closest(".f")?.classList.remove("bad")));
+  // (16/12) تاريخ الميلاد: ميلادي (الأساسي) أو هجري — ويطلع التاريخ بالتقويم الثاني تحته. ينحفظ ميلادي دايماً
+  const calMode = {};
+  for (const k of keys.filter(k => k === "dob" || k === "companionDob")) {
+    const i = form.querySelector(`[name="${k}"]`), box = i.closest(".f"), dp = i.nextElementSibling?.classList.contains("dp") ? i.nextElementSibling : null;
+    const err = box.querySelector(".err"), errG = err.textContent, phG = i.placeholder;
+    const row = document.createElement("div"); row.className = "cal";
+    row.innerHTML = `<span class="calTg" role="group" aria-label="نوع التاريخ"><button type="button" data-c="g" aria-pressed="true">ميلادي</button><button type="button" data-c="h" aria-pressed="false">هجري</button></span><span class="calOther" aria-live="polite"></span>`;
+    (dp || i).insertAdjacentElement("afterend", row);
+    calMode[k] = "g";
+    const other = row.querySelector(".calOther");
+    const show = () => {
+      const v = (i.value || "").trim(), h = calMode[k] === "h";
+      const o = h ? hijriToGreg(v) : gregToHijri(v);
+      other.textContent = o ? `يوافق ${o} ${h ? "م" : "هـ"}` : "";
+    };
+    const setMode = (c, keep) => {
+      if (calMode[k] === c) return;
+      const v = (i.value || "").trim(), conv = !keep && validDmy(v) ? (c === "h" ? gregToHijri(v) : hijriToGreg(v)) : "";
+      calMode[k] = c;
+      row.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.c === c)));
+      if (dp) dp.hidden = c === "h";                                        // التقويم اللي ينفتح ميلادي بس
+      i.placeholder = c === "h" ? "مثال: 15/03/1418" : phG;
+      err.textContent = c === "h" ? "اكتب التاريخ الهجري بالشكل 15/03/1418" : errG; delete err.dataset.orig;
+      if (conv) i.value = conv;
+      box.classList.remove("bad"); show();
+    };
+    row.querySelectorAll("button").forEach(b => b.onclick = e => { e.preventDefault(); setMode(b.dataset.c); });
+    i.addEventListener("input", () => {
+      const m = /^\d{2}\/\d{2}\/(\d{4})$/.exec(i.value || "");
+      if (m && calMode[k] === "g" && +m[1] >= 1300 && +m[1] < 1600) setMode("h", true);      // كتب سنة هجرية → نحوّل الزر لهجري
+      else if (m && calMode[k] === "h" && +m[1] >= 1900) setMode("g", true);
+      show();
+    });
+    show();
+  }
   let photo = null;
   if (wantPhoto) {
     $("#fxCam").onclick = () => { camMark(); $("#fxInCam").click(); }; $("#fxPick").onclick = () => $("#fxInPick").click();
@@ -484,6 +526,7 @@ async function openFixPage(id) {
       if (k === "phone") v = normPhone(v);
       let ok = !!v;
       if (ok && (k === "idNumber" || k === "companionId")) ok = validId(v);
+      if (ok && calMode[k] === "h") { const g = hijriToGreg(v); ok = !!g; if (g) v = g; }            // هجري → نحفظه ميلادي
       if (ok && i.dataset.date) ok = markDate(i, k, v) && validDmy(v);
       if (ok && k === "phone") ok = validPhone(v);
       if (ok && k === "leaveEnd" && ans.leaveStart && dmyKey(v) < dmyKey(ans.leaveStart)) ok = false;
