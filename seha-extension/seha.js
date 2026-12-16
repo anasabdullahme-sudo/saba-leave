@@ -952,14 +952,26 @@
         const fields = [...root.querySelectorAll("#fxbox .chips:not(#fxTypes) input:checked")].map(i => i.value);
         if (!fields.length) return toastLocal("اختر الخانة الغلط");
         const btn = $("#fxSend"); btn.disabled = true; btn.textContent = "يرسل…";
-        const at = Date.now(), r0 = req;
-        await chrome.storage.local.set({ sabaFixReq: { id: req.id, ref: req.ref, fields, newType: fxType !== req.type ? fxType : "", note: $("#fxNote").value.trim(), at } });
-        const res = await new Promise(resolve => {
-          const tm = setTimeout(() => { chrome.storage.onChanged.removeListener(l); resolve(null); }, 9000);
-          const l = (ch, area) => { const v = ch.sabaFixRes?.newValue; if (area === "local" && v && v.at === at) { clearTimeout(tm); chrome.storage.onChanged.removeListener(l); resolve(v); } };
-          chrome.storage.onChanged.addListener(l);
-        });
-        if (!res) { btn.disabled = false; btn.textContent = "أرسل للمريض"; return toastLocal("لوحة الموظفين لازم تكون مفتوحة في تبويب ثاني"); }
+        const r0 = req, body = { id: req.id, ref: req.ref, fields, newType: fxType !== req.type ? fxType : "", note: $("#fxNote").value.trim() };
+        const ask = async ms => {
+          const at = Date.now();
+          await chrome.storage.local.set({ sabaFixReq: { ...body, at } });
+          return new Promise(resolve => {
+            const tm = setTimeout(() => { chrome.storage.onChanged.removeListener(l); resolve(null); }, ms);
+            const l = (ch, area) => { const v = ch.sabaFixRes?.newValue; if (area === "local" && v && v.at === at) { clearTimeout(tm); chrome.storage.onChanged.removeListener(l); resolve(v); } };
+            chrome.storage.onChanged.addListener(l);
+          });
+        };
+        let res = await ask(7000);
+        if (!res) {
+          // (1.15.1) اللوحة مفتوحة بس ما ردّت (تبويبها نايم، أو بعد تحديث الأداة الجسر فيها انقطع) → نصحّيها ونعيد مرة
+          btn.textContent = "أصحّي اللوحة…";
+          const st = await new Promise(r => { try { chrome.runtime.sendMessage({ type: "SABA_WAKE_BOARD" }, x => r(chrome.runtime.lastError ? null : x)); } catch { r(null); } });
+          await new Promise(r => setTimeout(r, st?.reloaded ? 9000 : 2500));
+          btn.textContent = "يرسل…";
+          res = await ask(st?.reloaded ? 15000 : 9000);
+          if (!res) { btn.disabled = false; btn.textContent = "أرسل للمريض"; return toastLocal(st?.tabs ? "لوحة الموظفين مفتوحة بس ما ردّت — حدّثها (F5) وجرّب مرة ثانية" : "لوحة الموظفين مو مفتوحة — افتحها في تبويب ثاني"); }
+        }
         if (!res.ok) { btn.disabled = false; btn.textContent = "أرسل للمريض"; return toastLocal(res.msg || "ما انرسل"); }
         fixOpen = false;
         toastLocal(res.auto ? "✓ البوت بيرسل للمريض — الطلب صار «معلّق»" : "البوت مو متصل — أرسلها من لوحة الموظفين");
@@ -1030,8 +1042,8 @@
   let tt;
   function toastLocal(msg) {
     if (!TOP) return;
-    let t = $("#t"); if (!t) { t = document.createElement("div"); t.id = "t"; t.style.cssText = "position:absolute;top:100%;left:0;margin-top:8px;background:#0B1F3A;color:#fff;padding:8px 12px;border-radius:10px;font-size:13px;direction:rtl;white-space:nowrap"; $("#p").parentNode.append(t); }
-    t.textContent = msg; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 2200);
+    let t = $("#t"); if (!t) { t = document.createElement("div"); t.id = "t"; t.style.cssText = "position:absolute;top:50px;left:12px;right:12px;z-index:3;background:#0B1F3A;color:#fff;padding:9px 12px;border-radius:12px;font-size:13px;line-height:1.5;direction:rtl;box-shadow:0 10px 24px -10px rgba(0,0,0,.5)"; $("#p").parentNode.append(t); }   // (1.15.1) فوق داخل اللوحة — تحت كانت تغطي زر الوصول
+    t.textContent = msg; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, Math.max(2600, msg.length * 70));
   }
   // سحب اللوحة من رأسها لأي مكان (وتنحفظ)، والضغط بدون سحب = تصغير/تكبير
   const clampPos = (x, y) => [Math.max(4, Math.min(innerWidth - 60, x)), Math.max(4, Math.min(innerHeight - 40, y))];

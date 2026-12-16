@@ -6,6 +6,9 @@
   const ac = new AbortController(), on = { signal: ac.signal };
   let timer = 0;
   const alive = () => { try { if (chrome.runtime?.id) return true; } catch {} ac.abort(); clearInterval(timer); return false; };
+  // (1.15.1) الأداة ممكن تعيد تشغيل الجسر (طلب تعديل ما انرد) — لو فيه نسخة شغّالة في نفس الصفحة ما نكرر
+  try { if (globalThis.__sabaBridgeAlive?.()) return; } catch { /* النسخة القديمة انقطعت */ }
+  globalThis.__sabaBridgeAlive = alive;
   const listen = fn => window.addEventListener("message", e => { if (!alive()) return; try { const r = fn(e); r?.catch?.(() => {}); } catch { alive(); } }, on);
 
   // كل «تم الرفع» ما تأكد للحين (sabaDone_<وقت>، وsabaDone القديمة) → نرسله للوحة؛ اللوحة تحفظ وترد ACK ونمسحه

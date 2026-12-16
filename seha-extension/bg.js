@@ -30,11 +30,12 @@ chrome.alarms.onAlarm.addListener(async a => {
 });
 
 // صورة التقرير في تبويب خاص بالإضافة (صفحة صحة ممكن تمنع عرض الصور داخلها)
-chrome.runtime.onMessage.addListener((m, sender) => {
+chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   if (m?.type === "SABA_OPEN_IMG") chrome.tabs.create({ url: chrome.runtime.getURL("viewer.html") });
   // (1.9.2) تبويب لوحة الموظفين: كروم ما يطفيه لتوفير الذاكرة (كان يطفيه والقائمة تقدم)
   if (m?.type === "SABA_BOARD_HERE" && sender?.tab?.id) chrome.tabs.update(sender.tab.id, { autoDiscardable: false }).catch(() => {});
   if (m?.type === "SABA_NEED_BOARD") ensureBoard();
+  if (m?.type === "SABA_WAKE_BOARD") { wakeBoard().then(sendResponse, () => sendResponse({ tabs: 0 })); return true; }   // (1.15.1)
   if (m?.type === "SABA_OPEN_REQ" && m.id) openReqOnBoard(m.id);
   // (1.11.0) «افتح في صحة»: تبويب صحة اللي استلم الطلب يطلع قدام — ولو ما فيه تبويب صحة نفتح واحد (الدخول محفوظ في نفس المتصفح)
   if (m?.type === "SABA_FOCUS_ME" && sender?.tab?.id) { chrome.tabs.update(sender.tab.id, { active: true }).catch(() => {}); if (sender.tab.windowId != null) chrome.windows.update(sender.tab.windowId, { focused: true }).catch(() => {}); }
@@ -53,6 +54,16 @@ async function ensureBoard() {
   } catch { /* */ }
 }
 
+// (1.15.1) طلب تعديل من صحة واللوحة ما ردّت: تبويبها نايم (نعيد تحميله) أو جسرها انقطع بعد تحديث الأداة (نعيد تشغيله)
+async function wakeBoard() {
+  const tabs = await chrome.tabs.query({ url: "https://anasabdullahme-sudo.github.io/saba-leave/staff*" });
+  let reloaded = false;
+  for (const t of tabs) {
+    if (t.discarded || t.status === "unloaded") { await chrome.tabs.reload(t.id).catch(() => {}); reloaded = true; continue; }
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["bridge.js"] }).catch(() => {});
+  }
+  return { tabs: tabs.length, reloaded };
+}
 // (1.9.8) «افتح الطلب للتأكيد» من الأداة: نروح لتبويب اللوحة ونفتح الطلب فيه (أو نفتح اللوحة على الطلب)
 async function openReqOnBoard(id) {
   try {
