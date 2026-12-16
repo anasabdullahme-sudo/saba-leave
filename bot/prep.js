@@ -4,6 +4,7 @@
 //  • يوم التغيير 8 الصبح: لو ما انطبق → سؤال لأنس «أطبّقه؟»
 // التخزين على قرص Railway.
 import fs from "node:fs";
+import { can } from "./perms.js";
 import nodePath from "node:path";
 
 const STORE = process.env.STORE_DIR || (fs.existsSync("/data") ? "/data/store" : "./store");
@@ -23,6 +24,7 @@ export function initPrep(ctx) {
   C = ctx;                                                     // { docs, dm, log }
   // (28/11) لحاق 2.22.2 حسب الأيام من وقت التشغيل (طلّع «الجمعة 4/12» من رسايل جمعة 27/11) → نشيل اللي انقرا مباشرة ويرجع ينقرا صح بعد دقيقتين
   if (!S.fix2811) { S.items = S.items.filter(i => !(i.status === "prep" && String(i.text || "").startsWith("دوام هاليوم بس (مؤقت)"))); S.fix2811 = true; save(); }
+  if (!can("GROUP_COMPLAINTS", "prepare")) { const n = S.items.filter(i => i.status === "prep").length; S.items = S.items.filter(i => i.status !== "prep"); if (n) { save(); C.log?.info({ n }, "التحضير ملغى — مسحت المحضّر"); } }   // (16/12)
   setInterval(() => tick().catch(e => C.log?.warn({ err: String(e?.message || e) }, "التحضير")), 60e3);
   return { ext: { block, checkAct, describeAct, act } };
 }
@@ -62,6 +64,7 @@ export function prepFor(ids) { return open().filter(i => ids.includes(i.did)).ma
 export function prepList() { return open().map(line).join("\n"); }
 
 async function tick() {
+  if (!can("GROUP_COMPLAINTS", "prepare")) return;                    // (16/12) ملغى
   const t = riyadh(); if (t.m < 8 * 60 || t.m > 22 * 60) return;
   const due = open().filter(i => i.date && i.date <= t.iso && !i.reminded);
   if (!due.length || !C?.dm) return;
@@ -71,6 +74,7 @@ async function tick() {
 
 /* ---------- لمساعد الخاص (brain.js) ---------- */
 function block() {
+  if (!can("GROUP_COMPLAINTS", "prepare")) return "";
   return `\n\n## تغييرات محضّرة (انقالت في قروب الشكاوي — ما انطبقت)
 ${prepList() || "—"}
 - «وش المتغيرات؟» / «وش عندك من تغييرات» → اذكر المحضّرة هذي (بالرمز والتاريخ) ومعها التغييرات المسجّلة في الجدول. لا تطبّق شي.
@@ -96,6 +100,7 @@ const AR = s => String(s || "").replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".
 const DAYW = [["احد", 0], ["اثنين", 1], ["ثلاثاء", 2], ["اربعاء", 3], ["خميس", 4], ["جمعه", 5], ["سبت", 6]];
 const isoAdd = (iso, k) => { const x = new Date(iso + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); };
 export function prepScan(text, by, at = Date.now()) {
+  if (!can("GROUP_COMPLAINTS", "prepare")) return [];
   // (28/11) الأيام تنحسب من وقت الرسالة نفسها (رسالة الخميس عن «الجمعة» = 27/11، مو الجمعة الجاية)، واللي فات يومه ما ينحفظ
   const now = riyadh().iso, t = { iso: new Date(at + 3 * 3600e3).toISOString().slice(0, 10) };
   const raw = AR(text), n = nrm(raw), wd = new Date(t.iso + "T12:00:00Z").getUTCDay();

@@ -133,7 +133,7 @@ export async function onAssistGroup(m) {
   if (kind === "text" && can("GROUP_COMPLAINTS", "prepare")) { try { prepScan(text, by, at); } catch (e) { C.log.warn({ err: String(e?.message || e) }, "التحضير: قراءة مباشرة"); } }   // (28/11) ما نعتمد على الذكاء بس
   S.log.sort((a, b) => a.at - b.at);
   save();
-  schedule(kind === "text" ? 90e3 : 45e3);
+  if (["complaints", "tasks", "apply", "summary", "prepare"].some(k => can("GROUP_COMPLAINTS", k))) schedule(kind === "text" ? 90e3 : 45e3);   // (16/12) ما فيه شي مفعّل يستخدم التحليل → ما نصرف على الذكاء
 }
 // ننتظر شوي بعد آخر رسالة (الرسايل تجي ورا بعض) — وبالكثير 5 دقايق من أول رسالة
 function schedule(ms) {
