@@ -360,7 +360,7 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script type="module">
-import { TYPES, typeName, DEMO, backend, matchDoctor, doctorById, compressImage, fmtDateInput, isoToDmy, validDmy, validPhone, normPhone, validId, latinDigits, makeRef, addDaysDmy, attachDatePicker, dmyKey, gregToHijri, hijriToGreg, fixLabel, dupKey, trackKey, doctorFits, leaveTitleOk, resolveAiDates, chooseDoctor, DEFAULT_BRANCH } from "./shared.js?v=20261217a";
+import { TYPES, typeName, DEMO, backend, matchDoctor, doctorById, compressImage, fmtDateInput, isoToDmy, validDmy, validPhone, normPhone, validId, idChecksum, latinDigits, makeRef, addDaysDmy, attachDatePicker, dmyKey, gregToHijri, hijriToGreg, fixLabel, dupKey, trackKey, doctorFits, leaveTitleOk, resolveAiDates, chooseDoctor, DEFAULT_BRANCH } from "./shared.js?v=20261218a";
 
 const $ = s => document.querySelector(s);
 const ICONS = {
@@ -792,7 +792,7 @@ function renderForm() {
   h += `<div id="dateCheck"></div>
         <button class="btn btn-primary submit big" id="btnSend" type="submit">إرسال الطلب</button>
         <button class="btn btn-primary submit big fixsend" id="btnFixSend" type="button" hidden>إرسال مع تعديل التاريخ</button>
-        <p class="fine">بإرسالك الطلب توافق على استخدام بياناتك لرفع الإجازة على منصة صحة فقط.</p>`;
+        <p class="fine">بإرسالك الطلب توافق على قراءة صورة التقرير آلياً واستخدام بياناتك لرفع الإجازة على منصة صحة فقط.</p>`;
   $("#form").innerHTML = h;
   $("#form").querySelectorAll("input[data-date]").forEach(i => { i.addEventListener("input", () => { i.value = fmtDateInput(i.value); }); attachDatePicker(i); });
   state.fixDate = null; state.editDate = false;
@@ -939,6 +939,10 @@ $("#form").addEventListener("submit", async e => {
     i.closest(".f").classList.toggle("bad", !ok); if (!ok) bad.push(i);
   }
   if (bad.length) { bad[0].focus(); bad[0].scrollIntoView({ block: "center", behavior: "smooth" }); return toast("في خانات تحتاج تصحيح"); }
+  // (3.5.0) رقم هوية شكله صح بس خانة التحقق ما تطابق = غالباً رقم مكتوب غلط → ننبهه مرة وحدة، ولو متأكد يرسل
+  { const sus = ["idNumber", "companionId"].map(k => [k, latinDigits(fd[k] || "").replace(/\D/g, "")]).filter(([, v]) => v && !idChecksum(v) && !(state.idOk ||= new Set()).has(v));
+    if (sus.length) { for (const [, v] of sus) state.idOk.add(v); const i = $(`#form [name="${sus[0][0]}"]`); i.focus(); i.scrollIntoView({ block: "center", behavior: "smooth" });
+      return toast(`تأكد من رقم ${sus[0][0] === "companionId" ? "هوية المرافق" : "الهوية"} (${sus[0][1]}) — يبدو فيه رقم غلط. لو هو صح اضغط «إرسال» مرة ثانية.`, 7000); } }
 
   const btn = state.fixDate ? $("#btnFixSend") : $("#btnSend"), btnTxt = btn.textContent; btn.disabled = true; btn.textContent = "جاري الإرسال…"; state.sending = true;
   let slow;

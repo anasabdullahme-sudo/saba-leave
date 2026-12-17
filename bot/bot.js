@@ -23,16 +23,19 @@ import { diskDb } from "./diskdb.js";
 import http from "node:http";
 // (2.15.3) مكتبة التشفير حق الواتساب تطبع مفاتيح الجلسة كاملة في سجل Railway («Closing session: SessionEntry {...privKey...}») — نخفيها
 for (const k of ["log", "info", "warn"]) { const o = console[k].bind(console); console[k] = (...a) => { if (typeof a[0] === "string" && /^(Closing (open )?session|Removing old closed session|Opening session|Migrating session|Session already)/i.test(a[0])) return; o(...a); }; }
-import { initGroup, handleGroupMessage, handleAdminMessage, handleMajedMessage, dmAdmin, askPoll, doctorNames as boardDoctorNames, doctorList as boardDoctorList } from "./group.js";
+import { initGroup, handleGroupMessage, handleAdminMessage, handleMajedMessage, dmAdmin, askPoll, doctorNames as boardDoctorNames, doctorList as boardDoctorList, boardRaw as boardSnap } from "./group.js";
 import { initAssist, isAssistGroup, onAssistGroup, assistJid } from "./assist.js";
 import { initLicenses, siteDocs } from "./licenses.js";
 import { selfTest, localTest, setAssist } from "./brain.js";
 import { initRelay, relayOn, isAdminPhone, looksOther, looksLeave, openFor, relayToAdmin, handleAdminRelay, relayCmd, flushRelay } from "./relay.js";
+import { startMirror, queueCmd } from "./mirror.js";
+import { startBackup } from "./backup.js";
+import { runReadTest, READTEST_RE } from "./readtest.js";
 import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.4.1";
+const VERSION = "3.5.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -68,7 +71,15 @@ const controlRef = db.doc("bot/control");
 const AUTH_DIR = process.env.AUTH_DIR || (fs.existsSync("/data") ? "/data/wa-auth" : "./wa-auth");
 
 let sock = null, connected = false, me = "";
-const setStatus = d => statusRef.set({ ...d, lastSeen: TS(), version: VERSION }, { merge: true }).catch(e => log.warn({ e }, "status write failed"));
+// (3.5.0) نفس حالة البوت في الذاكرة → تنسخ لـ Realtime Database (اللوحات تقراها من هناك بدون قراءات Firestore)
+const BOT_ST = {};
+const plainSt = v => v && typeof v === "object" ? (/Transform$/.test(v.constructor?.name || "") ? Date.now() : typeof v.toMillis === "function" ? v.toMillis() : Array.isArray(v) ? v.map(plainSt) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plainSt(x)]))) : v;
+const setStatus = d => { try { Object.assign(BOT_ST, plainSt(d), { version: VERSION }); } catch {} return statusRef.set({ ...d, lastSeen: TS(), version: VERSION }, { merge: true }).catch(e => log.warn({ e }, "status write failed")); };
+let MIRROR = null, MIRROR_ST = null, BACKUP = null, LAST_Q = null;
+// آخر الأخطاء (بدون أرقام هويات/جوالات) — تنكتب في public/health عشان Claude يشوفها، مو أنس
+const ERRS = [];
+{ const scrub = x => String(x ?? "").replace(/\d{7,}/g, "#").slice(0, 180);
+  for (const lvl of ["error", "fatal"]) { const f = log[lvl].bind(log); log[lvl] = (o, msg, ...r) => { try { ERRS.push({ at: Date.now(), m: scrub(typeof o === "string" ? o : msg), e: scrub(o?.err ?? o?.e?.message ?? "") }); while (ERRS.length > 12) ERRS.shift(); } catch {} return f(o, msg, ...r); }; } }
 
 /* ---------- الاتصال بواتساب ---------- */
 // (1/12) واتساب رفض نسخة الويب القديمة (405 client_too_old) وصار البوت يعيد الاتصال كل ٥ ثواني لساعات.
@@ -1205,6 +1216,8 @@ async function onIncoming(m) {
   // رد أنس على تنبيه «صورة ECG بدون رقم» أو رقم صورة ناقصة
   if ((team || admin) && text && !media && await ecgDM(m, team || "anas", text).catch(e => { log.warn({ err: String(e?.message || e) }, "ECG رد"); return false; })) return;
   if (await handleAdminRelay(m, senderPhone, text).catch(e => { log.warn({ err: String(e?.message || e) }, "رد المسؤول للمراجع"); return false; })) return;   // رد المسؤول على استفسار مراجع
+  if (admin && text && !media && READTEST_RE.test(text.trim())) { runReadTest({ db, log, requests: [...reqMem.entries()], say: t => sock.sendMessage(jid, { text: t }).catch(() => {}) }).catch(() => {}); return; }   // (3.5.0) «جرب قراءة Claude»
+  if (admin && text && !media && MIRROR) { const qr = await queueCmd(MIRROR, text).catch(() => null); if (qr) { await sock.sendMessage(jid, { text: qr }).catch(() => {}); return; } }   // (3.5.0) «حالة/شغل/وقف القائمة السريعة»
   if (admin && text && await answerAdminFile(m, text).catch(e => { log.warn({ err: String(e?.message || e) }, "ملف المسؤول"); return false; })) return;   // «نعم/لا» على «أحط الملف في الموقع؟»
   if (team === "anas" && text && !media && text.length < 25 && COMPARE_RE.test(text.replace(/[ةه]$/, "ه").trim())) { await compareText(jid).catch(() => {}); return; }   // (3.0.1) «مقارنة» → الشرح
   // (3.2.0) رد أنس على نتيجة بحث صحة («ارسل» / «صورة») · رسالة فيها «منصه» → بحث في صحة
@@ -1483,7 +1496,7 @@ async function quotaUsage() {
 }
 async function quotaWatch() {
   try {
-    const u = await quotaUsage();
+    const u = await quotaUsage(); LAST_Q = u;
     await statusRef.set({ quota: { read: u.read, write: u.write, delete: u.delete, at: TS() } }, { merge: true }).catch(() => {});
     for (const k of Object.keys(QUOTA)) {
       const pct = u[k] / QUOTA[k];
@@ -1840,20 +1853,35 @@ async function main() {
   // وClaude يراقبها كل ساعة ويصلح لحاله. ٦ قراءات كل ٢٠ دقيقة
   const health = async () => {
     try {
-      const s = await db.collection("requests").orderBy("createdAt", "desc").limit(6).get();
-      const last = s.docs.map(d => d.data()).filter(x => x.imagePath).map(x => {
+      if (!reqMemReady) return;
+      const docs6 = [...reqMem.values()].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)).slice(0, 6);   // (3.5.0) من الذاكرة — صفر قراءات
+      const last = docs6.filter(x => x.imagePath).map(x => {
         const si = String(x.scanInfo || "");
         const st = /gemini|gemma/.test(si) && !/^\s*✗/.test(si) ? (/ناقص|انقطع/.test(si) ? "part" : "ok") : "fail";   // «gemma ✗» وسط السطر = موديل خسر السباق، مو فشل
-        return { at: x.createdAt?.toMillis?.() || 0, br: x.branch || "", st, info: si.replace(/https?:\/\/\S+/g, "").slice(0, 120) };
+        return { at: x.createdAt?.toMillis?.() || 0, br: x.branch || "", st, info: si.replace(/https?:\/\/\S+/g, "").replace(/\d{7,}/g, "#").slice(0, 120) };
       });
       let fails = 0; for (const r of last) { if (r.st === "fail") fails++; else break; }
       const okAt = last.find(r => r.st !== "fail")?.at || null;
-      await db.doc("public/health").set({ at: Date.now(), version: VERSION, fails, okAt, last }, { merge: false });
+      const q = LAST_Q, bk = BACKUP?.state?.() || null, mir = MIRROR?.state?.() || MIRROR_ST || null;
+      const alerts = [];
+      if (q && q.read > 35000) alerts.push(`القراءات ${Math.round(q.read / 1000)} ألف (فوق حد أنس ٣٥ ألف)`);
+      if (bk && (bk.err || bk.ageH == null || bk.ageH > 30)) alerts.push("النسخة الاحتياطية: " + (bk.err || "ما انحفظت من " + (bk.ageH ?? "؟") + " ساعة"));
+      if (mir && mir.url && !mir.ok) alerts.push("النسخة الحيّة واقفة: " + (mir.err || ""));
+      if (mir && Object.values(mir.devs || {}).some(x => / bad[1-9]| fail[1-9]/.test(x))) alerts.push("لوحة لقت فرق بين النسختين");
+      if (fails >= 3) alerts.push(`قراءة الصور فشلت ${fails} مرات ورا بعض`);
+      await db.doc("public/health").set({ at: Date.now(), version: VERSION, fails, okAt, last, alerts, quota: q ? { read: q.read, write: q.write, del: q.delete, day: q.day } : null,
+        mirror: mir, backup: bk ? { at: bk.lastAt, n: bk.n, kb: bk.kb, files: bk.files, err: bk.err } : null, errs: ERRS.slice(-8), wa: connected ? "connected" : "off", queue: [...reqMem.values()].filter(x => x.status === "pending").length }, { merge: false });
     } catch (e) { log.warn({ err: String(e?.message || e) }, "health"); }
   };
   setTimeout(health, 90000); setInterval(health, 20 * 60000);
 
   startTrackSync();
+  // (3.5.0) القائمة الحيّة في Realtime Database + النسخة الاحتياطية الليلية
+  statusRef.get().then(d => { const old = plainSt(d.data() || {}); for (const [k, v] of Object.entries(old)) if (!(k in BOT_ST)) BOT_ST[k] = v; }).catch(() => {});   // باقي خانات الحالة (المساحة، النسخة الاحتياطية…) من آخر مرة
+  try { MIRROR = startMirror({ db, log, project: MAIN_PROJECT, version: VERSION, botStatus: () => ({ ...BOT_ST, state: connected ? "connected" : (BOT_ST.state === "connected" ? "disconnected" : BOT_ST.state || "starting"), lastSeen: Date.now() }), onState: x => { MIRROR_ST = x; } }); }
+  catch (e) { log.error({ err: String(e?.message || e) }, "النسخة الحيّة ما اشتغلت"); }
+  try { BACKUP = startBackup({ log, version: VERSION, ready: () => reqMemReady, getRequests: () => reqMem.entries(), getExtra: () => ({ board: boardSnap?.() || null }) }); setTimeout(() => BACKUP.tick(), 5 * 60000); }
+  catch (e) { log.error({ err: String(e?.message || e) }, "النسخة الاحتياطية ما اشتغلت"); }
   watchDoctors();
   startFixApplier();
   deployRules().then(seedBoard).then(applyPatches).then(cleanupNov2);
@@ -1893,7 +1921,7 @@ async function main() {
   await connect();
 }
 
-const shutdown = async () => { try { await Promise.race([flushRelay(), new Promise(r => setTimeout(r, 6000))]); } catch {} try { await statusRef.set({ state: "offline", lastSeen: TS() }, { merge: true }); } catch {} process.exit(0); };
+const shutdown = async () => { try { await Promise.race([Promise.all([flushRelay(), MIRROR?.bye?.()]), new Promise(r => setTimeout(r, 6000))]); } catch {} try { await statusRef.set({ state: "offline", lastSeen: TS() }, { merge: true }); } catch {} process.exit(0); };
 process.on("SIGTERM", shutdown); process.on("SIGINT", shutdown);
 process.on("unhandledRejection", e => log.error({ e }, "unhandledRejection"));
 process.on("uncaughtException", e => { log.fatal({ err: String(e?.stack || e) }, "خطأ غير متوقع — Railway بيعيد التشغيل"); process.exit(1); });

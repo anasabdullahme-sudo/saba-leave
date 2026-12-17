@@ -367,6 +367,8 @@ export function normPhone(s = "") {
 }
 export const validPhone = p => /^05\d{8}$/.test(normPhone(p));
 export const validId = s => /^[12]\d{9}$/.test(latinDigits(s).replace(/\D/g, ""));
+// (3.5.0) خانة التحقق في رقم الهوية/الإقامة (Luhn): رقم مكتوب غلط ينكشف ٩ مرات من ١٠. تنبيه للمريض بس — ما نمنع الإرسال (٩٧٪ من أرقامنا الحقيقية تطابق)
+export const idChecksum = s => { const d = latinDigits(s).replace(/\D/g, ""); if (!/^[12]\d{9}$/.test(d)) return false; let t = 0; for (let i = 0; i < 10; i++) { let x = +d[i]; if (i % 2 === 0) { x *= 2; if (x > 9) x -= 9; } t += x; } return t % 10 === 0; };
 /* ---------- كشف الطلب المكرر تماماً (نفس النوع والهوية والميلاد وتواريخ الإجازة) ---------- */
 export const dupFields = r => [r.type, latinDigits(r.idNumber || ""), r.dob || "", r.leaveStart || "", r.leaveEnd || "", r.visitDate || "", latinDigits(r.companionId || "")].join("|");
 export async function dupKey(r) {
@@ -711,6 +713,105 @@ ${AI_KEYS.join(", ")}, document_kind, quality.`;
   return api;
 }
 
+/* ---------- (3.5.0) القائمة الحيّة من Realtime Database (قراءتها ما تنحسب من حد Firestore) ----------
+   البوت ينسخ طلبات «الانتظار + المعلّق» في /q، واللوحة تقرا من هناك بدل مستمع Firestore (كان كل تغيير = قراءة عند كل لوحة مفتوحة).
+   كل الكتابات (تم الرفع، القفل، التعليق…) باقية معاملات Firestore زي ما هي.
+   • /cfg/queue = "rtdb" والنبض حي → من النسخة. غير كذا (النسخة واقفة، ما فيه صلاحية، أي خطأ) → Firestore لحاله، بدون ما الموظف يحس.
+   • قبل التحويل: اللوحة تقارن النسختين بهدوء وتكتب النتيجة في /diag — البوت ما يحوّل إلا لو متطابقة.
+   rt = { on(path, cb, err) → unsub, set(path, val) → Promise, offset() → فرق ساعة السيرفر بالملّي } */
+export const LQ_VERSION = "3.5.0";
+export const LQ_FIELDS = ["status", "openedBy", "holdReason", "branch", "type", "patientName", "idNumber", "leaveStart", "leaveEnd", "visitDate", "sehaRef", "reopenN"];
+export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.now, timers = { set: (f, ms) => setTimeout(f, ms), clear: clearTimeout, every: (f, ms) => setInterval(f, ms), stop: clearInterval }, STALE = 150000, WAIT = 4000, log = () => {} }) {
+  const S = { boot: false, modeCbs: new Set(), cfg: null, hb: 0, restart: 0, bot: null, q: null, qAt: 0, mode: "", cb: null, onErr: null, fsUn: null, fsList: null, fsAt: 0, fsFresh: false, seen: new Set(), first: true, rtErr: "", ok: 0, bad: 0, fail: 0, last: "", diagAt: 0, un: [], tick: null, wait: null, cmp: null, botCbs: new Set() };
+  const over = new Map();                                                   // تعديل محلي لين توصل النسخة (id → { patch | null=انشال, at })
+  const sNow = () => now() + (rt.offset?.() || 0);
+  const fresh = () => !!S.hb && sNow() - S.hb < (S.restart && sNow() - S.restart < 300000 ? 300000 : STALE);
+  const want = () => (S.cfg?.queue === "rtdb" && fresh() && S.q !== null && !S.rtErr ? "rtdb" : "fs");
+  const item = (id, x) => ({ id, ...x, createdAt: x.createdAt ?? now(), doneAt: x.doneAt ?? null, heldAt: x.heldAt ?? null, openedAt: x.openedAt ?? null, inquiryAt: x.inquiryAt ?? null, doctorRemindedAt: x.doctorRemindedAt ?? null });
+  const rtList = () => Object.entries(S.q || {}).filter(([, x]) => x && typeof x === "object" && (x.status === "pending" || x.status === "held")).map(([id, x]) => item(id, x));
+  function withOver(list) {
+    if (!over.size) return list;
+    const by = new Map(list.map(x => [x.id, x]));
+    for (const [id, o] of over) {
+      const cur = by.get(id), old = now() - o.at > 12000;
+      const done = o.patch === null ? !cur : !!cur && Object.entries(o.patch).every(([k, v]) => (cur[k] ?? null) === (v ?? null) || (k.endsWith("At") && v != null && cur[k] != null));
+      if (old || done) { over.delete(id); continue; }
+      if (o.patch === null) by.delete(id); else if (cur) by.set(id, { ...cur, ...o.patch });
+    }
+    return [...by.values()];
+  }
+  function emit() {
+    if (S.mode !== "rtdb" || !S.cb) return;
+    const list = withOver(rtList()).sort((a, b) => a.createdAt - b.createdAt);
+    const added = S.first ? [] : list.filter(x => !S.seen.has(x.id)).map(x => x.id);
+    list.forEach(x => S.seen.add(x.id)); S.first = false; S.ok++;
+    try { S.cb(list, added, { fromCache: false, live: "rtdb" }); } catch (e) { log("cb", e); }
+  }
+  function startFs() {
+    if (S.fsUn) return;
+    S.fsUn = fsWatch((list, added, meta = {}) => {
+      S.fsList = list; S.fsAt = now(); S.fsFresh = !meta.fromCache;
+      if (S.mode === "fs" && S.cb) { list.forEach(x => S.seen.add(x.id)); S.first = false; S.cb(list, added, { ...meta, live: "fs" }); }
+      shadow();
+    }, e => { if (S.mode === "fs") S.onErr?.(e); });
+  }
+  const stopFs = () => { try { S.fsUn?.(); } catch {} S.fsUn = null; S.fsList = null; S.fsFresh = false; };
+  function settle(why = "") {
+    if (!S.cb) return;
+    const w = want();
+    if (w === S.mode) return;
+    if (S.boot && w === "fs" && !S.rtErr && (S.cfg === null || S.cfg.queue === "rtdb")) return;   // أول ثواني: ننتظر النسخة توصل قبل ما نفتح مستمع Firestore
+    if (S.mode === "rtdb" && w === "fs") S.fail += S.cfg?.queue === "rtdb" ? 1 : 0;      // النسخة وقفت واحنا عليها
+    S.mode = w; S.boot = false; log("mode", w, why);
+    if (w === "rtdb") { stopFs(); emit(); } else startFs();
+    for (const f of S.modeCbs) { try { f(w); } catch {} }
+    report(true);
+  }
+  // مقارنة هادية (واحنا على Firestore): نفس الطلبات ونفس الخانات المهمة في النسختين؟
+  function shadow() {
+    if (S.mode !== "fs" || S.q === null || !S.fsFresh || !fresh()) return;
+    timers.clear(S.cmp);
+    S.cmp = timers.set(() => {
+      if (S.mode !== "fs" || !S.fsList || !S.fsFresh || now() - S.fsAt < 5000 || now() - S.qAt < 5000 || !fresh()) return;   // لسى فيه تغييرات جاية → المرة الجاية
+      const a = new Map(S.fsList.map(x => [x.id, x])), b = new Map(rtList().map(x => [x.id, x]));
+      const miss = [...a.keys()].filter(k => !b.has(k)).length, extra = [...b.keys()].filter(k => !a.has(k)).length;
+      const diff = []; for (const [k, x] of a) { const y = b.get(k); if (!y) continue; for (const f of LQ_FIELDS) if ((x[f] ?? "") !== (y[f] ?? "")) { diff.push(f); break; } }
+      if (miss || extra || diff.length) { S.bad++; S.last = `ناقص ${miss} · زايد ${extra} · مختلف ${diff.length}${diff.length ? " (" + [...new Set(diff)].slice(0, 4).join(",") + ")" : ""} · من ${a.size}`; report(true); }
+      else { S.ok++; report(false); }
+    }, 6000);
+  }
+  function report(force) {
+    if (!devId || !S.cfg || (!force && now() - S.diagAt < 10 * 60000)) return;
+    S.diagAt = now();
+    rt.set("diag/" + devId, { at: { ".sv": "timestamp" }, ok: S.ok, bad: S.bad, fail: S.fail, mode: S.mode || "fs", v: String(version).slice(0, 20), last: String(S.last || "").slice(0, 300) }).catch(() => {});
+  }
+  function open() {
+    const err = what => e => { S.rtErr = what + ":" + String(e?.code || e?.message || e).slice(0, 60); log("rt", S.rtErr); settle("err"); };
+    S.un.push(rt.on("cfg", v => { S.cfg = v || {}; S.rtErr = ""; settle("cfg"); }, err("cfg")));
+    S.un.push(rt.on("meta", v => { S.hb = +v?.hb || 0; S.restart = +v?.restart || 0; S.bot = v?.bot || null; for (const f of S.botCbs) { try { f(S.bot, S.hb); } catch {} } settle("hb"); }, err("meta")));
+    S.un.push(rt.on("q", v => { S.q = v || {}; S.qAt = now(); if (S.mode === "rtdb") emit(); else { settle("q"); shadow(); } }, err("q")));
+    S.tick = timers.every(() => { settle("tick"); if (S.mode === "rtdb" && over.size) emit(); }, 20000);
+  }
+  return {
+    watch(cb, onErr) {
+      stopFs(); S.cb = cb; S.onErr = onErr; S.first = true; S.mode = ""; S.boot = true;
+      if (S.rtErr) { S.un.splice(0).forEach(u => { try { u(); } catch {} }); timers.stop(S.tick); S.rtErr = ""; S.cfg = null; S.q = null; S.hb = 0; }   // خطأ قبل (مثلاً قبل تسجيل الدخول) → نفتح من جديد
+      if (!S.un.length) open();
+      // نعطي النسخة لحظة توصل (عشان ما نفتح مستمع Firestore = قراءة كل القائمة) — ما وصلت؟ نكمل على Firestore
+      timers.clear(S.wait); S.wait = timers.set(() => { if (S.boot) { S.boot = false; settle("wait"); } }, WAIT);
+      settle("start");
+      return () => { S.cb = null; S.boot = false; timers.clear(S.wait); timers.clear(S.cmp); stopFs(); S.mode = ""; };
+    },
+    /** بعد كتابة ناجحة في Firestore: نطبّقها على القائمة فوراً لين توصل النسخة (patch = null → الطلب طلع من القائمة) */
+    local(id, patch) { if (S.mode !== "rtdb") return; over.set(id, { patch, at: now() }); emit(); },
+    watchBot(cb) { S.botCbs.add(cb); if (S.bot) cb(S.bot, S.hb); return () => S.botCbs.delete(cb); },
+    onMode(cb) { S.modeCbs.add(cb); return () => S.modeCbs.delete(cb); },
+    mode: () => S.mode, botLive: () => S.mode === "rtdb" && fresh(), raw: () => rt.raw || {},
+    state: () => ({ mode: S.mode, cfg: S.cfg?.queue || "", fresh: fresh(), n: S.q ? Object.keys(S.q).length : -1, ok: S.ok, bad: S.bad, fail: S.fail, last: S.last, err: S.rtErr }),
+    close() { S.un.splice(0).forEach(u => { try { u(); } catch {} }); timers.stop(S.tick); stopFs(); S.cb = null; },
+  };
+}
+
 /* ---------------------------- Firebase ---------------------------- */
 async function liveBackend(role) {
   const u = n => `https://www.gstatic.com/firebasejs/${FB_VERSION}/firebase-${n}.js`;
@@ -743,6 +844,27 @@ async function liveBackend(role) {
   const resumeLive = () => { if (!livePaused) return; livePaused = false; for (const x of LIVE_SUBS) if (!x.un) x.un = FS.onSnapshot(...x.args); };
   const st = useStorage ? ST.getStorage(app) : null;
   const col = FS.collection(db, "requests");
+  // (3.5.0) القائمة الحيّة (Realtime Database): العنوان يكتبه البوت في public/rt (قراءة وحدة عند فتح اللوحة). ما فيه؟ نكمل على Firestore زي أول
+  let LQ = null;
+  const lqReady = role !== "staff" ? Promise.resolve(null) : (async () => {
+    try {
+      const d = await FS.getDoc(FS.doc(db, "public", "rt")); const url = d.exists() ? String(d.data().url || "") : "";
+      if (!/^https:\/\/[a-z0-9-]+\.(firebaseio\.com|[a-z0-9-]+\.firebasedatabase\.app)$/.test(url)) return null;
+      const RT = await import(u("database")), rdb = RT.getDatabase(app, url);
+      let off = 0; RT.onValue(RT.ref(rdb, ".info/serverTimeOffset"), x => { off = +x.val() || 0; });
+      let dev = ""; try { dev = localStorage.getItem("sabaLqDev") || ""; if (!dev) { dev = "d" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join(""); localStorage.setItem("sabaLqDev", dev); } } catch {}
+      LQ = liveQueue({ devId: dev, version: LQ_VERSION, fsWatch: fsWatchPending,
+        rt: { on: (path, cb, err) => RT.onValue(RT.ref(rdb, path), x => cb(x.val()), err), set: (path, v) => RT.set(RT.ref(rdb, path), v), offset: () => off, raw: { RT, rdb, url } } });
+      return LQ;
+    } catch (e) { console.info("القائمة الحيّة مو متاحة — نكمل على Firestore", e?.code || e?.message || e); return null; }
+  })();
+  const fsWatchPending = (cb, onErr) =>
+    // includeMetadataChanges: نعرف متى القائمة صارت «من السيرفر» (مو من ذاكرة المتصفح) — ما ياخذ قراءات زيادة
+    LIVE(FS.query(col, FS.where("status", "in", ["pending", "held"])), { includeMetadataChanges: true }, s => {
+      const list = s.docs.map(toObj).sort((a, b) => a.createdAt - b.createdAt);
+      cb(list, s.docChanges().filter(c => c.type === "added" && !s.metadata.fromCache && !c.doc.metadata.hasPendingWrites).map(c => c.doc.id), { fromCache: s.metadata.fromCache });
+    }, onErr);
+  const lqLocal = (p, id, patch) => p.then(r => { try { LQ?.local(id, typeof patch === "function" ? patch(r) : patch); } catch {} return r; });
   FS.getDoc(FS.doc(db, "public", "docBranches")).then(d => { if (d.exists()) applyDocBranches(d.data().items || []); }).catch(() => {});   // (19/11) فروع التراخيص من البوت
   const toObj = d => { const x = d.data(); return { id: d.id, ...x, createdAt: x.createdAt?.toMillis?.() ?? Date.now(), doneAt: x.doneAt?.toMillis?.() ?? null, heldAt: x.heldAt?.toMillis?.() ?? null, openedAt: x.openedAt?.toMillis?.() ?? null, inquiryAt: x.inquiryAt?.toMillis?.() ?? null, doctorRemindedAt: x.doctorRemindedAt?.toMillis?.() ?? null }; };
 
@@ -977,11 +1099,21 @@ Both copies are printed by the same system and should match; still report each o
     boardSignedIn: () => !!bauth.currentUser,
     pauseLive, resumeLive, livePaused: () => livePaused,
     watchPending(cb, onErr) {
-      // includeMetadataChanges: نعرف متى القائمة صارت «من السيرفر» (مو من ذاكرة المتصفح) — ما ياخذ قراءات زيادة
-      return LIVE(FS.query(col, FS.where("status", "in", ["pending", "held"])), { includeMetadataChanges: true }, s => {
-        const list = s.docs.map(toObj).sort((a, b) => a.createdAt - b.createdAt);
-        cb(list, s.docChanges().filter(c => c.type === "added" && !s.metadata.fromCache && !c.doc.metadata.hasPendingWrites).map(c => c.doc.id), { fromCache: s.metadata.fromCache });
-      }, onErr);
+      // (3.5.0) من النسخة الحيّة لو شغّالة (صفر قراءات)، وإلا مستمع Firestore زي أول
+      let un = null, dead = false;
+      lqReady.then(lq => { if (!dead) un = lq ? lq.watch(cb, onErr) : fsWatchPending(cb, onErr); });
+      return () => { dead = true; try { un?.(); } catch {} };
+    },
+    liveState: () => LQ?.state() || { mode: "fs", cfg: "", n: -1 },
+    /** (3.5.0) دخول أداة صحة: نطلب من البوت توكن لنفس الموظف (عن طريق Realtime Database) — يرجّع { token, url } أو null */
+    async toolToken(devId) {
+      const lq = await lqReady, uid = auth.currentUser?.uid; if (!lq || !uid || !/^[A-Za-z0-9_-]{6,40}$/.test(devId || "")) return null;
+      const { RT, rdb } = lq.raw();
+      await RT.set(RT.ref(rdb, `tokreq/${uid}/${devId}`), { at: RT.serverTimestamp(), v: LQ_VERSION });
+      return new Promise(res => {
+        const t = setTimeout(() => { un(); res(null); }, 20000);
+        const un = RT.onValue(RT.ref(rdb, `tok/${uid}/${devId}`), x => { const v = x.val(); if (v?.t) { clearTimeout(t); un(); res({ token: v.t, url: lq.raw().url }); } }, () => { clearTimeout(t); res(null); });
+      });
     },
     async loadDone(branch, type, cursor, n = 30) {
       const cons = [FS.where("status", "==", "done"), FS.where("branch", "==", branch), FS.where("type", "==", type), FS.orderBy("doneAt", "desc"), FS.limit(n)];
@@ -1017,10 +1149,10 @@ Both copies are printed by the same system and should match; still report each o
       // «تم الرفع» ينقبل دايم حتى لو القفل صار عند جهاز ثاني: الموظف رفعه فعلاً في صحة، ورفضه يخلّي الثاني يرفعه مرة ثانية.
       // الجهاز الثاني يجيه تنبيه «تم رفعه مسبقاً» على طول. ونفك القفل بنفس الكتابة
       tx.update(ref, { ...extra, status: "done", doneAt: FS.serverTimestamp(), doneBy: by, openedBy: "", openedAt: null });   // رقم PSL مع «تم الرفع» بكتابة وحدة (كان كتابتين → الطلب يرجع ثانيتين)
-    }),
+    }).then(r => { try { LQ?.local(id, null); } catch {} return r; }),
     // حالة طلب واحد من قاعدة البيانات نفسها (قراءة وحدة)
     async getStatus(id, server) { const d = await (server ? FS.getDocFromServer : FS.getDoc)(FS.doc(col, id)); if (!d.exists()) return null; const x = d.data(); return { status: x.status, doneBy: x.doneBy || "", doneAt: x.doneAt?.toMillis?.() || 0, ref: x.ref || "", patientName: x.patientName || "", reopenN: x.reopenN || 0 }; },
-    claim: (id, by) => FS.updateDoc(FS.doc(col, id), { openedBy: by, openedAt: FS.serverTimestamp() }),
+    claim: (id, by) => lqLocal(FS.updateDoc(FS.doc(col, id), { openedBy: by, openedAt: FS.serverTimestamp() }), id, () => ({ openedBy: by, openedAt: Date.now() })),
     // قفل المراجع: جهاز واحد بس. معاملة (transaction) → لو جهازين ضغطوا بنفس اللحظة واحد بس ياخذه.
     // now() = وقت السيرفر التقريبي (من اللوحة) — عشان ساعة جهاز غلط ما تفك قفل غيره بدري
     lock: (id, tag, lockMs, now = Date.now) => FS.runTransaction(db, async tx => {
@@ -1031,12 +1163,13 @@ Both copies are printed by the same system and should match; still report each o
       const at = x.openedAt?.toMillis?.() || 0;
       if (x.openedBy && x.openedBy !== tag && at && now() - at < lockMs) throw Object.assign(new Error("locked"), { code: "locked", by: x.openedBy, at });
       tx.update(ref, { openedBy: tag, openedAt: FS.serverTimestamp() });
-    }),
+    }).then(r => { try { LQ?.local(id, { openedBy: tag, openedAt: Date.now() }); } catch {} return r; }),
     // فك القفل — بس لو للحين حقي (لو انتهى وأخذه جهاز ثاني ما نلمسه)
     unlock: (id, tag) => FS.runTransaction(db, async tx => {
       const ref = FS.doc(col, id), cur = await tx.get(ref);
-      if (cur.exists() && cur.data().openedBy === tag) tx.update(ref, { openedBy: "", openedAt: null });
-    }),
+      if (cur.exists() && cur.data().openedBy === tag) { tx.update(ref, { openedBy: "", openedAt: null }); return true; }
+      return false;
+    }).then(r => { try { if (r) LQ?.local(id, { openedBy: "", openedAt: null }); } catch {} return r; }),
     undoDone: id => FS.runTransaction(db, async tx => {
       const ref = FS.doc(col, id), cur = await tx.get(ref);
       if (cur.data()?.status !== "done") return;
@@ -1048,12 +1181,12 @@ Both copies are printed by the same system and should match; still report each o
       const ref = FS.doc(col, id), cur = await tx.get(ref);
       if (cur.data()?.status === "done") throw Object.assign(new Error("already_done"), { code: "already_done", by: cur.data().doneBy });
       tx.update(ref, { status: "held", holdReason: reason, holdNote: note || "", heldAt: FS.serverTimestamp(), heldBy: by });
-    }),
+    }).then(r => { try { LQ?.local(id, { status: "held", holdReason: reason, holdNote: note || "", heldAt: Date.now(), heldBy: by }); } catch {} return r; }),
     unhold: id => FS.runTransaction(db, async tx => {
       const ref = FS.doc(col, id), cur = await tx.get(ref);
       if (cur.data()?.status !== "held") return;
-      tx.update(ref, { status: "pending", holdReason: null, holdNote: null, heldAt: null, heldBy: null });
-    }),
+      tx.update(ref, { status: "pending", holdReason: null, holdNote: null, heldAt: null, heldBy: null }); return true;
+    }).then(r => { try { if (r) LQ?.local(id, { status: "pending", holdReason: null, holdNote: null, heldAt: null, heldBy: null }); } catch {} return r; }),
     /* (15/12) المهملات: طلبات مو لنا (إجازة من مستشفى ثاني/مكرر/غلط). تطلع من القائمة المباشرة (صفر قراءات)،
        ما ينرسل للمراجع شي، والبوت يمسحها بعد 15 يوم. المرفوع ما ينقل للمهملات */
     markTrash: (id, reason, note, by) => FS.runTransaction(db, async tx => {
@@ -1061,7 +1194,7 @@ Both copies are printed by the same system and should match; still report each o
       if (!cur.exists()) throw Object.assign(new Error("gone"), { code: "gone" });
       if (cur.data().status === "done") throw Object.assign(new Error("already_done"), { code: "already_done", by: cur.data().doneBy });
       tx.update(ref, { status: "trash", trashReason: reason, trashNote: note || "", trashAt: FS.serverTimestamp(), trashBy: by || "", openedBy: "", openedAt: null });
-    }),
+    }).then(r => { try { LQ?.local(id, null); } catch {} return r; }),
     untrash: id => FS.runTransaction(db, async tx => {
       const ref = FS.doc(col, id), cur = await tx.get(ref);
       if (cur.data()?.status !== "trash") return false;
@@ -1073,7 +1206,7 @@ Both copies are printed by the same system and should match; still report each o
       const s = await FS.getDocs(FS.query(col, FS.where("status", "==", "trash")));
       return s.docs.map(d => ({ ...toObj(d), trashAt: d.data().trashAt?.toMillis?.() ?? Date.now() })).sort((a, b) => b.trashAt - a.trashAt);
     },
-    update: (id, patch) => FS.updateDoc(FS.doc(col, id), patch),
+    update: (id, patch) => lqLocal(FS.updateDoc(FS.doc(col, id), patch), id, () => (Object.values(patch).every(v => v === null || ["string", "number", "boolean"].includes(typeof v)) ? (["done", "trash"].includes(patch.status) ? null : patch) : {})),
     async imageUrl(path) {
       if (String(path).startsWith("fs:")) {
         const d = await FS.getDoc(FS.doc(db, "imageData", path.slice(3)));
@@ -1153,7 +1286,19 @@ Both copies are printed by the same system and should match; still report each o
     }),
     cancelFix: id => FS.updateDoc(FS.doc(db, "fixes", id), { status: "cancelled" }),
     markFixManual: id => FS.updateDoc(FS.doc(db, "fixes", id), { sendStatus: "manual" }),
-    watchBot(cb) { return LIVE(FS.doc(db, "bot", "status"), d => { const x = d.exists() ? d.data() : null; cb(x && { ...x, lastSeen: x.lastSeen?.toMillis?.() ?? 0, lastTest: x.lastTest ? { ...x.lastTest, at: x.lastTest.at?.toMillis?.() ?? 0 } : null }); }, () => cb(null)); },
+    watchBot(cb) {
+      const conv = x => x && { ...x, lastSeen: x.lastSeen?.toMillis?.() ?? x.lastSeen ?? 0, lastTest: x.lastTest ? { ...x.lastTest, at: x.lastTest.at?.toMillis?.() ?? x.lastTest.at ?? 0 } : null };
+      const fsOn = () => LIVE(FS.doc(db, "bot", "status"), d => cb(conv(d.exists() ? d.data() : null)), e => console.warn("bot", e));
+      let un = null, dead = false, offs = [];
+      lqReady.then(lq => {
+        if (dead) return;
+        if (!lq) { un = fsOn(); return; }
+        const sync = () => { const live = lq.mode() === "rtdb"; if (live && un) { un(); un = null; } else if (!live && !un && lq.mode()) un = fsOn(); };
+        offs.push(lq.onMode(sync), lq.watchBot((b, hb) => { if (lq.mode() === "rtdb" && b) cb(conv({ ...b, lastSeen: hb || b.lastSeen })); }));
+        sync();
+      });
+      return () => { dead = true; try { un?.(); } catch {} offs.forEach(f => { try { f(); } catch {} }); };
+    },
     botLogout: () => FS.setDoc(FS.doc(db, "bot", "control"), { cmd: "logout", at: FS.serverTimestamp() }),
     async getDoctorPhones() { const d = await FS.getDoc(FS.doc(db, "bot", "doctors")); return d.exists() ? (d.data().phones || {}) : {}; },
     async exportAll() { const s = await FS.getDocs(col); return s.docs.map(toObj).sort((a, b) => a.createdAt - b.createdAt); },

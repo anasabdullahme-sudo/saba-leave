@@ -565,7 +565,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastTxt"></span><button id="toastBtn" hidden></button></div>
 
 <script type="module">
-import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX, latinDigits } from "./shared.js?v=20261217a";
+import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX, latinDigits } from "./shared.js?v=20261218a";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -615,7 +615,7 @@ $("#loginForm").addEventListener("submit", async e => {
   catch (err) { $("#loginErr").textContent = /invalid|wrong|user-not-found|credential/i.test(err.code || err.message) ? "البريد أو كلمة المرور غير صحيحة" : "تعذّر الدخول، حاول مرة ثانية"; }
 });
 if (DEMO) { $("#em").value = "anas@saba.sa"; $("#pw").value = "demo"; }
-$("#btnOut").onclick = () => api.logout();
+$("#btnOut").onclick = () => { try { window.postMessage({ type: "SABA_DIRECT_LOGOUT" }, location.origin); } catch {} return api.logout(); };
 
 // الصفحة تتحدث لحالها لما ننزّل نسخة جديدة — بس لما ما فيه طلب مفتوح أو حفظ شغّال
 autoUpdate(() => !!S.openId || !!(S.sehaBusy && S.sehaBusy.size) || !!document.querySelector("#holdBox:not([hidden]), .modal:not([hidden]), dialog[open]"));
@@ -866,6 +866,10 @@ const accName = () => S.me?.name || S.me?.email || "";
 const myLabel = () => devNo ? `${accName()} ${arNum(devNo)}` : accName();      // أنس ١، أنس ٢…
 const myName = myLabel;                                   // يظهر في «رفعه/علّقه فلان»
 const claimTag = () => `${myLabel()}~${DEV_ID}`;          // يميّز الجهاز
+// (3.5.0) أداة صحة 1.16+ (الاتصال المباشر): تعرف مين الموظف على هالجهاز — نفس اسم القفل بالضبط
+function postMe() { try { if (S.me && !S.me.denied) window.postMessage({ type: "SABA_ME", tag: claimTag(), label: myLabel() }, location.origin); } catch {} }
+setInterval(postMe, 60000);
+window.sabaLive = () => api.liveState?.();                 // للتشخيص: من وين تقرا القائمة الحين
 const whoOf = s => String(s || "").split("~")[0];
 const openByOther = x => {
   const o = x.openedBy;
@@ -2211,7 +2215,12 @@ addEventListener("message", async e => {
   if (e.source !== window || !e.data || typeof e.data !== "object") return;
   const m = e.data;
   if (m.type === "SABA_ACTIVE") { scrTouch(+m.at || Date.now()); return; }
-  if (m.type === "SABA_EXT_READY") { extVersion = m.version || "1"; extReadyAt = Date.now(); renderExtHint(); renderExtLink(); postQueue(); }
+  if (m.type === "SABA_EXT_READY") { extVersion = m.version || "1"; extReadyAt = Date.now(); renderExtHint(); renderExtLink(); postQueue(); postMe(); }
+  // (3.5.0) أداة صحة 1.16+ تطلب دخول (الاتصال المباشر): نجيب لها توكن من البوت لنفس الموظف — مرة وحدة لكل جهاز
+  if (m.type === "SABA_DIRECT_AUTH_REQ" && typeof m.dev === "string" && api.toolToken && S.me && !S.me.denied && Date.now() - (S.tokAt || 0) > 60000) {
+    S.tokAt = Date.now();
+    api.toolToken(m.dev).then(t => { if (t?.token) window.postMessage({ type: "SABA_DIRECT_TOKEN", token: t.token, url: t.url || "" }, location.origin); }).catch(() => {});
+  }
   if (m.type === "SABA_QUEUE_REQ") postQueue();
   if (m.type === "SABA_OPEN_REQ" && m.id) openFromTool(m.id);                       // (1.9.8) الأداة: «افتح الطلب للتأكيد»                                    // الأداة رجع لها الموظف وتبي القائمة الحين
   if (m.type === "SABA_CHECK" && m.id) {                                           // الأداة بتفتح طلب: نتأكد من قاعدة البيانات نفسها إنه ما انرفع

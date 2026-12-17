@@ -276,3 +276,42 @@ chrome.runtime.onStartup.addListener(linkConnect);
 chrome.runtime.onInstalled.addListener(() => linkConnect());
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.sabaLinkKey || ch.sabaLinkUrl)) { try { lws?.close(); } catch {} lws = null; lBackoff = 5000; linkConnect(); } });
 linkConnect();
+
+/* ---------- (1.16.0) الاتصال المباشر: صفحة مخفية (direct.html) تتصل بقاعدة البيانات بدون لوحة الموظفين ----------
+   تنفتح بس لو الجهاز أخذ دخول من اللوحة (sabaDirectTok / sabaDirectAuthed) — غير كذا ما يتغيّر شي عن 1.15.
+   الصفحة المخفية ما فيها chrome.storage: تطلبه من هنا (رسائل sd)، ونوصّل لها تغييرات المفاتيح اللي تهمها (sdCh). */
+const DIRECT_KEYS = new Set(["sabaMe", "sabaReq", "sabaDirectTok", "sabaDirectOut", "sabaBoardQ", "sabaCheck", "sabaAct", "sabaUnlock", "sabaWantQueue", "sabaFixReq"]);
+let directBusy = null;
+async function wantDirect() { try { const d = await chrome.storage.local.get(["sabaDirectTok", "sabaDirectAuthed"]); return !!(d.sabaDirectTok || d.sabaDirectAuthed); } catch { return false; } }
+async function ensureDirect() {
+  if (!chrome.offscreen?.createDocument || !(await wantDirect())) return false;
+  try { if ((await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length) return true; } catch { try { if (await chrome.offscreen.hasDocument()) return true; } catch { /* كروم قديم */ } }
+  directBusy ||= chrome.offscreen.createDocument({ url: "direct.html", reasons: ["WORKERS"], justification: "اتصال دائم بقاعدة بيانات العيادة لتحديث قائمة الإجازات وحفظ «تم الرفع» بدون فتح لوحة الموظفين" })
+    .catch(() => {}).finally(() => { directBusy = null; });
+  await directBusy; return true;
+}
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (!m?.sd || sender?.tab) return;                                        // من صفحات الأداة نفسها بس (مو من صفحات النت)
+  (async () => {
+    try {
+      if (m.sd === "get") reply(await chrome.storage.local.get(m.k));
+      else if (m.sd === "set") { await chrome.storage.local.set(m.v || {}); reply(true); }
+      else if (m.sd === "remove") { await chrome.storage.local.remove(m.k); reply(true); }
+      else if (m.sd === "dones") { const all = await chrome.storage.local.get(null); reply(Object.entries(all).filter(([k]) => k.startsWith("sabaDone_"))); }
+      else if (m.sd === "ver") reply(chrome.runtime.getManifest().version);
+      else if (m.sd === "imgId") { const { sabaReqImg } = await chrome.storage.local.get("sabaReqImg"); reply(sabaReqImg?.id || ""); }
+      else reply(null);
+    } catch { reply(undefined); }
+  })();
+  return true;
+});
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== "local") return;
+  const out = {}; for (const k of Object.keys(ch)) if (DIRECT_KEYS.has(k) || k.startsWith("sabaDone_")) out[k] = ch[k];
+  if (!Object.keys(out).length) return;
+  ensureDirect().then(on => { if (on) chrome.runtime.sendMessage({ sdCh: out }).catch(() => {}); });
+});
+chrome.runtime.onStartup.addListener(() => { ensureDirect(); });
+chrome.runtime.onInstalled.addListener(() => { ensureDirect(); });
+chrome.alarms.create("saba-direct", { periodInMinutes: 1 });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === "saba-direct") ensureDirect(); });

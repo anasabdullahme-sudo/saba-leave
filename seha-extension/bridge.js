@@ -9,11 +9,17 @@
   // (1.15.1) الأداة ممكن تعيد تشغيل الجسر (طلب تعديل ما انرد) — لو فيه نسخة شغّالة في نفس الصفحة ما نكرر
   try { if (globalThis.__sabaBridgeAlive?.()) return; } catch { /* النسخة القديمة انقطعت */ }
   globalThis.__sabaBridgeAlive = alive;
+  // (1.16.0) الاتصال المباشر شغّال في هالجهاز؟ → الأداة تكلم قاعدة البيانات بنفسها (direct.js)، والجسر ما يمرّر أوامرها للوحة (ما تتنفذ مرتين).
+  // واقف/مو جاهز/النسخة الحيّة قديمة → كل شي زي 1.15 عن طريق اللوحة
+  let D = null;
+  try { chrome.storage.local.get("sabaDirect", d => { D = d?.sabaDirect || null; }); } catch { /* */ }
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.sabaDirect) D = ch.sabaDirect.newValue || null; });
+  const dOn = () => !!(D && D.ready && D.live && Date.now() - (D.at || 0) < 45000);
   const listen = fn => window.addEventListener("message", e => { if (!alive()) return; try { const r = fn(e); r?.catch?.(() => {}); } catch { alive(); } }, on);
 
   // كل «تم الرفع» ما تأكد للحين (sabaDone_<وقت>، وsabaDone القديمة) → نرسله للوحة؛ اللوحة تحفظ وترد ACK ونمسحه
   function forwardDone() {
-    if (!alive()) return;
+    if (!alive() || dOn()) return;                                                   // الاتصال المباشر يحفظ «تم الرفع» بنفسه
     chrome.storage.local.get(null, all => {
       const items = Object.entries(all).filter(([k]) => k.startsWith("sabaDone_")).map(([, v]) => v).filter(v => v && v.at);
       if (all.sabaDone?.at && !items.some(v => v.at === all.sabaDone.at)) items.push(all.sabaDone);
@@ -42,7 +48,11 @@
       chrome.storage.local.set({ sabaReq: m.payload, sabaNavFor: "", sabaAddFor: "", sabaSwFor: "" }, () => post({ type: "SABA_SEHA_FILL_ACK", ref: m.payload.ref }));
     }
     if (m.type === "SABA_CHECK_RES" && m.at) chrome.storage.local.set({ sabaCheckRes: { at: m.at, id: m.id, status: m.status, by: m.by || "", doneAt: m.doneAt || 0, unverified: !!m.unverified } });
-    if (m.type === "SABA_QUEUE" && Array.isArray(m.items)) chrome.storage.local.set({ sabaQueue: { at: Date.now(), items: m.items.slice(0, 200) } });
+    if (m.type === "SABA_QUEUE" && Array.isArray(m.items)) {
+      if (!dOn()) chrome.storage.local.set({ sabaQueue: { at: Date.now(), items: m.items.slice(0, 200) } });
+      else if (D?.mode === "live") { /* القائمة من الاتصال المباشر */ }
+      if (D && !dOn() && D.uid && Date.now() - (D.at || 0) < 45000) chrome.storage.local.set({ sabaBoardQ: { at: Date.now(), items: m.items.slice(0, 200) } });   // والمباشر واقف: يقارن قائمته بقائمة اللوحة (تأكد قبل التشغيل)
+    }
     // اللوحة تقول: هذا الطلب انرفع من قبل → الأداة في صحة تنبّه الموظف
     if (m.type === "SABA_SEHA_DONE_DUP" && m.id) chrome.storage.local.set({ sabaDup: { id: m.id, ref: m.ref || "", by: m.by || "", doneAt: m.doneAt || 0, name: m.name || "", at: Date.now() } });
     if (m.type === "SABA_SEHA_DONE_ACK") {
@@ -62,9 +72,9 @@
   try { chrome.storage.local.get("sabaActiveAt", d => { if (d?.sabaActiveAt && isBoard() && alive()) post({ type: "SABA_ACTIVE", at: d.sabaActiveAt }); }); } catch { /* */ }
   addEventListener("message", e => { if (e.source === window && e.data?.type === "SABA_SEHA_ALIVE_Q" && isBoard()) chrome.storage.local.get("sabaSehaAlive", d => { if (d?.sabaSehaAlive && alive()) post({ type: "SABA_SEHA_ALIVE", ...d.sabaSehaAlive }); }); });
   chrome.storage.onChanged.addListener((ch, area) => { const r = area === "local" && ch.sabaSearchRes?.newValue; if (r?.at && isBoard() && alive()) post({ type: "SABA_SEHA_STATUS_RES", ...r }); });
-  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.sabaWantQueue?.newValue && isBoard() && alive()) post({ type: "SABA_QUEUE_REQ" }); });   // الأداة تطلب قائمة جديدة
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.sabaWantQueue?.newValue && isBoard() && alive() && !dOn()) post({ type: "SABA_QUEUE_REQ" }); });   // الأداة تطلب قائمة جديدة
   chrome.storage.onChanged.addListener((ch, area) => { const o = area === "local" && ch.sabaOpenReq?.newValue; if (o?.id && isBoard() && alive() && Date.now() - (o.at || 0) < 15000) post({ type: "SABA_OPEN_REQ", id: o.id }); });   // (1.9.8) الأداة: افتح هالطلب للتأكيد
-  chrome.storage.onChanged.addListener((ch, area) => { const c = area === "local" && ch.sabaCheck?.newValue; if (c && isBoard() && alive()) post({ type: "SABA_CHECK", id: c.id, at: c.at }); });   // الأداة تسأل: انرفع؟
+  chrome.storage.onChanged.addListener((ch, area) => { const c = area === "local" && ch.sabaCheck?.newValue; if (c && isBoard() && alive() && !dOn()) post({ type: "SABA_CHECK", id: c.id, at: c.at }); });   // الأداة تسأل: انرفع؟
   // صفحة موظفين قديمة (قبل التحديث التلقائي) → نحدّثها لحالها لما تكون فاضية (ما فيه طلب مفتوح ولا كتابة) — مرة كل 10 دقايق بالكثير
   setTimeout(function oldBoard() {
     if (!alive() || !isBoard() || +(document.documentElement.dataset.sabaBoard || 0) >= 4) return;   // 4 = فيها قفل المراجع
@@ -75,7 +85,7 @@
   }, 8000);
   // الطلب المفتوح في صحة بهالجهاز → اللوحة تحجزه («مفتوح عند فلان» عند الباقين)
   // (1.9.2) نرسل معه آخر حركة في صحة — اللوحة ترجّع القفل بس لو فيه حركة آخر 5 دقايق
-  const active = () => alive() && chrome.storage.local.get(["sabaReq", "sabaAct"], ({ sabaReq: r, sabaAct: a }) => { if (r?.id && isBoard() && Date.now() - (r.sentAt || 0) < 60 * 60000) post({ type: "SABA_ACTIVE", id: r.id, act: Math.max(a?.id === r.id ? a.at || 0 : 0, r.sentAt || 0) }); });
+  const active = () => alive() && !dOn() && chrome.storage.local.get(["sabaReq", "sabaAct"], ({ sabaReq: r, sabaAct: a }) => { if (r?.id && isBoard() && Date.now() - (r.sentAt || 0) < 60 * 60000) post({ type: "SABA_ACTIVE", id: r.id, act: Math.max(a?.id === r.id ? a.at || 0 : 0, r.sentAt || 0) }); });
   // (1.9.2) اللوحة رفعت طلب (من الأداة أو من اللوحة) → نسجّله: الأداة ما تعرضه مرة ثانية إلا لو رجع للانتظار فعلاً
   listen(e => {
     if (e.source !== window || e.data?.type !== "SABA_DONE_MARK" || !e.data.id || !isBoard()) return;
@@ -98,9 +108,9 @@
     });
   });
   // الأداة طلبت طلب واللوحة تأخرت بالرد (الأداة استسلمت) → نفك القفل اللي ممكن انحجز
-  chrome.storage.onChanged.addListener((ch, area) => { const u = area === "local" && ch.sabaUnlock?.newValue; if (u?.id && isBoard() && alive()) post({ type: "SABA_RELEASE", id: u.id }); });
+  chrome.storage.onChanged.addListener((ch, area) => { const u = area === "local" && ch.sabaUnlock?.newValue; if (u?.id && isBoard() && alive() && !dOn()) post({ type: "SABA_RELEASE", id: u.id }); });
   // الموظف يكتب/يضغط في صحة → اللوحة تجدد القفل (الأداة ترسلها كل 20 ثانية بالكثير)
-  chrome.storage.onChanged.addListener((ch, area) => { const a = area === "local" && ch.sabaAct?.newValue; if (a?.id && isBoard() && alive()) post({ type: "SABA_ACT", id: a.id, at: a.at }); });
+  chrome.storage.onChanged.addListener((ch, area) => { const a = area === "local" && ch.sabaAct?.newValue; if (a?.id && isBoard() && alive() && !dOn()) post({ type: "SABA_ACT", id: a.id, at: a.at }); });
   // اللوحة: القفل راح (انتهى وقتك / أخذه جهاز ثاني) أو رجع لك → الأداة في صحة تبيّنه
   listen(e => { if (e.source !== window || e.data?.type !== "SABA_LOCK" || !e.data.id || !isBoard()) return; const { id, ok, reason, by } = e.data; chrome.storage.local.set({ sabaLock: { id, ok: !!ok, reason: reason || "", by: by || "", at: Date.now() } }); });
   // تبويب اللوحة ما ينام ولا ينمسح من الذاكرة (هو اللي يوصل الأداة بقاعدة البيانات)
@@ -108,7 +118,7 @@
   const ourPage = location.hostname === "anasabdullahme-sudo.github.io" && location.pathname.startsWith("/saba-leave/");
   const keepAwake = () => { if ((isBoard() || ourPage) && alive()) try { chrome.runtime.sendMessage({ type: "SABA_BOARD_HERE" }); } catch {} };
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area !== "local" || !ch.sabaReq || !isBoard()) return;
+    if (area !== "local" || !ch.sabaReq || !isBoard() || dOn()) return;
     const o = ch.sabaReq.oldValue, n = ch.sabaReq.newValue;
     // الطلب انقفل في الأداة: لو بسبب «تم الرفع» لا نفك القفل (يبقى لين ينحفظ «تم الرفع» — وإلا جهاز ثاني يلحق ياخذه بهالثانية)
     if (o?.id && o.id !== n?.id) chrome.storage.local.get(null, all => { if (!Object.entries(all).some(([k, v]) => k.startsWith("sabaDone_") && v?.id === o.id)) post({ type: "SABA_RELEASE", id: o.id }); });
@@ -120,7 +130,7 @@
   // طلب تعديل من داخل صحة → لوحة الموظفين (تبويب واحد بس يتكفّل فيه)
   const TAB = Math.random().toString(36).slice(2);
   chrome.storage.onChanged.addListener(async (ch, area) => {
-    const fr = area === "local" && ch.sabaFixReq?.newValue; if (!fr || !isBoard()) return;
+    const fr = area === "local" && ch.sabaFixReq?.newValue; if (!fr || !isBoard() || dOn()) return;
     const { sabaFixClaim: c } = await chrome.storage.local.get("sabaFixClaim");
     if (c && c.at === fr.at) return;                                   // تبويب ثاني أخذه
     await chrome.storage.local.set({ sabaFixClaim: { at: fr.at, tab: TAB } });
@@ -162,6 +172,22 @@
 
   // صفحة «ربط جهاز الطبيب» في موقعنا بس → نحفظ مين الطبيب على هالجهاز (زر الحالة في أثير)
   const OURS = location.hostname === "anasabdullahme-sudo.github.io" || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  // (1.16.0) الاتصال المباشر — من لوحة موقعنا بس: مين الموظف على هالجهاز + توكن الدخول (البوت يطلّعه لنفس الموظف)
+  const devId = async () => { let { sabaDevId: d } = await chrome.storage.local.get("sabaDevId"); if (!d) { d = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join(""); await chrome.storage.local.set({ sabaDevId: d }); } return d; };
+  let authAsked = 0;
+  const askAuth = async () => { if (!OURS || !isBoard() || !alive() || Date.now() - authAsked < 60000) return; authAsked = Date.now(); post({ type: "SABA_DIRECT_AUTH_REQ", dev: await devId(), version: chrome.runtime.getManifest().version }); };
+  listen(async e => {
+    if (!OURS || e.source !== window || !isBoard()) return;
+    const m = e.data || {};
+    if (m.type === "SABA_ME" && typeof m.tag === "string" && typeof m.label === "string" && m.tag.length <= 120 && m.label.length <= 80) {
+      const { sabaMe: cur } = await chrome.storage.local.get("sabaMe");
+      if (cur?.tag !== m.tag || cur?.label !== m.label) await chrome.storage.local.set({ sabaMe: { tag: m.tag, label: m.label, at: Date.now() } });
+      if (!(D && D.uid && Date.now() - (D.at || 0) < 60000)) askAuth();               // الأداة ما عندها دخول (أو صفحتها المخفية مو شغّالة) → نطلب توكن من اللوحة
+    }
+    if (m.type === "SABA_DIRECT_TOKEN" && typeof m.token === "string" && m.token.length < 4000) await chrome.storage.local.set({ sabaDirectTok: { token: m.token, url: String(m.url || "").slice(0, 200), at: Date.now() } });
+    if (m.type === "SABA_DIRECT_LOGOUT") await chrome.storage.local.set({ sabaDirectOut: Date.now() });
+  });
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.sabaDirectNeedAuth?.newValue) askAuth(); });
   listen(async e => {
     if (!OURS || e.source !== window || !/^SABA_DOCTOR_(SET|GET)$/.test(e.data?.type || "")) return;
     if (e.data.type === "SABA_DOCTOR_SET") {

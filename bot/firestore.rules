@@ -19,7 +19,7 @@ service cloud.firestore {
     match /images/{id} {
       allow create: if request.auth != null && autoId(id)
         && request.resource.data.keys().hasOnly(['uid','createdAt','size'])
-        && request.resource.data['size'] is int
+        && request.resource.data['size'] is int && request.resource.data['size'] > 0 && request.resource.data['size'] < 1000000
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.createdAt == request.time;
       allow read, delete: if isAdmin();
@@ -180,7 +180,7 @@ service cloud.firestore {
         && str(request.resource.data.doctorName, 2, 120)
         && request.resource.data.idNumber.matches('^[12][0-9]{9}$')
         && request.resource.data.phone.matches('^05[0-9]{8}$')
-        && request.resource.data.ref is string && request.resource.data.ref.size() <= 20
+        && request.resource.data.ref is string && request.resource.data.ref.matches('^SB-[A-Z0-9]{5}$')
         && optStr(request.resource.data, 'patientNameEn', 120) && optStr(request.resource.data, 'dob', 10)
         && optStr(request.resource.data, 'leaveStart', 10) && optStr(request.resource.data, 'leaveEnd', 10)
         && optStr(request.resource.data, 'leaveDays', 40) && optStr(request.resource.data, 'visitDate', 10)

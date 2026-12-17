@@ -1,3 +1,4 @@
 store/
 bot/store/
 *.xlsx
+tools/direct/node_modules

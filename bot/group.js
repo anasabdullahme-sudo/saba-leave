@@ -1853,5 +1853,6 @@ export async function understandGroup(text, quoted = "", by = "القروب", at
   return { events: evs.map(e => ({ ...e, __doc: (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept) || null })), unclear: !!evs.unclear, question: evs.question || "", assumed: evs.assumed || [], quiet: evs.quiet || "" };
 }
 export const boardDocs = () => docs();
+export const boardRaw = () => board;                                         // (3.5.0) للنسخة الاحتياطية
 export const findDoc = (name, dept) => matchDoctor(name, dept);
 export const _g = { quietFix: (...a) => quietFix(...a), ruleParse: (...a) => ruleParse(...a), sameAsDm, noteDm, strangerIn, setBoard: (b, td) => { board = b; today = td || null; }, apply: (...a) => apply(...a), fixEvents: (...a) => fixEvents(...a), verifyApplied: (...a) => verifyApplied(...a), matchDoctor: (...a) => matchDoctor(...a) };   // (3.0.0) للاختبار
