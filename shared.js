@@ -846,18 +846,18 @@ async function liveBackend(role) {
   const col = FS.collection(db, "requests");
   // (3.5.0) القائمة الحيّة (Realtime Database): العنوان يكتبه البوت في public/rt (قراءة وحدة عند فتح اللوحة). ما فيه؟ نكمل على Firestore زي أول
   let LQ = null;
-  const lqReady = role !== "staff" ? Promise.resolve(null) : (async () => {
+  // (مهلة ٦ ثواني: لو النت ضعيف أو المكتبة ما تحمّلت ما نأخّر القائمة — نكمل على Firestore لهالجلسة)
+  const lqReady = role !== "staff" ? Promise.resolve(null) : Promise.race([new Promise(r => setTimeout(() => r(null), 6000)), (async () => {
     try {
       const d = await FS.getDoc(FS.doc(db, "public", "rt")); const url = d.exists() ? String(d.data().url || "") : "";
       if (!/^https:\/\/[a-z0-9-]+\.(firebaseio\.com|[a-z0-9-]+\.firebasedatabase\.app)$/.test(url)) return null;
       const RT = await import(u("database")), rdb = RT.getDatabase(app, url);
       let off = 0; RT.onValue(RT.ref(rdb, ".info/serverTimeOffset"), x => { off = +x.val() || 0; });
       let dev = ""; try { dev = localStorage.getItem("sabaLqDev") || ""; if (!dev) { dev = "d" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join(""); localStorage.setItem("sabaLqDev", dev); } } catch {}
-      LQ = liveQueue({ devId: dev, version: LQ_VERSION, fsWatch: fsWatchPending,
+      return liveQueue({ devId: dev, version: LQ_VERSION, fsWatch: fsWatchPending,
         rt: { on: (path, cb, err) => RT.onValue(RT.ref(rdb, path), x => cb(x.val()), err), set: (path, v) => RT.set(RT.ref(rdb, path), v), offset: () => off, raw: { RT, rdb, url } } });
-      return LQ;
     } catch (e) { console.info("القائمة الحيّة مو متاحة — نكمل على Firestore", e?.code || e?.message || e); return null; }
-  })();
+  })()]).then(lq => (LQ = lq));
   const fsWatchPending = (cb, onErr) =>
     // includeMetadataChanges: نعرف متى القائمة صارت «من السيرفر» (مو من ذاكرة المتصفح) — ما ياخذ قراءات زيادة
     LIVE(FS.query(col, FS.where("status", "in", ["pending", "held"])), { includeMetadataChanges: true }, s => {
