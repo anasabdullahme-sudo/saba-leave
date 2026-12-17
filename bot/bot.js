@@ -27,7 +27,7 @@ import { initGroup, handleGroupMessage, handleAdminMessage, handleMajedMessage, 
 import { initAssist, isAssistGroup, onAssistGroup, assistJid } from "./assist.js";
 import { initLicenses, siteDocs } from "./licenses.js";
 import { selfTest, localTest, setAssist } from "./brain.js";
-import { initRelay, relayOn, isAdminPhone, looksOther, looksLeave, openFor, relayToAdmin, handleAdminRelay, relayCmd } from "./relay.js";
+import { initRelay, relayOn, isAdminPhone, looksOther, looksLeave, openFor, relayToAdmin, handleAdminRelay, relayCmd, flushRelay } from "./relay.js";
 import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -280,7 +280,7 @@ async function drainTeam() {
   finally { teamBusy = false; if (teamQueue.size && connected) setTimeout(drainTeam, 1000); }
 }
 // ملف من جوال أنس/ماجد للبوت → اللوحة
-async function saveTeamFile(m, who) {
+async function saveTeamFile(m, who, opt = {}) {
   const msg = m.message || {}, k = ["documentMessage", "imageMessage", "videoMessage", "documentWithCaptionMessage"].find(x => msg[x]);
   if (!k) return false;
   const inner = k === "documentWithCaptionMessage" ? msg[k].message?.documentMessage : msg[k];
@@ -298,8 +298,9 @@ async function saveTeamFile(m, who) {
     for (let i = 0; i < n; i++) await ref.collection("parts").doc(String(i)).set({ d: b64.slice(i * TEAM_PART, (i + 1) * TEAM_PART) });
     const text = String(inner?.caption || "").trim().slice(0, 1500);
     await ref.set({ dir: "in", from: who, fromName: TEAM[who].name, name, mime, size: buf.length, parts: n, text, at: TS(), exp: Date.now() + TEAM_KEEP });
-    await sock.sendMessage(jid, { text: `✅ وصل «${name}» وحطيته في لوحة الموظفين (📥 ملفات واردة). ينحذف بعد 7 أيام.` }, { quoted: m }).catch(() => {});
+    if (!opt.quiet) await sock.sendMessage(jid, { text: `✅ وصل «${name}» وحطيته في لوحة الموظفين (📥 ملفات واردة). ينحذف بعد 7 أيام.` }, { quoted: m }).catch(() => {});
     log.info({ who, size: buf.length, parts: n }, "ملف وارد للوحة");
+    if (opt.quiet) return ref.id;
   } catch (e) {
     log.warn({ err: String(e?.message || e) }, "ملف وارد");
     await sock.sendMessage(jid, { text: "⚠ ما قدرت أحفظ الملف — أرسله مرة ثانية." }, { quoted: m }).catch(() => {});
@@ -329,11 +330,19 @@ function askAdminFile(m) {
         if (p.list.some(x => !p.read.has(x.key.id) && LIC.isCand(x))) return; // وصلت ملفات زيادة أثناء القراءة → المؤقت الجديد يكمل
       }
     }
-    const n = p.list.length; p.at = Date.now();
-    const txt = `${lic ? lic + "\n\n" : ""}📎 وصلني ${n === 1 ? "«" + fileLabel(p.list[0]) + "»" : n === 2 ? "ملفين" : n + " ملفات"}.\nتبغاني ${n === 1 ? "أحطه" : "أحطها"}${lic ? " بعد" : ""} في الموقع (📥 الوارد)؟ رد «نعم» أو «لا».`;
-    // (2.19.2) وصلت ملفات زيادة بعد السؤال → نعدّل نفس السؤال بدل سؤال ثاني
-    if (p.qkey && !lic && Date.now() - p.askedAt < 10 * 60e3 && await sock.sendMessage(jid, { text: txt, edit: p.qkey }).then(() => true).catch(() => false)) return;
-    const q = await sock.sendMessage(jid, { text: txt }, { quoted: p.list[n - 1] }).catch(() => null);
+    // (3.5.0) بدون «تبغاني أحطه؟»: أنس كان يرد «نعم» ٢٧ مرة من ٣٠ — نحطه على طول برسالة وحدة، و«لا» تشيله
+    //  التراخيص (انقرت فوق) ما تنحط في الوارد لحالها — «حطها» لو يبغاها هناك
+    const todo = p.list.filter(x => !p.done?.has(x.key.id)); p.done ||= new Set(); p.at = Date.now();
+    if (lic) { for (const x of todo) p.done.add(x.key.id); p.licList = todo;
+      const q = await sock.sendMessage(jid, { text: lic + "\n\n(ما حطيتها في 📥 الوارد — لو تبغاها هناك رد «حطها»)" }, { quoted: todo[todo.length - 1] }).catch(() => null);
+      p.qid = q?.key?.id || ""; return; }
+    if (!todo.length) return;
+    const ids = []; for (const f of todo) { p.done.add(f.key.id); const r = await saveTeamFile(f, "anas", { quiet: true }).catch(() => ""); if (typeof r === "string" && r) ids.push(r); }
+    if (!ids.length) return;                                              // الخطأ انرسل من saveTeamFile
+    p.saved = [...(p.saved || []), ...ids]; p.licList = null;
+    const n = p.saved.length, txt = `📥 حطيت ${n === 1 ? "«" + fileLabel(todo[0]) + "»" : n === 2 ? "الملفين" : n + " ملفات"} في الوارد (${n === 1 ? "ينحذف" : "تنحذف"} بعد 7 أيام). ما ${n === 1 ? "تبغاه" : "تبغاها"} هناك؟ رد «لا».`;
+    if (p.qkey && Date.now() - p.askedAt < 10 * 60e3 && await sock.sendMessage(jid, { text: txt, edit: p.qkey }).then(() => true).catch(() => false)) return;   // ملفات ورا بعض = نفس الرسالة تتعدّل
+    const q = await sock.sendMessage(jid, { text: txt }, { quoted: todo[todo.length - 1] }).catch(() => null);
     p.qid = q?.key?.id || ""; p.qkey = q?.key || null; p.askedAt = Date.now();
   }, 6000);
 }
@@ -353,14 +362,25 @@ async function answerAdminFile(m, text) {
     await sock.sendMessage(jid, { text: (sum || "ما لقيت ترخيص في الملفات هذي.") + "\n\n(ما حطيتها في الوارد)" }).catch(() => {});
     return true;
   }
-  const yes = /^(نعم|ايوه|ايوا|اي|ايه|ارفع|ارفعه|ارفعها|حطه|حطها|حطهم|تمام|اوكي|ok|yes|👍|✅)/.test(n), no = /^(لا|لاء|no|خله|خلها|لاتحط|لا تحط|❌)/.test(n);
+  const yes = /^(نعم|ايوه|ايوا|اي|ايه|ارفع|ارفعه|ارفعها|حطه|حطها|حطهم|تمام|اوكي|ok|yes|👍|✅)(\s|$)/.test(n), no = /^(لا|لاء|no|خله|خلها|لاتحط|لا تحط|احذف|احذفه|احذفها|شيله|شيلها|امسحه|امسحها|❌)(\s|$)/.test(n) && n.split(" ").length <= 3;
   if (!yes && !no) return false;
-  adminFiles.delete(jid); clearTimeout(p.timer);
-  if (no) { await sock.sendMessage(jid, { text: "تمام، ما رفعته." }).catch(() => {}); return true; }
-  for (const f of p.list) await saveTeamFile(f, "anas");
-  return true;
+  // (3.5.0) «لا» بعد ما انحط في الوارد = شيله · «حطها» بعد قراءة التراخيص = حطها في الوارد
+  if (no) {
+    if (!q && Date.now() - (p.askedAt || 0) > 3 * 60e3) return false;       // «لا» بدون سحب بعد أكثر من ٣ دقايق = غالباً رد على شي ثاني
+    if (!p.saved?.length) { if (!q) return false; adminFiles.delete(jid); clearTimeout(p.timer); await sock.sendMessage(jid, { text: "تمام." }).catch(() => {}); return true; }
+    adminFiles.delete(jid); clearTimeout(p.timer);
+    let k = 0; for (const id of p.saved) { try { await db.recursiveDelete(db.collection("teamFiles").doc(id)); k++; } catch (e) { log.warn({ err: String(e?.message || e) }, "شيل ملف من الوارد"); } }
+    await sock.sendMessage(jid, { text: k === p.saved.length ? `تمام، شلت${k === 1 ? "ه" : "ها"} من الوارد.` : `⚠ شلت ${k} من ${p.saved.length} — الباقي احذفه من اللوحة.` }).catch(() => {});
+    return true;
+  }
+  if (p.licList?.length && (q || /^(حط|ارفع)/.test(n))) {
+    const list = p.licList; p.licList = null; let k = 0;
+    for (const f of list) { const r = await saveTeamFile(f, "anas", { quiet: true }).catch(() => ""); if (typeof r === "string" && r) { k++; p.saved = [...(p.saved || []), r]; } }
+    if (k) await sock.sendMessage(jid, { text: `📥 حطيت${k === 1 ? "ه" : "ها (" + k + ")"} في الوارد. رد «لا» لو ما تبغاها.` }).catch(() => {});
+    return true;
+  }
+  return false;                                                             // «نعم/تمام» عادية مو جواب على ملف → تكمل لباقي البوت
 }
-// تنظيف: الواردة بعد 7 أيام، والمرسلة بعد يوم، والأجزاء اليتيمة (رفع ما كمل)
 async function cleanTeamFiles() {
   try {
     const refs = await db.collection("teamFiles").listDocuments();
@@ -1873,7 +1893,7 @@ async function main() {
   await connect();
 }
 
-const shutdown = async () => { try { await statusRef.set({ state: "offline", lastSeen: TS() }, { merge: true }); } catch {} process.exit(0); };
+const shutdown = async () => { try { await Promise.race([flushRelay(), new Promise(r => setTimeout(r, 6000))]); } catch {} try { await statusRef.set({ state: "offline", lastSeen: TS() }, { merge: true }); } catch {} process.exit(0); };
 process.on("SIGTERM", shutdown); process.on("SIGINT", shutdown);
 process.on("unhandledRejection", e => log.error({ e }, "unhandledRejection"));
 process.on("uncaughtException", e => { log.fatal({ err: String(e?.stack || e) }, "خطأ غير متوقع — Railway بيعيد التشغيل"); process.exit(1); });

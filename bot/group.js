@@ -13,6 +13,7 @@ import { readStats } from "./store.js";
 import { nowMs } from "./clock.js";
 import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid } from "./rules.js";
 import { sendPoll, onPoll } from "./polls.js";
+import { lessonsBlock, addFix, initLessons } from "./lessons.js";
 
 const GROUP_NAME = process.env.GROUP_NAME || "For information saba 1";
 const TZ = "Asia/Riyadh";
@@ -84,6 +85,7 @@ export function initGroup(opts) {
   });
   admins = String(opts.admin || "").split(/[,\s]+/).map(p => latin(p).replace(/\D/g, "").replace(/^(00)?966/, "").replace(/^0/, "")).filter(p => /^5\d{8}$/.test(p));
   majed = latin(String(opts.majed || "")).replace(/\D/g, "").replace(/^(00)?966/, "").replace(/^0/, "");   // ماجد: نسأله بس عن رسايله اللي ما فهمناها
+  try { initLessons({ log }); } catch (e) { log.warn({ err: String(e?.message || e) }, "الدروس"); }                 // (3.5.0) قواعد أنس وتصحيحاته
   initChangelog({ log, docs: () => docs(), shortName });                       // (3.4.0) سجل التغييرات (أسبوعين)
   db.doc("board/bawadi").onSnapshot(d => {
     const prevB = board;
@@ -101,7 +103,7 @@ export function initGroup(opts) {
   setInterval(resetExpired, 60000);
   listenSignals();
   db.doc("bot/group_log").get().then(d => { gLog.unshift(...(d.data()?.items || []).filter(g => Date.now() - g.at < 48 * 3600e3)); }).catch(() => {});
-  initBrain({ db, log, getSock, gemini, models, FieldValue, docs, getBoard: () => board, getToday: () => today, groupLog: () => gLog, shortName, norm, hm, hhmm, nowR, isoPlus, uid, findDep,
+  initBrain({ understandGroup: (...x) => understandGroup(...x), db, log, getSock, gemini, models, FieldValue, docs, getBoard: () => board, getToday: () => today, groupLog: () => gLog, shortName, norm, hm, hhmm, nowR, isoPlus, uid, findDep,
     apply, updateSchedules, endVacations, removeDoctor, restorePrev, applyOption, addDoctor, askAdmin, aiParse, dmAdmin, fuzzyPick, setReports: on => { reportsOn = on; db.doc("bot/prefs").set({ reports: on }, { merge: true }).catch(() => {}); } });
   // (2.19.0) المؤقت يرجع لحاله، سؤال الرجوع من الإجازة، وجدول الجمعة كل خميس
   setAssist(initPrep({ docs, dm: dmAdmin, log }).ext);          // (2.20.0) دفتر التحضير (من قروب الشكاوي)
@@ -220,7 +222,7 @@ const PROMPT = `أنت تقرأ رسالة من قروب واتساب لموظف
 - رسالة وحدة ممكن فيها أكثر من حدث لنفس الطبيب، مثل «متواجد اليوم من 2 إلى 7 ويستقبل انتظار لين 5» = starts_at (14:00→19:00) + appointments_only (at_time 17:00).
 - لو الرسالة رد (فيه رسالة مقتبسة) استخدم المقتبسة لتعرف الطبيب المقصود.
 - رسالة بدون طبيب معيّن، أو تحية، أو نقطة "." → events فاضية.
-- unclear = true لو الرسالة عن طبيب بس مو متأكد من المقصود (مين الطبيب، الوقت، اليوم، هل هو ليوم واحد أو تغيير دائم، أو فيها شي ما يطابق الأنواع)، واكتب في question سؤال قصير يوضّح وش اللي مو واضح. لو الرسالة واضحة unclear = false.
+- unclear = true في حالتين بس: (1) الاسم ينطبق على أكثر من طبيب في القائمة وما فيه قسم ولا رسالة مقتبسة تفرّق، (2) الرسالة تغيّر حالة طبيب بس ما تقدر تحدد وش التغيير أبداً. غير كذا unclear = false وطبّق أقرب معنى حسب «قواعد أنس» تحت — لا تسأل عن اليوم، ولا ص/م، ولا بداية الإجازة، ولا «هل تقصد…». question (لو لزم) سطر واحد قصير بكلام عادي بدون أسماء الحقول.{LESSONS}
 اليوم: {TODAY} والساعة الآن {NOW} بتوقيت السعودية.
 قائمة أطباء البوادي (id | الاسم | القسم):
 {LIST}`;
@@ -230,7 +232,7 @@ async function aiParse(text, quoted, by) {
   const t = nowR();
   const list = docs().map(d => { const o = allNames(d).slice(1); return `${d.id} | ${shortName(d.name)}${o.length ? " (" + o.join(" / ") + ")" : ""} | ${d.dep}`; }).join("\n");
   const body = {
-    systemInstruction: { parts: [{ text: PROMPT.replace("{TODAY}", `${t.iso} (${["الأحد","الإثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][t.wd]})`).replace("{NOW}", hm(t.m)).replace("{LIST}", list) }] },
+    systemInstruction: { parts: [{ text: PROMPT.replace("{TODAY}", `${t.iso} (${["الأحد","الإثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][t.wd]})`).replace("{NOW}", hm(t.m)).replace("{LESSONS}", lessonsBlock()).replace("{LIST}", list) }] },
     contents: [{ role: "user", parts: [{ text: (quoted ? `رسالة مقتبسة (اللي ردّ عليها): «${quoted}»\n` : "") + (by && by !== "القروب" ? `كاتب الرسالة (اسمه في واتساب): ${by}\n` : "") + `الرسالة: «${text}»` + (prepList() ? `\n\n(للمعلومة — تغييرات محضّرة انقالت قبل في قروب الشكاوي؛ لو الرسالة عن نفس الطبيب وناقصها وقت أو تاريخ، كمّل منها. لا تطلع منها أحداث لحالها):\n${prepList()}` : "") }] }],
     generationConfig: {
       temperature: 0, maxOutputTokens: 800, responseMimeType: "application/json",
@@ -418,7 +420,7 @@ function ruleParse(text, quoted) {
   const sr = schedRule(text); if (sr) return [sr];
   const vac = vacationRule(text);
   if (vac) { const d = fuzzyPick(text) || (quoted ? fuzzyPick(quoted) : null); return d ? [{ doctor_id: d.id, name: shortName(d.name), kind: "vacation", ...vac }] : Object.assign([], { unknown: true }); }
-  const timeIn = n => { const m = /(\d{1,2})(?::(\d{2}))?/.exec(n); return m ? `${String(+m[1]).padStart(2, "0")}:${m[2] || "00"}` : ""; };
+  const timeIn = n0 => { const n = String(n0).replace(/\d+\s*(انتظار|حاله|حالات|حالتين|مريض|مرضي|مراجع|مراجعين|دقيقه|دقايق)/g, " "); const m = /(\d{1,2})(?::(\d{2}))?/.exec(n); return m ? `${String(+m[1]).padStart(2, "0")}:${m[2] || "00"}` : ""; };
   const kindOf = n => /تاخر/.test(n) && /انتظار\s*(الى|الي|لين|لحد|حتى)/.test(n) ? "late_wait"
     : /مواعيد فقط|فقط مواعيد/.test(n) ? "appointments_only"
     : /وقف|لحد يطلع|لا احد يدخل|محد يدخل|خلاص/.test(n) ? "stop"
@@ -876,6 +878,123 @@ function hoursFix(evs, text, at) {
   for (const h of hs) out.push({ doctor_id: h.id, name: h.name, kind: "starts_at", date: h.date, at_min: h.from, until_min: h.until, __exact: true, at_time: "", until_time: "" });
   out.unclear = false;
   return out;
+}
+/* ---------- (3.5.0) «لا تسأل إلا للضرورة» — افتراضات أنس بدل الأسئلة (من تحليل محادثته مع البوت 12/2026) ---------- */
+const lastBy = new Map();                 // كاتب الرسالة → آخر رسالة له في القروب (سياق لرسالة تكملة بدون اسم طبيب)
+const dmSeen = [];                        // آخر رسايل أنس في الخاص — نفس الكلام لو انكتب في القروب بعدها: ما ينطبق مرتين ولا ينسأل عنه
+const tokSet = s => new Set(norm(String(s || "").replace(/سابا\s*[1١]/g, " ")).split(" ").filter(w => w.length > 1 && !STOP.has(w)).map(w => deAl(w.replace(/^و(?=.{3,})/, ""))));
+const noteDm = text => { const tok = tokSet(text); if (tok.size >= 4) { dmSeen.push({ at: Date.now(), tok }); while (dmSeen.length > 12) dmSeen.shift(); } };
+function sameAsDm(text) {
+  const a = tokSet(text); if (a.size < 4) return false;
+  return dmSeen.some(x => { if (Date.now() - x.at > 3 * 3600e3) return false; let c = 0; for (const w of a) if (x.tok.has(w)) c++; return c / (a.size + x.tok.size - c) >= 0.7; });
+}
+const SHIFT_END = /(انته[يت]|خلص|خلصت)\s+(دوامه|دوامها|الدوام|دوام|شفته|شفتها)|(دوامه|دوامها|شفته|شفتها)\s+(انتهي|انتهت|خلص|خلصت)/;
+const NEXT_WEEK = /الاسبوع\s+(القادم|الجاي|المقبل|الي بعده|اللي بعده)/;
+const NOBODY_IN = /(^|\s)(لحد|لا احد|لااحد|محد|ما احد|ماحد)\s+يدخل|(^|\s)لا\s+(تدخلوا|تدخلون|تدخلو)/;
+const DEPT_ST = [[/وقف(وا)?\s+(ال)?انتظار|مواعيد فقط|فقط مواعيد|بس مواعيد/, "appointments_only"], [/فاضي|فاضيه|دخلوا|حولوا/, "free"], [/وقف|لحد يدخل|محد يدخل|لا احد يدخل/, "stop"], [/زحمه|انتظار/, "busy"]];
+const STATUS_W = /وقف|فاضي|فاضيه|دخلوا|حولوا|غير متواجد|مو موجود|موجود|متواجد|انتظار|مواعيد|تاخر|متاخر|اجاز|يعتذر|دوام|يباشر|رجع|خلص|انته/;
+const durMin = n => /ساعه ونص|ساعه و نص/.test(n) ? 90 : /نص ساعه|نصف ساعه/.test(n) ? 30 : /ربع ساعه/.test(n) ? 15 : /ساعتين/.test(n) ? 120 : +((/(\d{1,3})\s*(دقيقه|دقايق)/.exec(latin(n)) || [])[1] || 0) || (/(^|\s)ساعه(\s|$)/.test(n) ? 60 : 0);
+const unAl = s => norm(s).split(" ").map(w => w.startsWith("ال") && w.length > 4 ? w.slice(2) : w).join(" ");
+function deptIn(text) {                    // «طب أسرة فاضي» → قسم طب الأسرة
+  const n = " " + unAl(text) + " ";
+  const hit = (board?.departments || []).filter(p => { const k = unAl(p.name); return k.length >= 3 && n.includes(" " + k + " "); });
+  return hit.length === 1 ? hit[0] : null;
+}
+function onNow(d, t) {                     // دوامه شغّال الحين؟ (نص ساعة قبل البداية محسوبة)
+  return shiftsOn(d, t.wd).some(x => { const e = x.e > x.s ? x.e : x.e + 1440; return t.m >= x.s - 30 && t.m < e; }) || shiftsOn(d, (t.wd + 6) % 7).some(x => x.e <= x.s && t.m < x.e);
+}
+function shiftNow(d, t) {                  // الفترة اللي هو فيها (أو آخر فترة بدأت) — البداية والنهاية بالدقايق
+  const st = today?.date === t.iso ? today?.st?.[d.id] : null;
+  if (st && st.until != null && ["starts", "present", "leaves"].includes(st.kind)) return { s: st.from ?? null, e: st.until };
+  const sh = shiftsOn(d, t.wd).map(x => ({ s: x.s, e: x.e > x.s ? x.e : x.e + 1440 })).filter(x => x.s - 30 <= t.m).sort((a, b) => a.s - b.s);
+  return sh.length ? sh[sh.length - 1] : null;
+}
+function quietFix(evs, text, quoted, at = Date.now()) {
+  if (!Array.isArray(evs)) return evs;
+  const t = rAt(at), n = norm(text), who = e => (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
+  const keep = { unclear: !!evs.unclear, question: evs.question || "", unknown: !!evs.unknown, hard: !!evs.hard, assumed: [], quiet: "" };
+  let out = evs.map(e => ({ ...e }));
+  const mk = (d, kind, x = {}) => ({ doctor_id: d.id, name: shortName(d.name), kind, ...x });
+  const dropFor = ids => { out = out.filter(e => { const d = who(e); return !(d && ids.includes(d.id)); }); };
+  const sure = () => { if (!keep.hard) { keep.unclear = false; keep.question = ""; } };
+  const loose = keep.unclear || !out.length;                // الذكاء مو متأكد أو ما طلّع شي → نكمّل من القواعد
+  try {
+    // ١) «انتهى/خلص دوامه» بدون وقت = تذكير (بعد وقته المسجّل: ولا شي — قبله: خلص الحين)
+    if (SHIFT_END.test(n) && !/\d/.test(latin(text))) {
+      const ds = [...new Map([...out.map(who), fuzzyPick(text), quoted ? fuzzyPick(quoted) : null].filter(Boolean).map(d => [d.id, d])).values()];
+      if (ds.length) {
+        dropFor(ds.map(d => d.id)); out = out.filter(e => who(e));
+        for (const d of ds) {
+          const sh = shiftNow(d, t);
+          if (!sh || t.m >= sh.e - 20) { keep.quiet ||= `تذكير: د. ${shortName(d.name)} خلص دوامه اليوم — ما فيه شي يتغيّر`; continue; }
+          out.push(mk(d, "starts_at", { at_min: sh.s ?? t.m, until_min: t.m, __exact: true, at_time: "", until_time: "" }));
+          keep.assumed.push(`د. ${shortName(d.name)} خلص دوامه الحين (${hm(t.m)}) قبل وقته ${hm(sh.e % 1440)}`);
+        }
+        sure();
+      }
+    }
+    // ٢) سطر سطر: «لحد يدخل لفلان نص ساعة» = مو متاح نص ساعة · «فيه فلان وفلان» = موجودين
+    for (const line of String(text).split(/\n+/)) {
+      const ln = norm(line); if (!ln) continue;
+      const dur = durMin(ln);
+      if (dur && NOBODY_IN.test(ln)) {
+        const d = fuzzyPick(line.replace(/(نص|نصف|ربع)\s+ساع[ةه]/g, " ")); if (!d) continue;
+        dropFor([d.id]); out.push(mk(d, "late", { delay_minutes: dur }));
+        keep.assumed.push(`د. ${shortName(d.name)} مو متاح ${dur} دقيقة (لين ${hm((t.m + dur) % 1440)})`); sure(); continue;
+      }
+      const fi = /(^|\s)فيه\s+(.+)$/.exec(ln);
+      if (fi && !/(^|\s)(ما|مو|مش|ماف|مافي)\s*فيه|مافيه/.test(ln) && loose) {
+        const got = fi[2].split(" ").map(w => w.replace(/^و(?=.{3,})/, "")).filter(w => w.length >= 3 && !STOP.has(w)).map(w => matchDoctor(w)).filter(Boolean);
+        for (const d of got) if (!out.some(e => who(e)?.id === d.id)) out.push(mk(d, "present"));
+        if (got.length) sure();
+      }
+    }
+    // ٣) حالة لقسم كامل بدون اسم طبيب («طب أسرة فاضي») → أطباء القسم اللي دوامهم الحين
+    if (!out.some(who)) {
+      const dep = deptIn(text), k = dep && !fuzzyPick(text.replace(new RegExp(dep.name, "g"), " ")) ? (DEPT_ST.find(([re]) => re.test(n)) || [])[1] : "";
+      if (dep && k) {
+        const on = docs().filter(d => d.dep === dep.name && onNow(d, t) && !onVacation(d, t.iso) && today?.st?.[d.id]?.kind !== "absent");
+        out = on.map(d => mk(d, k));
+        if (on.length) keep.assumed.push(`«${dep.name}» = ${on.map(d => "د. " + shortName(d.name)).join(" و ")} (اللي دوامهم الحين)`);
+        else keep.quiet = `ما فيه طبيب من «${dep.name}» دوامه الحين`;
+        keep.unknown = false; sure();
+      }
+    }
+    // ٤) «غير متواجد الأسبوع القادم» = إجازة من السبت الجاي إلى الجمعة (ولو عنده إجازة تنتهي قبلها على طول: تمديد لها)
+    if (NEXT_WEEK.test(n) && !/\d{1,2}\s*[\/\-]\s*\d{1,2}/.test(latin(text))) {
+      const sat = nextWd(t.iso, 6, true), fri = isoAdd(sat, 6);
+      for (const e of out) {
+        if (!["absent_today", "vacation"].includes(e.kind)) continue; const d = who(e); if (!d) continue;
+        const prev = (board?.vacations || []).find(v => v.doctorId === d.id && v.end && v.end >= isoAdd(sat, -2) && v.end < fri && v.start <= sat);
+        Object.assign(e, { kind: "vacation", start_date: prev ? prev.start : sat, end_date: fri, date: "", at_time: "", until_time: "" });
+        keep.assumed.push(`«الأسبوع القادم» = ${prev ? "تمديد إجازة د. " + shortName(d.name) + " لين" : "من السبت " + sat.slice(8) + "/" + sat.slice(5, 7) + " لين"} الجمعة ${fri.slice(8)}/${fri.slice(5, 7)}`);
+        sure();
+      }
+      const seen = new Set(); out = out.filter(e => { if (e.kind !== "vacation") return true; const k = who(e)?.id + "|" + e.start_date + "|" + e.end_date; if (seen.has(k)) return false; seen.add(k); return true; });
+    }
+    // ٥) إجازة بدون بداية = من اليوم
+    for (const e of out) if (e.kind === "vacation" && !/^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") && who(e)) { e.start_date = t.iso; keep.assumed.push(`إجازة د. ${e.name} تبدأ من اليوم`); }
+    // ٦) الذكاء «مو متأكد» بس كل الأحداث لأطباء معروفين وكاملة → نطبّق بدون سؤال (ونكتب لأنس وش افترضنا). اسم ينطبق على أكثر من طبيب → استطلاع «مين تقصد»
+    if (keep.unclear && !keep.hard && out.length) {
+      for (const e of out) if (e.doctor_id && e.name && !matchDoctor(e.name, e.dept) && nameCandidates(e.name, docs(), norm).length >= 2) e.doctor_id = "";
+      const complete = e => e.kind === "starts_at" ? !!(e.at_time || e.until_time || e.at_min != null || e.until_min != null) : e.kind === "leaves_at" ? !!(e.at_time || e.until_time) : true;
+      if (out.every(e => (who(e) || nameCandidates(e.name, docs(), norm).length >= 2) && complete(e))) { if (keep.question) keep.assumed.push("ما سألتك: " + keep.question.slice(0, 110)); keep.unclear = false; keep.question = ""; }
+    }
+  } catch (err) { log.warn({ err: String(err?.message || err) }, "الافتراضات"); }
+  return Object.assign(out, keep);
+}
+// رسالة كلها كلمات حالة بدون أي اسم («يستقبل انتظار ومواعيد»، «مواعيد فقط»، «وقف») — أي كلمة غريبة (ممكن اسم) تلغيها
+const ST_VOCAB = new Set(["وقف", "وقفت", "استقبال", "الاستقبال", "يستقبل", "تستقبل", "مواعيد", "المواعيد", "فقط", "بس", "انتظار", "الانتظار", "فاضي", "فاضيه", "خلاص", "رجع", "رجعت", "كمل", "كملت", "الحين", "الان", "حالات", "الحالات", "دخلوا", "له", "لها", "لين", "الين", "الى", "الي", "الساعه", "من", "موجود", "موجوده", "متواجد", "متواجده", "زحمه", "عنده", "عندها"]);
+function onlyStatus(text) {
+  const w = norm(text).split(" ").filter(Boolean).map(x => x.replace(/^و(?=.{3,})/, ""));
+  return w.length >= 1 && w.length <= 7 && w.every(x => ST_VOCAB.has(x) || /^\d{1,2}(:\d{2})?$/.test(x) || /^(ص|م)$/.test(x)) && w.some(x => STATUS_W.test(x));
+}
+// اسم مكتوب بعد «د/دكتور» وما له طبيب في الجدول («دكتورة امينة فاضيه» وهي مو في الجدول)
+function strangerIn(text, evs) {
+  for (const e of evs || []) if (e.name && !((e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept)) && !deptIn(e.name)) return String(e.name).slice(0, 40);
+  const m = /(?:^|\s)(?:د|دكتور|دكتوره|الدكتور|الدكتوره)\s+(\S{3,})(?:\s+(\S{3,}))?/.exec(norm(text));
+  if (m && !fuzzyPick(m[1] + " " + (m[2] || "")) && !/^(all|فاضي|فاضيه|وقف|موجود|غير)$/.test(m[1])) return m[1];
+  return "";
 }
 /* ---------- (3/12) تصحيحات ثابتة على قراءة الذكاء — من تحليل ١٧٩ رسالة من قروب الإنفورميشن ---------- */
 // سطور الطبيب في رسالة فيها كذا طبيب (+ السطور اللي قبل أول طبيب، مثل «من يوم السبت»)
@@ -1336,11 +1455,14 @@ async function applyExplicit(x, by, say) {
 
 /* ---------- تقرير للمسؤول: كل رسالة قروب انطبقت (يقدر يوقفه بـ «وقف التقارير») ---------- */
 let reportsOn = true;
-async function reportToAdmin(by, text, rep) {
+async function reportToAdmin(by, text, rep, assumed = []) {
   if (!reportsOn || !admins.length) return;
   const code = "R" + code3().slice(0, 2), ref = db.doc("bot/pending_clarify");
   await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => Date.now() - i.at < 12 * 3600e3), { code, at: Date.now(), text: text.slice(0, 600), by, key: null, evs: [], report: true }].slice(-30) }); });
-  await dmAdmin(`✅ قريت رسالة ${by}:  #${code}\n«${text.slice(0, 250)}»\n\nاللي سويته:\n${rep.join("\n")}\n\nلو فيه غلط: اسحب هذي الرسالة واكتب الصح بكلامك.`);
+  // (3.5.0) مختصر: سطر للرسالة + سطر لكل تغيير (بدون «الموقع/الأداة» وبدون تذييل). التصحيح زي ما هو: اسحب الرسالة واكتب الصح
+  const one = String(text).replace(/\s*\n\s*/g, " ⏎ ").slice(0, 160);
+  const lines = rep.flatMap(r => String(r).split("\n").map(x => x.trim()).filter(x => x && !/^الموقع:/.test(x)));
+  await dmAdmin(`✅ ${by}: «${one}»  #${code}\n${lines.join("\n")}${assumed.length ? "\n↪︎ افترضت: " + assumed.join(" · ") : ""}`);
 }
 
 /* ---------- رسالة قروب مو واضحة → نسأل المسؤول ---------- */
@@ -1359,12 +1481,11 @@ async function askClarify(m, text, by, evs, owner = "") {
   const ref = db.doc("bot/pending_clarify");
   await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => Date.now() - i.at < 12 * 3600e3), item].slice(-20) }); });
   const sum = describeEvs(evs);
+  // (3.5.0) سؤال قصير: الرسالة + السؤال بسطر + اللي فهمته — بدون شرح طويل
   return (owner === "majed" ? t => dmTo(majed, t) : dmAdmin)([
-    `🤔 ما فهمت رسالة القروب زين  #${code}`,
-    `من ${by}: «${text.slice(0, 300)}»`,
-    evs?.question ? `\nسؤالي: ${evs.question}` : "",
-    sum ? `\nاللي فهمته:\n${sum}\n\nإذا صح رد «صح».` : "\nما قدرت أطلع منها شي.",
-    `أو اسحب هذي الرسالة واكتب المقصود بكلامك (مثل: د رائد اليوم بس من 2 إلى 7، وانتظار لين 5).`,
+    `🤔 ${by}: «${String(text).replace(/\s*\n\s*/g, " ⏎ ").slice(0, 220)}»  #${code}`,
+    evs?.question ? evs.question : (sum ? "" : "وش المقصود؟"),
+    sum ? `فهمت:\n${sum}\nصح؟ («صح» / «تجاهل» / أو اكتب المقصود)` : (evs?.question ? "" : "(اسحب الرسالة واكتب المقصود، أو «تجاهل»)"),
   ].filter(Boolean).join("\n"));
 }
 async function handleClarify(m, text, who = "admin") {
@@ -1419,7 +1540,7 @@ async function handleClarify(m, text, who = "admin") {
   const dayAns = /^(يوم\s+)?(ال)?(سبت|احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه)$|^(اليوم|بكره|بكرا|غدا)$/.test(n.trim());   // جواب «أي يوم؟» بكلمة وحدة
   if (dayAns && it.evs?.length) { const tt = nowR(), day = /^(اليوم)$/.test(n.trim()) ? tt.iso : (dayOf(text) || tt.iso); evs = it.evs.map(e => ({ ...e, date: day })); how = "ليوم " + DAYN[new Date(day + "T12:00:00Z").getUTCDay()] + " " + day.split("-").reverse().slice(0, 2).join("/"); }
   else if (/^(صح|صحيح|ايوه|ايوا|نعم|اي|ايه|تمام|اوكي|ok|طبق|طبقها)(\s|$)/.test(n) && it.evs?.length) { evs = it.evs; how = "زي ما فهمتها"; }
-  else if (/^(لا|تجاهل|خلها|اتركها|ولا شي|ولاشي)(\s|$)/.test(n)) { await db.doc("bot/pending_clarify").set({ items: items.filter(i => i.code !== it.code) }); await say("تمام، تجاهلتها."); return true; }
+  else if (/^(لا|تجاهل|خلها|اتركها|ولا شي|ولاشي)(\s|$)/.test(n) && n.split(" ").length <= 3) { await db.doc("bot/pending_clarify").set({ items: items.filter(i => i.code !== it.code) }); if (!it.report) addFix({ said: it.text, right: "ولا شي — تتجاهلها بدون سؤال", src: "قروب" }); await say("تمام، تجاهلتها."); return true; }
   else if ((() => { const x = explicitShift(text, qt || it.text); return x ? (it.__x = x) : null; })()) {   // (2.10.0) ماجد بعد، ويوم جاي بعد (أكرامي 7/11 انحفظ على الأحد بالغلط)
     await db.doc("bot/pending_clarify").set({ items: items.filter(i => i.code !== it.code) });
     await applyExplicit(it.__x, who === "majed" ? (it.by || "ماجد") + " (تصحيح ماجد)" : "أنس", say); delete it.__x; return true;
@@ -1439,6 +1560,7 @@ async function handleClarify(m, text, who = "admin") {
   const bad = real.length ? await verifyApplied(evs, cctx).catch(err => [String(err?.message || err)]) : [];
   if (!real.length) { await say("ما انطبق شي — تأكد من اسم الطبيب ووش يتغيّر."); return true; }
   if (bad.length) { await say(`❌ طبّقتها بس ما لقيتها محفوظة في الموقع: ${bad.join("، ")}\nأرسلها مرة ثانية أو عدّلها من صفحة الأطباء.`); return true; }
+  addFix({ said: it.text, right: how === "حسب كلامك" ? text : describeEvs(evs).replace(/\n/g, " ؛ "), src: "قروب" });      // (3.5.0) نفس الصيغة بعدين = نفس المقصود بدون سؤال
   await say(`✅ طبّقتها ${how} وتأكدت إنها انحفظت:\n${cctx.rep.length ? cctx.rep.join("\n") : describeEvs(evs)}`);
   if (it.key?.id) { try { await getSock()?.sendMessage(it.key.remoteJid, { react: { text: "✅", key: { ...it.key, participant: it.key.participant || undefined } } }); } catch {} }
   return true;
@@ -1488,6 +1610,7 @@ async function adminAssist(m, text, opt = {}) {
 export async function handleAdminMessage(m, phone, text) {
   const p = String(phone || "").replace(/^0/, "");
   if (!admins.includes(p)) return false;
+  noteDm(text);
   if (MENU_RE.test(text || "")) { await sendMenu(m.key.remoteJid).catch(e => log.warn({ err: String(e?.message || e) }, "القائمة")); return true; }   // (3.0.0)
   // (2.10.0) أي رسالة من أنس (رد، محوّلة، كلام عادي) → الذكاء مع كل السياق. لو الذكاء ما رد نكمل بالطريقة القديمة تحت
   { const ci0 = m.message?.extendedTextMessage?.contextInfo || {};
@@ -1619,23 +1742,38 @@ export async function handleGroupMessage(m) {
   const quoted = (q?.conversation || q?.extendedTextMessage?.text || q?.imageMessage?.caption || "").trim();
   if (!board) { log.warn("جدول الأطباء مو جاهز — تجاهلت رسالة القروب"); return; }
   const by = m.pushName || "القروب";
-  let evs = await aiParse(text, quoted, by);
-  if (evs == null) evs = ruleParse(text, quoted);
-  evs = fixEvents(evs, text, quoted, by);
-  evs = weekFix(evs, text, quoted);
+  // (3.5.0) نفس الكلام أرسله أنس للبوت في الخاص قبل شوي → انطبق من هناك، ما نطبّقه مرتين ولا نسأل عنه
+  if (!m.__fwd && sameAsDm(text)) { noteGroup(by, text, "نفس اللي كتبه أنس في الخاص قبل شوي — ما كررتها"); try { await getSock()?.sendMessage(jid, { react: { text: "✅", key: m.key } }); } catch {} return; }
+  // (3.5.0) رسالة تكملة بدون اسم طبيب («يستقبل انتظار ومواعيد») بعد رسالة لنفس الكاتب قبل ٣ دقايق فيها طبيب → نفس الطبيب
+  let q2 = quoted;
+  { const sk = m.key?.participant || m.key?.participantAlt || by, p = lastBy.get(sk);
+    if (!q2 && p && Date.now() - p.at < 180000 && onlyStatus(text) && fuzzyPick(p.text)) q2 = p.text;
+    lastBy.set(sk, { at: Date.now(), text }); if (lastBy.size > 60) lastBy.delete(lastBy.keys().next().value); }
+  let evs = await aiParse(text, q2, by);
+  if (evs == null) evs = ruleParse(text, q2);
+  evs = fixEvents(evs, text, q2, by);
+  evs = weekFix(evs, text, q2);
   evs = hoursFix(evs, text, (m.messageTimestamp ? Number(m.messageTimestamp) * 1000 : Date.now()));
+  evs = quietFix(evs, text, q2);
   // البوت مو متأكد → يسأل المسؤول على الخاص قبل ما يطبّق شي (🤔 على الرسالة لين يرد)
   // بعد 12 بالليل «بكرة/غداً» ممكن يقصد اليوم اللي بدأ أو اللي بعده → نسأل بدل ما نخمّن
   { const tn = nowR(), nn = norm(text);
     if (tn.m < 300 && /(^|\s)(غدا|بكره|بكرا|باكر)(\s|$)/.test(nn) && !/بعد (بكره|غد)/.test(nn) && evs.length) {
       const d0 = DAYN[tn.wd], d1 = DAYN[(tn.wd + 1) % 7], f = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
-      evs.unclear = true; evs.question = `الرسالة بعد 12 بالليل وفيها «بكرة»: تقصد ${d0} ${f(tn.iso)} (اليوم اللي بدأ) ولا ${d1} ${f(isoPlus(tn.iso, 1))}؟ رد باسم اليوم.`;
+      evs.unclear = true; evs.hard = true; evs.question = `الرسالة بعد 12 بالليل وفيها «بكرة»: تقصد ${d0} ${f(tn.iso)} (اليوم اللي بدأ) ولا ${d1} ${f(isoPlus(tn.iso, 1))}؟ رد باسم اليوم.`;
     } }
   const fromMajed = majed && (await groupSender(m).catch(() => "")) === majed;
   // القروب ما يطلع فيه إلا ✅ (بعد ما نتأكد). ما فهمنا؟ نسأل على الخاص بدون أي إيموجي في القروب
-  if ((evs.unclear || (!evs.length && evs.unknown)) && (fromMajed || admins.length)) { noteGroup(by, text, "ما فهمتها — سألت " + (fromMajed ? "ماجد" : "أنس") + (evs.question ? ": " + evs.question : "")); await askClarify(m, text, by, evs, fromMajed ? "majed" : ""); return; }
+  // (3.5.0) السؤال للضرورة بس: طبيب مو في الجدول، أو تغيير ما قدرنا نحدده. سوالف القروب وتذكير بشي معروف → نسكت (تنكتب في السجل)
+  if (!evs.length && evs.quiet) { noteGroup(by, text, evs.quiet); try { await getSock()?.sendMessage(jid, { react: { text: "✅", key: m.key } }); } catch {} return; }
+  if (!evs.length && !evs.hard) {
+    const who0 = strangerIn(text, []);
+    if (who0 && STATUS_W.test(norm(text)) && (fromMajed || admins.length)) { noteGroup(by, text, `«${who0}» مو في الجدول — سألت ${fromMajed ? "ماجد" : "أنس"}`); await askClarify(m, text, by, Object.assign(evs, { question: `ما لقيت «${who0}» في الجدول — مين تقصد؟ (أو «تجاهل»)` }), fromMajed ? "majed" : ""); return; }
+    noteGroup(by, text, evs.unclear || evs.unknown ? "ما فيها تغيير واضح لطبيب — تجاهلتها بدون سؤال" : "ما فيها شي عن الأطباء — تجاهلتها"); return;
+  }
+  if (evs.unclear && (fromMajed || admins.length)) { noteGroup(by, text, "ما فهمتها — سألت " + (fromMajed ? "ماجد" : "أنس") + (evs.question ? ": " + evs.question : "")); await askClarify(m, text, by, evs, fromMajed ? "majed" : ""); return; }
   if (!evs.length) { noteGroup(by, text, "ما فيها شي عن الأطباء — تجاهلتها"); return; }
-  const ctx = { text, by, rep: [], m };
+  const ctx = { text, by, rep: [], m, assumed: evs.assumed || [] };
   let applied;
   try { applied = await apply(evs, ctx); }
   catch (err) {
@@ -1645,14 +1783,18 @@ export async function handleGroupMessage(m) {
     return;
   }
   log.info({ text: text.slice(0, 80), applied }, "قروب الاستقبال");
-  if (!applied.length) { noteGroup(by, text, "ما قدرت أطبّق منها شي — سألت أنس"); if (admins.length) await askClarify(m, text, by, Object.assign(evs, { question: "ما قدرت أطبّق منها شي — وش المقصود؟" })); return; }
-  if (applied.every(a => a === "known") && admins.length) { noteGroup(by, text, "فهمت الطبيب بس ما لقيت وش يتغيّر — سألت أنس"); await askClarify(m, text, by, Object.assign(evs, { question: "فهمت الطبيب بس ما لقيت وش يتغيّر — وش المقصود؟" })); return; }
+  if (!applied.length) {
+    const who0 = strangerIn(text, evs);
+    if (ctx.rep.length || !who0) { noteGroup(by, text, "ما انطبق منها شي" + (ctx.rep.length ? ": " + ctx.rep.join(" | ").replace(/\n\s*/g, " ") : " — تجاهلتها بدون سؤال")); if (ctx.rep.length) reportToAdmin(by, text, ctx.rep, ctx.assumed).catch(() => {}); return; }
+    noteGroup(by, text, `«${who0}» مو في الجدول — سألت أنس`); if (admins.length) await askClarify(m, text, by, Object.assign(evs, { question: `ما لقيت «${who0}» في الجدول — مين تقصد؟ ولو طبيب جديد اكتب قسمه ودوامه (أو «تجاهل»)` })); return;
+  }
+  if (applied.every(a => a === "known")) { noteGroup(by, text, "الطبيب معروف وما فيه شي يتغيّر — تجاهلتها بدون سؤال"); try { await getSock()?.sendMessage(jid, { react: { text: "✅", key: m.key } }); } catch {} return; }
   if (applied.every(a => a === "asked")) { noteGroup(by, text, "تغيير دائم — أرسلت لأنس خيارات: " + ctx.rep.join(" | ")); return; }                                  // رسالة الخيارات كافية — ✅ بعد ما تختار   // ننتظر اختيارك، ✅ بعدها
   // نتأكد من القاعدة إن اللي طبّقناه انحفظ فعلاً، وبعدها بس ✅
   const bad = await verifyApplied(evs, ctx).catch(err => [String(err?.message || err)]);
   if (bad.length) { noteGroup(by, text, "❌ ما انحفظت كاملة: " + bad.join("، ")); await dmAdmin(`❌ رسالة ${by} ما انحفظت كاملة:\n«${text.slice(0, 200)}»\nاللي ما لقيته في الموقع: ${bad.join("، ")}\n\nأرسلها مرة ثانية أو عدّلها من صفحة الأطباء.`).catch(() => {}); return; }
   noteGroup(by, text, "✅ انطبقت: " + (ctx.rep.join(" | ").replace(/\n\s*/g, " ") || describeEvs(evs)));
-  if (ctx.rep.length) reportToAdmin(by, text, ctx.rep).catch(() => {});
+  if (ctx.rep.length) reportToAdmin(by, text, ctx.rep, ctx.assumed).catch(() => {});
   try { await getSock()?.sendMessage(jid, { react: { text: "✅", key: m.key } }); } catch {}
 }
 // بعد التطبيق: نقرا حالات اليوم والخطة (والجدول للإجازات) من القاعدة ونشيك كل طبيب
@@ -1691,8 +1833,9 @@ async function verifyApplied(evs, ctx) {
     const said = minutesInText(docLines(ctx.text || "", d)), x = st[d.id] || {};
     const atSaved = !e.at_time ? null : e.kind === "appointments_only" ? (x.apptFrom ?? (x.kind === "appt_at" ? x.from : null)) : e.kind === "leaves_at" ? x.until : ["starts_at", "late", "stop"].includes(e.kind) ? x.from : null;
     const chk = [atSaved, e.until_time && e.kind !== "leaves_at" ? x.until : null];   // بس الأوقات اللي جت من الرسالة (البداية من الجدول ما تنحسب)   // بس الأوقات اللي جت من الرسالة (البداية من الجدول ما تنحسب)
+    const sched = shiftsOn(d, t.wd).flatMap(z => [z.s % 1440, z.e % 1440]);
     if (said.length && !ctx.exact && !e.__exact) for (const m of chk.filter(v => v != null)) {
-      if (!timeSaid(said, m)) { bad.push(nm + ` (الوقت ${hm(((m % 1440) + 1440) % 1440)} مو مكتوب في الرسالة)`); break; }
+      if (!timeSaid(said, m) && !sched.includes(((m % 1440) + 1440) % 1440)) { bad.push(nm + ` (الوقت ${hm(((m % 1440) + 1440) % 1440)} مو مكتوب في الرسالة)`); break; }
     }
   }
   return bad;
@@ -1704,10 +1847,11 @@ export async function understandGroup(text, quoted = "", by = "القروب", at
   evs = fixEvents(evs, text, quoted, by);
   evs = weekFix(evs, text, quoted);
   evs = hoursFix(evs, text, atMs);
+  evs = quietFix(evs, text, quoted, atMs);
   const tn = nowR(), nn = norm(text);
   if (tn.m < 300 && /(^|\s)(غدا|بكره|بكرا|باكر)(\s|$)/.test(nn) && !/بعد (بكره|غد)/.test(nn) && evs.length) evs.unclear = true;
-  return { events: evs.map(e => ({ ...e, __doc: (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept) || null })), unclear: !!evs.unclear, question: evs.question || "" };
+  return { events: evs.map(e => ({ ...e, __doc: (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept) || null })), unclear: !!evs.unclear, question: evs.question || "", assumed: evs.assumed || [], quiet: evs.quiet || "" };
 }
 export const boardDocs = () => docs();
 export const findDoc = (name, dept) => matchDoctor(name, dept);
-export const _g = { apply: (...a) => apply(...a), fixEvents: (...a) => fixEvents(...a), verifyApplied: (...a) => verifyApplied(...a), matchDoctor: (...a) => matchDoctor(...a) };   // (3.0.0) للاختبار
+export const _g = { quietFix: (...a) => quietFix(...a), ruleParse: (...a) => ruleParse(...a), sameAsDm, noteDm, strangerIn, setBoard: (b, td) => { board = b; today = td || null; }, apply: (...a) => apply(...a), fixEvents: (...a) => fixEvents(...a), verifyApplied: (...a) => verifyApplied(...a), matchDoctor: (...a) => matchDoctor(...a) };   // (3.0.0) للاختبار

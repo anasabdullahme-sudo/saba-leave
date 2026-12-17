@@ -49,29 +49,63 @@ export function relayCmd(text) {
   if ((verb && seha && t.split(" ").length <= 6) || /^(صحتي|منصه|المنصه)$/.test(t) || new RegExp(`^${V}( (لي|له|لها|لنا))?$`).test(t)) return "seha";
   return "";
 }
+/* (3.5.0) رسايل المراجع تتجمّع: المراجع يكتب ٥ رسايل ورا بعض → توصل أنس رسالة وحدة (مو ٥).
+   ننتظر لين يسكت QUIET ثانية (وبالكثير MAXW من أول رسالة). حالة الطلب تنكتب أول مرة، وبعدها بس لو تغيّرت. */
+const QUIET = +process.env.RELAY_QUIET_MS || 40000, MAXW = +process.env.RELAY_MAX_MS || 120000;
+const BUF = new Map();                                        // jid → { parts, first, timer, phone, name, reqId, code, isNew }
+let chain = Promise.resolve();
+const locked = fn => (chain = chain.then(fn, fn));
+const isOpen = (i, jid) => i.jid === jid && Date.now() - Math.max(i.at, i.lastAdminAt || 0, i.lastPatientAt || 0) < OPEN_MS;
+export const noteKey = n => latin(String(n || "")).replace(/(قبل|له|لها|من)\s+\d+\s+\S+/g, "$1").replace(/\s+/g, " ").trim();   // «وصلت قبل 23 ساعة» تتغير كل ساعة — مو تغيير حقيقي
+export function relayText({ isNew, code, name, phone, note, showNote, texts, nMedia }) {
+  const body = [...texts.map(t => `«${String(t).slice(0, 600)}»`), nMedia ? `📎 ${nMedia === 1 ? "ملف/صورة" : nMedia + " ملفات/صور"} ⬇️` : ""].filter(Boolean).join("\n") || "«📎 ملف/صورة»";
+  return isNew
+    ? `📨 استفسار مراجع  #${code}\n${name ? name + " — " : ""}${phone || "رقم مخفي"}${showNote && note ? "\n" + note : ""}\n\n${body}`
+    : `📨 #${code} ${name || phone || ""}:${showNote && note ? "\n" + note : ""}\n${body}`;
+}
 export async function relayToAdmin({ m, jid, phone, name, text, media, note = "", reqId = "" }) {
   if (!relayOn()) return false;
-  const sock = getSock(); if (!sock) return false;
-  const jids = await adminJidList(); if (!jids.length) return false;
-  let items = await load(), it = items.find(i => i.jid === jid && Date.now() - Math.max(i.at, i.lastAdminAt || 0, i.lastPatientAt || 0) < OPEN_MS);
-  const isNew = !it;
-  if (!it) { it = { code: code4(), jid, phone: phone || "", name: name || "", at: Date.now(), msgIds: [] }; items.push(it); }
-  it.lastPatientAt = Date.now();
-  if (reqId) it.reqId = reqId;
-  const head = isNew
-    ? `📨 استفسار مراجع  #${it.code}\n${it.name ? it.name + " — " : ""}${it.phone || "رقم مخفي"}${note ? "\n" + note : ""}\n\n«${(text || "📎 أرسل ملف/صورة").slice(0, 600)}»\n\n↩️ اسحب هذي الرسالة (رد) واكتب جوابك، وأنا أرسله له.`
-    : `📨 #${it.code} ${it.name || it.phone || ""}:${note ? "\n" + note : ""}\n«${(text || "📎 ملف/صورة").slice(0, 600)}»`;
-  for (const aj of jids) {
-    try {
-      const s1 = await sock.sendMessage(aj, { text: head }); if (s1?.key?.id) it.msgIds.push(s1.key.id);
-      if (media) { const s2 = await sock.sendMessage(aj, { forward: m }); if (s2?.key?.id) it.msgIds.push(s2.key.id); }
-    } catch (e) { log.warn({ err: String(e?.message || e) }, "تحويل للمسؤول"); }
+  if (!getSock()) return false;
+  let b = BUF.get(jid);
+  if (!b) {
+    const it = (await load()).find(i => isOpen(i, jid));
+    b = BUF.get(jid) || { parts: [], first: Date.now(), timer: null, phone: phone || "", name: name || "", reqId: "", code: it?.code || code4(), isNew: !it };
+    BUF.set(jid, b);
   }
-  it.msgIds = it.msgIds.slice(-40);
-  await save(items);
-  log.info({ code: it.code, isNew }, "استفسار للمسؤول");
-  return { isNew, code: it.code };
+  b.parts.push({ m, text: String(text || "").trim(), media: !!media, note });
+  if (reqId) b.reqId = reqId; if (name) b.name = name; if (phone) b.phone = phone;
+  clearTimeout(b.timer);
+  b.timer = setTimeout(() => flushOne(jid).catch(e => log.warn({ err: String(e?.message || e) }, "تحويل للمسؤول")), Math.max(0, Math.min(QUIET, b.first + MAXW - Date.now())));
+  return { isNew: b.isNew && b.parts.length === 1, code: b.code };
 }
+async function flushOne(jid) {
+  const b = BUF.get(jid); if (!b) return;
+  BUF.delete(jid); clearTimeout(b.timer);
+  return locked(async () => {
+    const sock = getSock(); if (!sock) return;
+    const jids = await adminJidList(); if (!jids.length) return;
+    const items = await load(); let it = items.find(i => isOpen(i, jid));
+    const isNew = !it;
+    if (!it) { it = { code: b.code, jid, phone: b.phone, name: b.name, at: Date.now(), msgIds: [] }; items.push(it); }
+    it.lastPatientAt = Date.now();
+    if (b.reqId) it.reqId = b.reqId;
+    const note = b.parts.map(x => x.note).filter(Boolean).pop() || "", nk = noteKey(note);
+    const showNote = !!note && (isNew || nk !== it.noteKey);
+    if (note) it.noteKey = nk;
+    const head = relayText({ isNew, code: it.code, name: it.name, phone: it.phone, note, showNote, texts: b.parts.map(x => x.text).filter(Boolean), nMedia: b.parts.filter(x => x.media).length });
+    for (const aj of jids) {
+      try {
+        const s1 = await sock.sendMessage(aj, { text: head }); if (s1?.key?.id) it.msgIds.push(s1.key.id);
+        for (const x of b.parts) if (x.media) { const s2 = await sock.sendMessage(aj, { forward: x.m }); if (s2?.key?.id) it.msgIds.push(s2.key.id); }
+      } catch (e) { log.warn({ err: String(e?.message || e) }, "تحويل للمسؤول"); }
+    }
+    it.msgIds = it.msgIds.slice(-40);
+    await save(items);
+    log.info({ code: it.code, isNew, n: b.parts.length }, "استفسار للمسؤول");
+  });
+}
+/** قبل ما يطفي البوت (تحديث): نرسل اللي متجمّع عشان ما تضيع رسالة مراجع */
+export async function flushRelay() { for (const jid of [...BUF.keys()]) await flushOne(jid).catch(() => {}); }
 
 // رد المسؤول: لازم يكون ردّ (سحب) على رسالة استفسار، أو كتب الرمز «P7KQ ...» أول الرسالة
 export async function handleAdminRelay(m, phone, text) {

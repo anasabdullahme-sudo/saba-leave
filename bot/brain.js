@@ -8,6 +8,7 @@ import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap 
 import { ai, aiReady } from "./ai.js";
 import { block as changeLog } from "./changelog.js";
 import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName } from "./rules.js";
+import { lessonsBlock, lessonCmd, addFix } from "./lessons.js";
 let A = null;                                   // أدوات group.js (تنمرّر من initBrain)
 const chat = [];                                // آخر كلامنا {role: user|model, text, at}
 let saveT = null, proposal = null;              // اقتراح ينتظر موافقته
@@ -162,7 +163,9 @@ const RULES = `أنت مساعد أنس (مشرف عيادات سابا — فر
 - في reply قل وش فهمت بالضبط (الطبيب، اليوم والتاريخ، الوقت) ووش بتسوي — بصيغة المستقبل («بعدّل…»، «بحط…»)، مو الماضي، لأن التنفيذ يصير بعد ردك.
 - قبل أي فعل شيك على حالات اليوم والخطط والجدول: لو الشي المطلوب موجود أصلاً قل له إنه موجود وبدون أفعال.
 - «فقط/بس السبت» أو «هذا السبت» أو يوم معيّن بدون «كل/دائم/ثابت» = يوم واحد (status)، مو دوام ثابت.
-- الشي واضح؟ حط الأفعال في actions وطبّق على طول. مو متأكد من شي يغيّر النتيجة (مين الطبيب، أي يوم، الوقت)؟ اسأله سؤال واحد واضح و actions فاضية.
+- الشي واضح؟ حط الأفعال في actions وطبّق على طول.
+- (3.5.0) لا تسأل إلا للضرورة: لو فيه معنى واحد معقول طبّقه وقل بسطر وش افترضت (أنس يصحّح لو غلط) — حسب «قواعد أنس» و«تصحيحات أنس السابقة» تحت. السؤال (واحد، قصير، و actions فاضية) بس لو: الاسم ينطبق على أكثر من طبيب وما فيه سياق يفرّق، أو الطبيب مو في الجدول، أو الطلب حذف/تغيير دائم مو صريح. لا تسأل «تقصد…؟» عن شي له جواب واحد معقول، ولا تعيد سؤال جاوبه قبل في المحادثة.
+- (3.5.0) سؤال من أنس (اعطيني/وش/ايش/متى/مين/كم/هل) = جاوب على طول من البيانات. ممنوع في reply: «ما فيه أفعال»، «actions»، أسماء الحقول، أو شرح وش ما راح تسويه — ابدأ بالجواب نفسه.
 - (2.19.0) مدة تغيير الدوام: لو قال يوم معيّن (اليوم/بكرة/الإثنين) بدون ثابت → status. لكن «بداية من / ابتداءً من / اعتباراً من / من يوم الإثنين …» = بداية تغيير (schedule مع start_date)، مو يوم واحد. لو قال ثابت/دائم/كل يوم → schedule بدون end_date. لو قال مدة → schedule مع end_date (آخر يوم بالمؤقت: «أسبوع» من البداية = البداية+6، «3 أيام» = البداية+2، «لين 30/11» = 2026-11-30، «من الأحد لين الخميس» = start_date الأحد و end_date الخميس) أو until_return_of = doctor_id الطبيب اللي «لين يرجع/ترجع من إجازته». بعد المؤقت يرجع لدوامه الثابت لحاله.
   ما قال مدة أبداً («د سارة من 5 لين 1»، «سيتم تغيير شفتها»)؟ لا تسأل أنت ولا تختار — حط schedule بدون end_date (و start_date لو قال «بداية من …») والنظام يسأله عن المدة بخيارات.
 - دوام بفترتين («من 11ص لين 2م و من 5:30م لين 10:30م»، «شفتين من ١١ ص الى ٢ م ومن ٥:٣٠ م الى ١٠:٣٠») → shifts فيها الفترتين كل وحدة start_time و end_time (مو فترة وحدة). وقت بدون ص/م بعد وقت مسائي بنفس الفترة = مسائي (٥:٣٠م الى ١٠:٣٠ = 17:30–22:30).
@@ -257,7 +260,7 @@ async function buildCtx(text = "") {
   const pdocs = (pdD.data()?.items || []).filter(i => Date.now() - i.at < 7 * 864e5);
   const pclar = (pcD.data()?.items || []).filter(i => Date.now() - i.at < 12 * 3600e3);
   const night = t.m < 300 ? `\nملاحظة: الساعة الحين بعد 12 بالليل — «اليوم» بدأ للتو (${dayName(t.iso)})، واللي قبله ${dayName(A.isoPlus(t.iso, -1))}.` : "";
-  const system = RULES + `\n\nالحين: ${dayName(t.iso)} ${t.iso} الساعة ${hh(t.m)} (بكرة ${dayName(tomorrow)} ${tomorrow}).${night}
+  const system = RULES + lessonsBlock() + `\n\nالحين: ${dayName(t.iso)} ${t.iso} الساعة ${hh(t.m)} (بكرة ${dayName(tomorrow)} ${tomorrow}).${night}
 الأيام الجاية: ${[2, 3, 4, 5, 6].map(i => dayName(A.isoPlus(t.iso, i)) + " " + A.isoPlus(t.iso, i)).join("، ")}
 \n## جدول أطباء البوادي (id | الاسم | أسماء ثانية | القسم | الأيام | الدوام | …)\n${doctorsBlock()}
 \n## الإجازات (الحالية والجاية) — يوم الرجوع/المباشرة محسوب جاهز: انقله زي ما هو، لا تحسبه ولا تقول «يباشر» بآخر يوم إجازة\n${vacBlock(t.iso)}
@@ -313,6 +316,7 @@ export async function handle(m, text, { forwarded = false } = {}) {
   const user = (forwarded ? "[رسالة محوّلة من قروب الاستقبال]\n" : "") + (quoted ? `[يرد على: «${quoted.slice(0, 2500)}»]\n` : "") + text;
   // (2.19.0) جواب على سؤال جاهز (المدة، الرجوع من الإجازة) → بدون الذكاء
   if (!forwarded && !quoted && isVacQuery(text)) { noteIn(user); const t = vacList(); await A.dmAdmin(t); return true; }
+  if (!forwarded && !quoted) { const lc = lessonCmd(text); if (lc) { noteIn(user); await A.dmAdmin(lc); return true; } }   // (3.5.0) «قاعدة: …» / «القواعد» / «انس القاعدة 2»
   if (!forwarded) {
     const pr = await AS.pre({ text, quoted, lastOut: lastModel() }).catch(e => { A.log.warn({ err: String(e?.message || e) }, "رد سؤال"); return null; });
     if (pr) { noteIn(user); await A.dmAdmin(pr.msg || "تمام."); return true; }
@@ -355,6 +359,7 @@ export async function handle(m, text, { forwarded = false } = {}) {
   if (NO || (out.use_proposal && !YES && nt.length > 60)) { if (out.use_proposal) A.log.warn({ text: nt.slice(0, 80) }, "use_proposal انرفض — مو موافقة"); out.use_proposal = false; if (NO) { proposal = null; persist(); } }
   if (out.use_proposal && proposal?.actions?.length && !actions.length) actions = proposal.actions;
   let reply = String(out.reply || "").split("\n").filter(l => !/✅|انحفظ|حفظته|تم الحفظ/.test(l)).join("\n").trim();
+  reply = reply.replace(/^\s*(?:ما\s*فيه|مافيه|ما\s*في|بدون|لا\s*يوجد)\s+(?:أي\s+)?(?:أفعال|افعال|actions?)\s*(?:هنا|مطلوبة|للتنفيذ|تتنفذ)?\s*[،,.:؛\-—]*\s*(?:بس|لكن)?\s*/i, "").replace(/\b(?:from_time|to_time|until_time|at_time|start_time|end_time|doctor_id|actions?)\b/g, "").trim();   // (3.5.0)
   if (actions.length) for (const [a, b] of TENSE) reply = reply.replace(a, b);   // التنفيذ بعد الرد — ما نقول «عدّلت» قبل ما ينحفظ
   // (28/11) «نعم» رد على سؤال البوت نفسه («أشيله من الجدول؟ … ورد «نعم» أو «لا»») = هذا هو التأكيد — ما نسأله مرة ثانية
   const yesToAsk = YES && /ورد «نعم»|أشيله|أطبّق؟|أطبق؟/.test(String(quoted || ""));
@@ -383,6 +388,16 @@ export async function handle(m, text, { forwarded = false } = {}) {
     return true;
   }
   const ask = held.length ? askDurText(held) : "";
+  // (3.5.0) أنس صحّح فهم رسالة قروب (سحب 🤔/✅ وكتب المقصود) → تنحفظ درس: نفس الصيغة بعدين = نفس المقصود بدون سؤال
+  let learned = false;
+  try {
+    const qc = (/#([QR][A-Z0-9]{2})(?![A-Z0-9])/.exec(quoted) || [])[1], it = qc ? pclar.find(i => i.code === qc) : null;
+    if (it?.text && !forwarded && !/[؟?]\s*$/.test(text.trim()) && !/^(ليش|ليه|وش|ايش|متى|مين|كيف|كم|هل)(\s|$)/.test(nt)) {
+      const skip = /^(تجاهل|تجاهلها|لا تجاهل|ولا شي|ولاشي|خلها|اتركها)(\s|$)/.test(nt) || (NO && nt.split(" ").length <= 2);
+      const yes = YES && nt.split(" ").length <= 2;
+      learned = !!addFix({ said: it.text, right: skip ? "ولا شي — تتجاهلها بدون سؤال" : yes ? "صح كما انفهمت: " + String(out.understood || "").slice(0, 200) : text, src: "قروب" });
+    }
+  } catch {}
   if (!actions.length) { await A.dmAdmin([reply || (ask ? "" : "تمام."), ask].filter(Boolean).join("\n\n")); return true; }
   proposal = null; persist();
   const lines = await execute(actions, pclar, pdocs);
@@ -390,6 +405,13 @@ export async function handle(m, text, { forwarded = false } = {}) {
   const bad = lines.filter(l => /^(⚠️ ما طبّقت|❌)/.test(String(l).trim()));
   const warn = bad.length && String(reply).length > 150 && /السلام عليكم|جاهز|للنسخ|تعميم|تنبيهات|تغييرات/.test(reply) ? `⚠️ انتبه: الرسالة الجاهزة تحت فيها تغيير ما انطبق — لا تنسخها قبل ما تعدّله:\n${bad.map(l => "• " + String(l).replace(/^(⚠️ ما طبّقت: |❌ )/, "")).join("\n")}` : "";
   await A.dmAdmin([warn, reply, lines.join("\n"), ask].filter(Boolean).join("\n\n"));
+  // (3.5.0) «لا …» بعد رد البوت وانطبق تصحيح فعلي → درس (الطلب الأصلي ← المقصود بكلام أنس)
+  try {
+    if (!learned && NO && nt.split(" ").length >= 3 && !forwarded && lines.some(l => /✅/.test(String(l)))) {
+      const u = chat.filter(x => x.role === "user"), prevU = u[u.length - 2], prevM = [...chat].reverse().find(x => x.role === "model" && prevU && x.at >= prevU.at);
+      if (prevU && Date.now() - prevU.at < 30 * 60e3) addFix({ said: String(prevU.text).replace(/^\[يرد على: «[\s\S]*?»\]\n/, ""), wrong: String(prevM?.text || "").split("\n")[0].slice(0, 160), right: text, src: "خاص" });
+    }
+  } catch {}
   await AS.after(actions);
   return true;
 }
@@ -1315,6 +1337,10 @@ function selfCases() {
     { q: "دوام د. وجدان باجبع ثابت:\nالسبت والأحد والأربعاء: من ٤ م إلى ١١ م\nالاثنين والثلاثاء: من ٩ ص إلى ٦ م\nالخميس: من ١ م إلى ١٠ م", all: [{ doc: "وجدان", type: "schedule", week: [[[0, 3, 6], "16:00", "23:00"], [[1, 2], "09:00", "18:00"], [[4], "13:00", "22:00"]] }] },
     { q: "دوام دكتورة وجدان دائم\nالسبت واحد واربعاء من ٤-١١ (٧ ساعات)\nوالاثنين والثلاثاء ٩-٦ ( ٩ ساعات)\nوالخميس من ١-١٠ ( ٩ ساعات )", all: [{ doc: "وجدان", type: "schedule", week: [[[0, 3, 6], "16:00", "23:00"], [[1, 2], "09:00", "18:00"], [[4], "13:00", "22:00"]] }] },
     { q: "الدكتورة وجدان الاسبوع هذا فقط سوف يتم تغير دوامها من ١ الى ٨ بمعنى من غداً الى نهاية الاسبوع من ١ م ل ٨ م\nوالاسبوع القادم يبدا التغير وبيكون ثابت\nالسبت واحد واربعاء من ٤-١١ (٧ ساعات)\nوالاثنين والثلاثاء ٩-٦ ( ٩ ساعات)\nوالخميس من ١-١٠ ( ٩ ساعات )", all: [{ doc: "وجدان", type: "schedule", week: [[[0, 3, 6], "16:00", "23:00"], [[1, 2], "09:00", "18:00"], [[4], "13:00", "22:00"]] }] },
+    // (3.5.0) من محادثة أنس 12/2026: كان يسأل بدل ما يطبّق/يجاوب
+    { q: "دكتور خالد علام غير متواجد الاسبوع القادم", any: [{ doc: "خالد علام", type: "vacation", end: D((((6 - t.wd + 7) % 7) || 7) + 6) }] },
+    { q: "اعطيني دوام الدكتوره ندى الاسبوع هذا", answer: true },
+    { q: "ايش حالة دكتوره ساره؟", answer: true },
     { q: "شكرا", none: true },
     { q: "كيف الحال", none: true },
   ].filter(c => !c.until || t.iso < c.until);
@@ -1352,14 +1378,50 @@ export async function selfTest(version) {
       if (fix) { const fa = weekActs(prepActs(fix, c.q, c.quoted || ""), c.q); if (fa.filter(a => check(a)).length < acts.filter(a => check(a)).length || !fa.some(a => check(a))) { out = fix; acts = fa; } }
     }
     const good = acts.filter(a => !check(a));
-    const ok = !out ? false : c.draft ? !acts.length && String(out.reply || "").length > 120 && /\d{1,2}[\/-]\d{1,2}|الجمعة|الجمعه/.test(out.reply || "") : c.none ? !acts.length : (c.all || []).every(sp => good.some(a => hitSpec(a, sp))) && (!c.any || c.any.some(sp => good.some(a => hitSpec(a, sp))));
+    const ok = !out ? false : c.answer ? !acts.length && String(out.reply || "").length > 15 && !/أفعال|افعال|actions|تقصد/.test(out.reply || "") : c.draft ? !acts.length && String(out.reply || "").length > 120 && /\d{1,2}[\/-]\d{1,2}|الجمعة|الجمعه/.test(out.reply || "") : c.none ? !acts.length : (c.all || []).every(sp => good.some(a => hitSpec(a, sp))) && (!c.any || c.any.some(sp => good.some(a => hitSpec(a, sp))));
     res.push({ q: c.q.slice(0, 160), ok, understood: String(out?.understood || "").slice(0, 300), got: good.map(describe).join(" | ").slice(0, 400), bad: acts.filter(a => check(a)).map(a => check(a)).join(" | ").slice(0, 300), model: out?.__model || "" });
     await sleep(6000);                                                        // بهدوء — حدود Gemini المجانية
   }
   const n = res.filter(r => r.ok).length, down = res.filter(r => !r.ok && !r.model && !r.understood).length;   // (2.21.2) ما وصل رد من قوقل ≠ ما فهم
   await ref.set({ version, at: Date.now(), pass: n, total: res.length, down, results: res });
   const miss = res.filter(r => !r.ok && (r.model || r.understood));
-  await A.dmAdmin(`🧪 جرّبت فهمي بعد التحديث على ${res.length} رسالة صعبة (بدون ما أحفظ شي): فهمت ${n} صح.${down ? `\n(${down} ما وصلني فيها رد من قوقل — ضغط عنده، مو خطأ فهم)` : ""}${miss.length ? "\nاللي ما فهمتها انحفظت لـ Claude يصلّحها:\n" + miss.slice(0, 6).map(r => "• " + r.q.split("\n").pop().slice(0, 70)).join("\n") : ""}`);
+  // (3.5.0) النتيجة تنحفظ لـ Claude بس — ما نرسل لأنس رسالة الساعة ٣ الفجر
+  A.log?.info?.({ version, pass: n, total: res.length, down, miss: miss.length }, "🧪 اختبار الفهم");
+  // رسايل القروب اللي كان البوت يسأل عنها (من محادثة أنس 12/2026): لازم تنفهم بدون سؤال
+  if (A.understandGroup) {
+    const gres = [];
+    for (const c of groupCases()) {
+      const r = await A.understandGroup(c.g, "", c.by || "Majed").catch(() => null);
+      const evs = r?.events || [], has = sp => evs.some(e => e.__doc && A.norm(e.__doc.name).includes(A.norm(sp.doc)) && (!sp.kind || sp.kind.includes(e.kind)) && (!sp.end || e.end_date === sp.end) && (!sp.start || e.start_date === sp.start));
+      const ok = !!r && !r.unclear && (c.empty ? !evs.length : true) && (c.all || []).every(has);
+      gres.push({ g: c.g.slice(0, 120), ok, unclear: !!r?.unclear, question: String(r?.question || "").slice(0, 160), got: evs.map(e => `${e.__doc ? A.shortName(e.__doc.name) : "؟" + (e.name || "")}:${e.kind}${e.start_date ? " " + e.start_date : ""}${e.end_date ? "→" + e.end_date : ""}`).join(" | ").slice(0, 300), assumed: (r?.assumed || []).join(" · ").slice(0, 200), quiet: String(r?.quiet || "").slice(0, 120), down: !r });
+      await sleep(6000);
+    }
+    await ref.set({ gpass: gres.filter(x => x.ok).length, gtotal: gres.length, gresults: gres }, { merge: true });
+    A.log?.info?.({ version, pass: gres.filter(x => x.ok).length, total: gres.length }, "🧪 اختبار فهم القروب");
+  }
+}
+function groupCases() {
+  const t = A.nowR(), sat = A.isoPlus(t.iso, ((6 - t.wd + 7) % 7) || 7), fri = A.isoPlus(sat, 6);
+  return [
+    { g: "المرضى اللي عندهم مواعيد تدخلوهم بمواعيدهم \nلحد يدخلهم انتظار", empty: true },
+    { g: "فقط بيشوف الحالة هذي", empty: true },
+    { g: "المريض ممكن يجي \nلحد يقول مو موجود او يجي الساعة ٥ \nالدكتور فيه للحالة هذي فقط", empty: true },
+    { g: "يا جماعة الخير \nكم مرة نعيد دكتور كريم شديد تقويم  \nما يقبل تامين \nما يقبل تامين \nما يقبل تامين \nولا خصم حكومي في الخدمات \nزيه زي التغذية والنفسية", empty: true },
+    { g: "د.سارة انتهى دوامها" },
+    { g: "دكتور رامي انتهى دوامه" },
+    { g: "دكتورة ساره موجوده من ١٠", by: "Adel Ahmad", all: [{ doc: "سارة", kind: ["starts_at", "present"] }] },
+    { g: "طب أسرة فاضي \nدخلوا ولو حالتين" },
+    { g: "طب أسرة فيه أمين" },
+    { g: "لحد يدخل لإكرامي نص ساعة \nفيه سارة وأمين", all: [{ doc: "كرامي", kind: ["late"] }] },
+    { g: "تذكير احمد معتوق الين ٦ اليوم وكل خميس", all: [{ doc: "معتوق" }] },
+    { g: "سابا ١\nد. خالد علام غير متواجد الأسبوع القادم، ويكمل د. محمد يونس نفس الشفت.", by: "Anas", all: [{ doc: "خالد علام", kind: ["vacation"], end: fri }] },
+    { g: "ولاء القلب اجازة الين الاحد القادم", all: [{ doc: "ولاء", kind: ["vacation"], start: t.iso }] },
+    { g: "د.وائل العيون وقف عنده ١٠ انتظار", all: [{ doc: "وائل", kind: ["stop"] }] },
+    { g: "دخلوا لوجدان وعلياء موجودين وفاضيين", all: [{ doc: "وجدان", kind: ["free"] }, { doc: "علياء", kind: ["free"] }] },
+    { g: "حسام وقف", all: [{ doc: "حسام", kind: ["stop"] }] },
+    { g: "د احمد معتوق وقف استقبال ينتهي دوامه ٦", by: "Anas", all: [{ doc: "معتوق", kind: ["stop"] }] },
+  ];
 }
 // (2.21.2) اختبار محلي بعد كل تشغيل — بدون قوقل: قراءة الأوقات والجداول من الكلام. يرسل لأنس بس لو فيه خطأ
 export async function localTest(version) {
@@ -1373,7 +1435,7 @@ export async function localTest(version) {
     ["د مجدي اجازه من ٢٤/١١ لين ٢٦/١١", p => p === null],
   ];
   const bad = cases.filter(([q, ok]) => { try { return !ok(planOf(q, t.iso, t.wd, 12)); } catch { return true; } });
-  if (bad.length) await A.dmAdmin(`⚠️ اختبار القراءة المحلي بعد التحديث (${version}): ${bad.length} من ${cases.length} ما طلعت صح — Claude لازم يشوفها:\n` + bad.map(([q]) => "• " + q.split("\n")[0].slice(0, 60)).join("\n"));
+  if (bad.length) { A.log?.warn?.({ version, bad: bad.map(([q]) => q.split("\n")[0].slice(0, 60)) }, "⚠️ اختبار القراءة المحلي — Claude لازم يشوفها"); A.db.doc("board/bawadi_selftest").set({ localBad: bad.map(([q]) => q.slice(0, 200)), localAt: Date.now(), localVersion: version }, { merge: true }).catch(() => {}); }   // (3.5.0) التنبيه لـ Claude مو لأنس
   A.log?.info?.({ version, local: `${cases.length - bad.length}/${cases.length}` }, "اختبار محلي");
 }
 // (3.0.1) للمقارنة: نفس فهم رسالة الخاص (السياق + الذكاء + القواعد بعده) — محاولة وحدة، بدون تاريخ محادثة، بدون تنفيذ ولا حفظ
