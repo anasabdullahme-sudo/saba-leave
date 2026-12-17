@@ -360,7 +360,7 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script type="module">
-import { TYPES, typeName, DEMO, backend, matchDoctor, doctorById, compressImage, fmtDateInput, isoToDmy, validDmy, validPhone, normPhone, validId, latinDigits, makeRef, addDaysDmy, attachDatePicker, dmyKey, gregToHijri, hijriToGreg, fixLabel, dupKey, trackKey, doctorFits, leaveTitleOk, resolveAiDates, chooseDoctor, DEFAULT_BRANCH } from "./shared.js?v=20261216a";
+import { TYPES, typeName, DEMO, backend, matchDoctor, doctorById, compressImage, fmtDateInput, isoToDmy, validDmy, validPhone, normPhone, validId, latinDigits, makeRef, addDaysDmy, attachDatePicker, dmyKey, gregToHijri, hijriToGreg, fixLabel, dupKey, trackKey, doctorFits, leaveTitleOk, resolveAiDates, chooseDoctor, DEFAULT_BRANCH } from "./shared.js?v=20261217a";
 
 const $ = s => document.querySelector(s);
 const ICONS = {
@@ -663,6 +663,26 @@ async function onPhoto(file) {
       switched = state.type; setType(docType); renderForm(); setLoading(true);
     }
     resolveAiDates(state.ai, state.type);               // الكود يصحّح ترتيب اليوم/الشهر ويقارن النسختين والعمر
+    // (17/12) التاريخ مطبوع يمين ويسار ولازم يتطابقون، ومستحيل يبدأ بعد بكرة من يوم الرفع — لو فيه شك نعيد قراءة التاريخ بس بموديل أقوى
+    if (state.ai._dateConflict && api.rereadDates) {
+      $("#scanStep").textContent = "نتأكد من تاريخ الإجازة…";
+      const o = await api.rereadDates(blob).catch(() => null);
+      if (state.blob !== myBlob) return;
+      if (o) {
+        if (o.start_en) state.ai.start_printed_en = o.start_en;
+        if (o.start_ar) state.ai.start_printed_ar = o.start_ar;
+        const n1 = parseInt(latinDigits(o.days_en || "")) || 0, n2 = parseInt(latinDigits(o.days_ar || "")) || 0;
+        if (n1 && (n1 === n2 || !n2)) state.ai.leave_days = String(n1);
+        resolveAiDates(state.ai, state.type);
+        const days = parseInt(latinDigits(state.ai.leave_days || "").replace(/\D/g, "")) || 0;
+        if (state.type !== "attendance" && /^\d{4}-\d{2}-\d{2}$/.test(state.ai.leave_start || "") && days) state.ai.leave_end = new Date(Date.parse(state.ai.leave_start + "T12:00:00Z") + (days - 1) * 864e5).toISOString().slice(0, 10);
+        state.scanInfo = `${state.scanInfo} · أعدنا قراءة التاريخ (${o._model || ""})`.slice(0, 160);
+      }
+      if (state.ai._dateImpossible) {                      // للحين مستحيل → ما نعبّيه: المريض يكتبه من الورقة
+        state.ai.leave_start = ""; state.ai.leave_end = ""; state.ai.visit_date = "";
+        state.ai.date_check = `${state.ai.date_check || ""} · التاريخ ما انقرأ صح من التقرير — كتبه المريض`.replace(/^ · /, "").slice(0, 190);
+      }
+    }
     fillFromAI(state.ai);
     if (switched) {
       $("#note").innerHTML = `حوّلنا طلبك إلى «<b>${typeName(state.type)}</b>» لأن التقرير كذا. <button type="button" id="undoType" style="all:unset;cursor:pointer;color:#0082D4;font-weight:700;text-decoration:underline">لا، اختياري «${typeName(switched)}» صحيح</button>`;
@@ -937,7 +957,13 @@ $("#form").addEventListener("submit", async e => {
     const ref = makeRef();
     const clean = (s, mx = 120) => String(s || "").trim().slice(0, mx);   // نفس حدود قواعد الحماية — ما يفشل الإرسال بسبب نص طويل من القراءة
     slow = setTimeout(() => { btn.textContent = "النت ضعيف… لا تقفل الصفحة"; }, 12000);
-    const fx = state.fixDate;
+    let fx = state.fixDate;
+    // (17/12) المراجع قال التاريخ غلط، والمقروء مستحيل (بعد بكرة من يوم الرفع) وتاريخه هو ممكن → ناخذ تاريخه على طول بدون ما ننتظر الموظف
+    if (fx && state.type !== "attendance") {
+      const T = d => Date.parse(String(d || "").split("/").reverse().join("-") + "T12:00:00Z"), today = Date.parse(new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10) + "T12:00:00Z");
+      const ok = d => !isNaN(T(d)) && T(d) <= today + 864e5 && T(d) >= today - 60 * 864e5;
+      if (fd.leaveStart && !ok(fd.leaveStart) && ok(fx.d1)) { fd.leaveStart = fx.d1; fd.leaveEnd = fx.d2 || fx.d1; ai.date_check = `المقروء كان مستحيل — أخذنا تاريخ المراجع ${fx.d1}`; fx = null; }
+    }
     const fxTxt = fx ? `🙋 المراجع يقول التاريخ غلط — كتب: ${state.type === "attendance" ? fx.d1 + (fx.t ? " " + fx.t : "") : fx.d1 === fx.d2 ? fx.d1 : `${fx.d1} ← ${fx.d2}`}${fx.note ? ` · «${fx.note}»` : ""}` : "";
     const flag = [fxTxt, dateFlagFor(fd, ai)].filter(Boolean).join(" · ").slice(0, 200);
     const create = withFlag => api.createRequest({

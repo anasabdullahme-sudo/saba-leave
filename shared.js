@@ -498,19 +498,31 @@ export function resolveAiDates(ai, type, now = Date.now()) {
   const att = type === "attendance", key = att ? "visit_date" : "leave_start";
   const today = utc(...new Date(now + 3 * 3600e3).toISOString().slice(0, 10).split("-").map(Number));   // يوم الرفع بتوقيت الرياض
   const near = t => t != null && today - t >= -DAY && today - t <= 45 * DAY;
-  const visit = visitFromAge(ai.dob, ai.age_printed);
+  // (17/12) قانون صحة: الإجازة تبدأ يوم الكشف أو اللي بعده — والكشف صار يوم الرفع أو قبله → البداية مستحيل بعد «بكرة من يوم الرفع»
+  const possible = t => t != null && t <= today + DAY;
+  // العمر المطبوع (سنة/شهر/يوم) ينقرا غلط كثير (كيان: 17D بدل 15D → سحب التاريخ لـ18) — نستخدمه بس لو يطابق نسخة من التاريخ بالضبط
+  const visit0 = visitFromAge(ai.dob, ai.age_printed);
+  const visit = visit0 != null && [printedDate(ai.start_printed_en), printedDate(ai.start_printed_ar)].some(t => t != null && (t === visit0 || t - visit0 === DAY)) && possible(visit0) ? visit0 : null;
   const fitsVisit = t => visit == null || (t - visit >= -DAY && t - visit <= (att ? DAY : 2 * DAY));   // الإجازة تبدأ يوم الكشف أو اللي بعده
   // (1/12) أول الشهر «01-12» كان ينقلب «12 يناير»: كل نسخة نجرب لها الترتيبين ونختار اللي يطابق يوم الكشف/قريب من يوم الرفع — والترتيب المطبوع أولى لو الاثنين يصلحون
   let flipped = false;
-  const best = raw => { const c = printedCands(raw); if (c.length < 2) return c[0] ?? null; const ok = c.filter(t => near(t) && fitsVisit(t)); const p = ok.length ? ok[0] : (c.filter(near)[0] ?? c[0]); if (p !== c[0] && !/^\s*\d{4}/.test(latinDigits(String(raw)))) flipped = true; return p; };
+  const best = raw => { const c = printedCands(raw); if (c.length < 2) return c[0] ?? null; const ok = c.filter(t => near(t) && possible(t) && fitsVisit(t)); const p = ok.length ? ok[0] : (c.filter(near)[0] ?? c[0]); if (p !== c[0] && !/^\s*\d{4}/.test(latinDigits(String(raw)))) flipped = true; return p; };
   const en = best(ai.start_printed_en), ar = best(ai.start_printed_ar), orig = ai[key] || ai.leave_start || "";
   let pick = null; const warn = [];
   const badCopy = [[ai.start_printed_en, en], [ai.start_printed_ar, ar]].some(([raw, t]) => String(raw || "").trim() && t == null);   // نسخة انقرت بس مو تاريخ صحيح (31-04 / 00-01)
   if (badCopy) warn.push("نسخة من التاريخ ما انقرت زين");
   if (flipped) warn.push("اليوم والشهر مقلوبين في القراءة — تأكد من التاريخ");
+  delete ai._dateConflict; delete ai._dateImpossible;
   if (en != null && ar != null && en !== ar) {
-    warn.push(`التاريخ مكتوب مرتين ومختلف (${isoOf(en).split("-").reverse().join("/")} و ${isoOf(ar).split("-").reverse().join("/")}) — يمكن معدّل بالقلم`);
-    pick = visit != null && [en, ar].some(fitsVisit) ? [en, ar].filter(fitsVisit).sort((p, q) => Math.abs(p - visit) - Math.abs(q - visit))[0] : [en, ar].sort((p, q) => Math.abs(today - p) - Math.abs(today - q))[0];
+    // (17/12) التاريخ مطبوع يمين ويسار ولازم يتطابقون — اختلفوا = وحدة منهم انقرت غلط (6↔8، 3↔8…)
+    const ok = [en, ar].filter(possible);
+    if (ok.length === 1) { pick = ok[0]; warn.push(`نسخة من التاريخ انقرت ${isoOf(ok[0] === en ? ar : en).split("-").reverse().join("/")} (مستحيل — بعد يوم الرفع بأكثر من يوم) وأخذنا الثانية`); }
+    else {
+      ai._dateConflict = true;                                    // الصفحة تعيد قراءة التاريخ بموديل أقوى
+      warn.push(`التاريخ مكتوب مرتين ومختلف (${isoOf(en).split("-").reverse().join("/")} و ${isoOf(ar).split("-").reverse().join("/")})`);
+      const c = ok.length ? ok : [en, ar];
+      pick = visit != null && c.some(fitsVisit) ? c.filter(fitsVisit).sort((p, q) => Math.abs(p - visit) - Math.abs(q - visit))[0] : c.sort((p, q) => Math.abs(today - p) - Math.abs(today - q))[0];
+    }
   } else if (en != null || ar != null) {
     pick = en ?? ar;
     if ((en == null || ar == null) && !badCopy && (visit == null || pick !== visit)) warn.push("التاريخ انقرأ من نسخة وحدة بس");
@@ -524,7 +536,8 @@ export function resolveAiDates(ai, type, now = Date.now()) {
     }
   }
   if (pick == null) return ai;
-  if (!near(pick)) warn.push(today - pick > 0 ? `التاريخ قبل يوم الرفع بـ ${Math.round((today - pick) / DAY)} يوم` : "التاريخ بعد يوم الرفع");
+  if (!possible(pick)) { ai._dateImpossible = true; ai._dateConflict = true; }   // (17/12) بعد بكرة من يوم الرفع = انقرا غلط أكيد
+  if (!near(pick)) warn.push(today - pick > 0 ? `التاريخ قبل يوم الرفع بـ ${Math.round((today - pick) / DAY)} يوم` : `التاريخ ${isoOf(pick).split("-").reverse().join("/")} بعد يوم الرفع — مستحيل (الإجازة تبدأ يوم الكشف أو اللي بعده)`);
   if (visit != null && !fitsVisit(pick)) warn.push(`ما يطابق يوم الكشف من العمر (${isoOf(visit).split("-").reverse().join("/")})`);
   const iso = isoOf(pick);
   if (iso !== orig) {                                        // تغيّر عن قراءة الذكاء: نعدّل النهاية بنفس الطريقة
@@ -782,6 +795,27 @@ async function liveBackend(role) {
     aiEnabled: AI_ENABLED, // بدون مفتاح reCAPTCHA يشتغل لين يصير App Check إلزامي (2 نوفمبر 2026)
     async warmup() { try { await api.ensureAnon(); if (api.aiEnabled) await getModel(); } catch (e) { console.warn(e); } },
     extractTimeout: 45000,
+    /* (17/12) نسختين التاريخ (يمين/يسار) اختلفوا أو طلع تاريخ مستحيل → نعيد قراءة التاريخ والأيام بس، بموديل أقوى وبتفكير */
+    async rereadDates(blob) {
+      await getModel();
+      const S = AIref.Schema, K = ["start_en", "start_ar", "days_en", "days_ar"], pp = {}; K.forEach(k => pp[k] = S.string());
+      const cfg = { responseMimeType: "application/json", responseSchema: S.object({ properties: pp, propertyOrdering: K }), temperature: 0 };
+      const small = blob.type === "application/pdf" ? blob : await compressImage(blob, 1600, 0.88);
+      const parts = [`Saba Clinics printed "Sick Leave Report". Read ONLY these printed values, digit by digit, very carefully (6 vs 8, 3 vs 8, 1 vs 7, 0 vs 6 look alike in this font — zoom in mentally):
+- start_en: the date after "Starting from" on the LEFT (English) side, exactly as printed (DD-MM-YYYY).
+- start_ar: the date after "اعتباراً من" on the RIGHT (Arabic) side, exactly as printed.
+- days_en: the number inside "( N )" after "Sick Leave for" (left). days_ar: the number inside "( N )" on the right.
+Both copies are printed by the same system and should match; still report each one as you SEE it. Empty string if not visible.`, { inlineData: { data: await blobToBase64(small), mimeType: small.type || "image/jpeg" } }];
+      for (const [name, think] of [["gemini-3.5-flash", true], ["gemini-3.1-flash-lite", true], [AI_GEMMA, false]]) {
+        try {
+          const m = AIref.getGenerativeModel(aiInst, { model: name, generationConfig: think ? cfg : { ...cfg, thinkingConfig: { thinkingLevel: "MINIMAL" } } });
+          const r = await Promise.race([m.generateContent(parts), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 12000))]);
+          const o = JSON.parse(r.response.text());
+          if (o && (o.start_en || o.start_ar)) return { ...o, _model: name };
+        } catch (e) { console.warn("reread", name, e); }
+      }
+      return null;
+    },
     /* --- صفحة تجربة سرعة المسح (scan-test.html): كل الموديلات على نفس الصورة، بالطريقة الحالية والطريقة الخفيفة (أول بأول) --- */
     async benchScan(blob, type, onRow, opts = {}) {
       await getModel();
