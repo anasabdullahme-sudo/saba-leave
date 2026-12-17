@@ -31,7 +31,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.2.1";
+const VERSION = "3.3.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -211,6 +211,7 @@ async function sendWaOne(id) {
   // (7/12) «✅ أكّد للمراجع» من الاستفسارات: reqId = "ok:<id>" → رسالة للمراجع + يختفي الاستفسار من القائمة
   const okInq = String(o.reqId || "").startsWith("ok:"); if (okInq) o.reqId = o.reqId.slice(3);
   try {
+    if (AUTO_OFF && o.by !== "أنس (واتساب)") throw new Error("الإرسال من اللوحة موقّف — أنس يرسل بنفسه أو يقول للبوت");   // (3.3.0)
     const r = reqMem.get(o.reqId) || (await db.doc(`requests/${o.reqId}`).get()).data();   // (3.1.0) من الذاكرة
     if (!r) throw new Error("الطلب مو موجود");
     const num = toJidNumber(r.phone); if (!num) throw new Error("رقم جوال المراجع غير صحيح");
@@ -444,7 +445,11 @@ function startTrackSync() {
 }
 
 // المراجع اللي سأل عن طلبه: أول ما ينرفع نبشّره بنفسنا (بدل ما يرجع يسأل) — مرة وحدة بس
+// (3.3.0) أنس أوقف كل رسايل الواتساب التلقائية للمراجعين: البوت ما يرد لحاله ولا يبشّر ولا يذكّر — أنس يرسل بنفسه أو يقول للبوت يرسل
+// (يرجع يشتغل لو AUTO_REPLY=on في Railway)
+const AUTO_OFF = String(process.env.AUTO_REPLY || "off").toLowerCase() !== "on";
 async function notifyDone(ref, r) {
+  if (AUTO_OFF) return;
   if (!connected || !sock) return;
   const num = toJidNumber(r.phone); if (!num) return;
   await ref.update({ doneNotifiedAt: TS() });
@@ -1200,6 +1205,16 @@ async function onIncoming(m) {
   if (admin) {
     if (media) { askAdminFile(m); return; }
     if (now - (lastReply.get(jid + "#admin") || 0) > 10 * 60e3) { lastReply.set(jid + "#admin", now); await sock.sendMessage(jid, { text: "أنا معك 👋 تقدر:\n• ترسل ملف وأحطه في الموقع\n• ترد (تسحب) على استفسار مراجع وأوصله له\n• تصحّح أي شي سويته في القروب بالرد على رسالتي" }).catch(() => {}); }
+    return;
+  }
+  // (3.3.0) الرد الآلي موقّف: كل رسالة من مراجع تتحوّل لأنس بالخاص (مع حالة طلبه) — والبوت ما يرسل للمراجع ولا كلمة
+  if (AUTO_OFF && !team) {
+    if (relayOn()) {
+      const d = memFind(x => !isDupe(x) && normPhone(x.phone) === normPhone(senderPhone)).sort(byNewest)[0], r = d?.data();
+      await relayToAdmin({ m, jid, phone: senderPhone, name: m.pushName || "", text, media, reqId: d?.id || "",
+        note: r ? `📄 ${r.ref || ""} · ${r.patientName || ""}\n${stLine(r)}${r.status === "done" && sehaReady() ? "\n🔎 تبيني أتأكد من صحة؟ رد «ابحث في صحتي»" : ""}` : "📄 ما لقيت له طلب بجواله" })
+        .catch(e => log.warn({ err: String(e?.message || e) }, "تحويل مراجع (الرد الآلي موقّف)"));
+    }
     return;
   }
   const t = latin(text).toUpperCase();
