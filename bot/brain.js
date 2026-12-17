@@ -101,6 +101,22 @@ function vacBlock(iso) {
   // (3.0.0) يوم الرجوع محسوب بالكود (اليوم اللي بعد آخر يوم إجازة) — الذكاء ينقله زي ما هو وما يحسبه
   return (A.getBoard()?.vacations || []).filter(v => !v.end || v.end >= iso).map(v => { const d = A.docs().find(x => x.id === v.doctorId); const r = returnDay(d, v.end, A.isoPlus); return `${A.shortName(v.name)} (${v.doctorId}): إجازة ${v.start} → ${v.end ? "آخر يوم إجازة " + v.end + " (" + dayName(v.end) + ")" : "مفتوحة (حتى إشعار آخر)"}${r ? " — يرجع/يباشر " + dayName(r) + " " + r : ""}`; }).join("\n") || "—";
 }
+// (3.4.1) «إجازات» → القائمة من الجدول مباشرة (بدون الذكاء وبدون سؤال): كل إجازة من يوم كذا إلى يوم كذا + يوم الرجوع
+const VAC_STOP = new Set(["وش", "ايش", "مين", "من", "اللي", "الي", "في", "فى", "على", "عليه", "عليها", "عليهم", "كل", "الحاليه", "الحالية", "حاليا", "حاليه", "الحين", "اللحين", "والجايه", "الجايه", "والقادمه", "القادمه", "الدكاتره", "الدكاترة", "الاطباء", "الأطباء", "دكاتره", "اطباء", "هي", "ابي", "ابغى", "ابغا", "ابغي", "عطني", "ارسل", "لي", "قائمه", "قائمة", "و"]);
+export function isVacQuery(text) {
+  const t = String(text || "").replace(/[إأآ]/g, "ا").replace(/ى/g, "ي").replace(/[؟?!.،,]/g, " ").trim();
+  if (!t || t.length > 50 || !/اجاز/.test(t)) return false;
+  const left = t.split(/\s+/).filter(w => !VAC_STOP.has(w) && !/^(ال|بال|بـ?ال|ب)?اجاز(ات|ه|ة)$/.test(w));
+  return left.length === 0;
+}
+export function vacList(iso = A.nowR().iso) {
+  const y0 = iso.slice(0, 4), d = x => x ? `${dayName(x)} ${dmy(x)}${x.slice(0, 4) !== y0 ? "/" + x.slice(0, 4) : ""}` : "";
+  const vs = (A.getBoard()?.vacations || []).filter(v => v.start && (!v.end || v.end >= iso)).sort((a, b) => a.start.localeCompare(b.start));
+  if (!vs.length) return "ما فيه إجازات مسجّلة حالياً ولا جاية.";
+  const line = v => { const doc = A.docs().find(x => x.id === v.doctorId); const r = v.end ? returnDay(doc, v.end, A.isoPlus) : ""; return `• د. ${A.shortName(v.name)}: من ${d(v.start)}${v.end ? ` إلى ${d(v.end)}` : " — مفتوحة (حتى إشعار آخر)"}${r ? ` — الرجوع ${d(r)}` : ""}`; };
+  const now = vs.filter(v => v.start <= iso), soon = vs.filter(v => v.start > iso);
+  return [now.length ? `🏖️ في إجازة الحين:\n${now.map(line).join("\n")}` : "", soon.length ? `📅 إجازات جاية:\n${soon.map(line).join("\n")}` : ""].filter(Boolean).join("\n\n");
+}
 function todayBlock(iso) {
   const t = A.getToday(); if (!t || t.date !== iso) return "— ما فيه حالات اليوم";
   const nm = id => { const d = A.docs().find(x => x.id === id); return d ? `${A.shortName(d.name)} (${id})` : id; };
@@ -129,6 +145,7 @@ const RULES = `أنت مساعد أنس (مشرف عيادات سابا — فر
 
 (2.17.2) «جهّز لي رسالة …» (تغييرات الجمعة، تغييرات الأسبوع الجاي، دوام يوم، تعميم، تذكير، رد على المدير):
 - اكتب الرسالة كاملة جاهزة للنسخ في reply على طول — لا تقول «بجهّز» ولا «أبشر بجهزها» وتسكت. الطول هنا مو مشكلة.
+- (3.4.1) أي قائمة أو ذكر لإجازة طبيب: اكتب بدايتها ونهايتها دايماً («من السبت 26/12 إلى الخميس 31/12») + يوم الرجوع من «الإجازات» — لا تكتب «لين …» بس، ولا تسأل «تقصد الحالية والجاية؟».
 - خذ المعلومات من «التغييرات يوم يوم» و«الإجازات» و«الخطط» و«حالات اليوم» و«الجدول» و«قروب الشكاوي» (آخر رسايله) — لا تخترع. اكتب الرسالة بأسلوب رسمي مختصر (تحية سطر، بعدها النقاط: اليوم والتاريخ ← الطبيب ← التغيير)، واللي ما تأكدت منه قل لأنس تحت الرسالة.
 - لو أنس قال «عدّل/ضيف/شيل/غيّر …» بعد رسالة جهزتها → رجّع الرسالة كاملة بعد التعديل (مو الجزء المعدّل بس).
 - «أرسلها في القروب» بعد رسالة جاهزة → group_send: text = الرسالة كاملة كما هي.
@@ -295,6 +312,7 @@ export async function handle(m, text, { forwarded = false } = {}) {
   const q = ci.quotedMessage, quoted = (q?.conversation || q?.extendedTextMessage?.text || q?.imageMessage?.caption || "").trim();
   const user = (forwarded ? "[رسالة محوّلة من قروب الاستقبال]\n" : "") + (quoted ? `[يرد على: «${quoted.slice(0, 2500)}»]\n` : "") + text;
   // (2.19.0) جواب على سؤال جاهز (المدة، الرجوع من الإجازة) → بدون الذكاء
+  if (!forwarded && !quoted && isVacQuery(text)) { noteIn(user); const t = vacList(); await A.dmAdmin(t); return true; }
   if (!forwarded) {
     const pr = await AS.pre({ text, quoted, lastOut: lastModel() }).catch(e => { A.log.warn({ err: String(e?.message || e) }, "رد سؤال"); return null; });
     if (pr) { noteIn(user); await A.dmAdmin(pr.msg || "تمام."); return true; }

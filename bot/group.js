@@ -23,8 +23,26 @@ let groupJid = "";                       // نعرفه من اسم القروب 
 const subjects = new Map();             // jid → اسم القروب (كاش)
 let board = null, today = null, lastBoardAt = 0;         // نسخ محلية (onSnapshot)
 
+// (3.4.1) تصحيح لمرة وحدة من صورة الموارد البشرية (أنس 17/12): د. سحر محمد إجازتها 05/12 → 31/12 (كانت مسجّلة لين 02/01)
+// ما يغيّر شي إلا لو الإجازة نفسها للحين على التاريخ الغلط
+async function fixOnce() {
+  try {
+    await db.runTransaction(async tx => {
+      const ref = db.doc("board/bawadi"), prev = db.doc("board/bawadi_prev"), cur = (await tx.get(ref)).data(); if (!cur) return;
+      const v = (cur.vacations || []).find(x => x.id === "wsac7u2" && x.doctorId === "nsvukis" && x.start === "2026-12-05" && x.end === "2027-01-02");
+      if (!v) return;
+      const next = structuredClone(cur);
+      next.vacations.find(x => x.id === "wsac7u2").end = "2026-12-31";
+      next.log = [{ at: Date.now(), by: "البوت (أنس — تصحيح من صورة الموارد البشرية)", what: "إجازة د. سحر محمد: النهاية 31/12 (بدل 02/01)" }, ...(cur.log || [])].slice(0, 60);
+      next.updatedAt = Date.now(); next.updatedBy = "البوت";
+      tx.set(prev, { ...cur, savedAt: Date.now(), replacedBy: "تصحيح إجازة" }); tx.set(ref, next);
+      log.info("صححت نهاية إجازة د. سحر محمد → 2026-12-31");
+    });
+  } catch (e) { log.warn({ err: String(e?.message || e) }, "تصحيح إجازة سحر"); }
+}
 export function initGroup(opts) {
   ({ db, log, getSock, gemini, models } = opts);
+  setTimeout(fixOnce, 45000);
   initMenu({ log, docs, getBoard: () => board, getToday: () => today, nowR, isoPlus, shortName, hm, shiftsFor: shFor, restorePrev: () => restorePrev(true),   // (3.0.0) القائمة
     applyStatus: async (d, kind) => {
       const ev = { doctor_id: d.id, name: shortName(d.name), kind }, cx = { text: "", by: "أنس (القائمة)", rep: [], admin: true, confirmed: true };
