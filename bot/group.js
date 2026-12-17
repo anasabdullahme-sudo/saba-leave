@@ -1,6 +1,7 @@
 // قروب «For information saba 1»: البوت يقرأ رسايل الاستقبال عن الأطباء (وقف، فاضي، غائب، متأخر…)
 // ويحدّث صفحة أطباء البوادي + يطلع تنبيه في كروم. ما يكتب أي رد في القروب — بس ✅ على الرسالة اللي فهمها.
 import { FieldValue } from "firebase-admin/firestore";
+import { initChangelog, onBoard, onToday, onPlan, note as clNote, planWhat } from "./changelog.js";
 import { initBrain, handle as brainHandle, noteOut, bootFixes, setAssist } from "./brain.js";
 import { initShifts } from "./shifts.js";
 import { initPrep, prepApplied, prepList, scanHours } from "./prep.js";
@@ -65,14 +66,18 @@ export function initGroup(opts) {
   });
   admins = String(opts.admin || "").split(/[,\s]+/).map(p => latin(p).replace(/\D/g, "").replace(/^(00)?966/, "").replace(/^0/, "")).filter(p => /^5\d{8}$/.test(p));
   majed = latin(String(opts.majed || "")).replace(/\D/g, "").replace(/^(00)?966/, "").replace(/^0/, "");   // ماجد: نسأله بس عن رسايله اللي ما فهمناها
+  initChangelog({ log, docs: () => docs(), shortName });                       // (3.4.0) سجل التغييرات (أسبوعين)
   db.doc("board/bawadi").onSnapshot(d => {
+    const prevB = board;
     board = d.exists ? d.data() : null;
+    onBoard(prevB, board);
     // الأداة تقرا «حالات اليوم» كل 30 ثانية: نحط فيها وقت آخر تعديل للجدول عشان تعرف تحدّث الجدول على طول
     const at = board?.updatedAt || 0;
     if (at && at !== lastBoardAt) { lastBoardAt = at; db.doc("board/bawadi_today").set({ boardAt: at }, { merge: true }).catch(() => {}); }
   }, e => log.warn({ e: String(e) }, "board"));
   db.doc("bot/prefs").get().then(d => { if (d.exists && d.get("reports") === false) reportsOn = false; }).catch(() => {});
-  db.doc("board/bawadi_today").onSnapshot(d => { today = d.exists ? d.data() : null; }, e => log.warn({ e: String(e) }, "today"));
+  db.doc("board/bawadi_today").onSnapshot(d => { const prevT = today; today = d.exists ? d.data() : null; onToday(prevT, today); }, e => log.warn({ e: String(e) }, "today"));
+  { let prevP = null; db.doc("board/bawadi_plan").onSnapshot(d => { const cur = d.exists ? d.data() : { items: [] }; onPlan(prevP, cur); prevP = cur; }, e => log.warn({ e: String(e) }, "plan")); }   // (3.4.0)
   db.doc("bot/status").get().then(d => { groupJid = d.get("group")?.jid || ""; }).catch(() => {});
   setInterval(runScheduled, 30000);
   setInterval(resetExpired, 60000);
@@ -537,7 +542,45 @@ async function applyPlans() {
       await apply([{ kind: i.kind, doctor_id: i.doctorId, name: "", ...(ex ? { at_min: i.at_min ?? null, until_min: i.until_min ?? null } : { at_time: i.at_time, until_time: i.until_time }), delay_minutes: i.delay_minutes }], { text: "", by: (i.by || "القروب") + " (مجدول)", planned: true, exact: ex, confirmed: true });
     }
     if (due.length) log.info({ n: due.length }, "طبّقنا أحداث اليوم المجدولة");
-  } catch (e) { log.warn({ err: String(e?.message || e) }, "الأحداث المجدولة"); }
+    await midnightReport(t, due).catch(e => log.warn({ err: String(e?.message || e) }, "رسالة الساعة 12"));
+  } catch (e) { log.warn({ err: String(e?.message || e) }, "الأحداث المجدولة"); await dmAdmin(`⚠️ الساعة 12: ما قدرت أطبّق المحفوظ لليوم — ${String(e?.message || e).slice(0, 120)}`).catch(() => {}); }
+}
+// (3.4.0) الساعة 12 بالليل: وش تطبّق اليوم (المحفوظ من القروب/الخاص) + اللي يبدأ أو يخلص اليوم لحاله — رسالة وحدة لأنس
+async function midnightReport(t, due) {
+  const nm = id => { const d = docs().find(x => x.id === id); return d ? shortName(d.name) : ""; };
+  const L = [], bad = [];
+  for (const i of due || []) {
+    const n = nm(i.doctorId);
+    if (!n) { bad.push(`• طبيب مو موجود في الجدول (${i.doctorId}) — ما تطبّق: ${planWhat(i)}`); continue; }
+    if (i.kind === "remove_doctor") { L.push(`• د. ${n}: موعد شيله من الجدول — أرسلت لك تصويت تأكد`); continue; }
+    L.push(`• د. ${n}: ${planWhat(i)}`);
+    clNote({ day: t.iso, id: i.doctorId, name: n, what: `تطبّق الساعة 12: ${planWhat(i)}`, by: i.by || "" });
+  }
+  // (تحقق) الحالات المحفوظة لليوم فعلاً انحطت في حالات اليوم؟
+  try {
+    const td = (await db.doc("board/bawadi_today").get()).data() || {};
+    for (const i of (due || []).filter(i => i.kind !== "set_schedule" && i.kind !== "remove_doctor" && nm(i.doctorId))) {
+      const v = td.date === t.iso && (td.st || {})[i.doctorId], sch = (td.scheduled || []).some(s => s.key === i.doctorId);
+      if (!v && !sch) bad.push(`• د. ${nm(i.doctorId)}: ما لقيت «${planWhat(i)}» في حالات اليوم — شيّك عليها`);
+    }
+  } catch { /* */ }
+  const b = board || {}, mid = t.m <= 20;                                    // «يبدأ/يخلص اليوم» بس وقت الساعة 12 — مو كل ما البوت يعيد التشغيل
+  const auto = [];
+  if (mid) {
+  for (const v of b.vacations || []) {
+    if (v.start === t.iso) auto.push(`• د. ${shortName(v.name)}: تبدأ إجازته اليوم${v.end ? ` لين ${v.end.slice(8, 10)}/${v.end.slice(5, 7)}` : " (حتى إشعار آخر)"}`);
+    if (v.end && isoPlus(v.end, 1) === t.iso) auto.push(`• د. ${shortName(v.name)}: رجع من الإجازة اليوم`);
+  }
+  for (const d of docs()) if (d.tmp?.until && isoPlus(d.tmp.until, 1) === t.iso) auto.push(`• د. ${shortName(d.name)}: خلص الدوام المؤقت ورجع لدوامه`);
+  for (const x of b.awayDays || []) if (x.date === t.iso) auto.push(`• د. ${nm(x.doctorId) || x.doctorId}: اليوم في فرع ${x.branch}`);
+  }
+  if (!L.length && !bad.length && !auto.length) return;
+  const DN = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"][t.wd];
+  const parts = [`🕛 ${DN} ${t.iso.slice(8, 10)}/${t.iso.slice(5, 7)}`];
+  if (L.length) parts.push(`✅ طبّقت الحين:\n${L.join("\n")}`);
+  if (auto.length) parts.push(`📅 يبدأ/يخلص اليوم لحاله:\n${auto.join("\n")}`);
+  if (bad.length) parts.push(`⚠️ ما زبط:\n${bad.join("\n")}`);
+  await dmAdmin(parts.join("\n\n"));
 }
 let plansDay = "";
 async function resetExpired() {

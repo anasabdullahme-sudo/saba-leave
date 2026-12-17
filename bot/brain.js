@@ -6,6 +6,7 @@
 
 import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap } from "./week.js";
 import { ai, aiReady } from "./ai.js";
+import { block as changeLog } from "./changelog.js";
 import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName } from "./rules.js";
 let A = null;                                   // أدوات group.js (تنمرّر من initBrain)
 const chat = [];                                // آخر كلامنا {role: user|model, text, at}
@@ -226,7 +227,12 @@ async function callAI(system, contents, { models, temp = 0.3 } = {}) {   // (3.0
 }
 
 /* ---------- الرسالة من أنس ---------- */
-async function buildCtx() {
+// (3.4.0) الأطباء المذكورين في السؤال (أو آخر كلامنا) → سجلهم كامل (أسبوعين)
+function mentionedIds(text) {
+  const ws = A.norm(String(text || "")).split(/\s+/).map(w => w.replace(/^(د|ود|و|لد|ل)(?=[\u0600-\u06FF]{3})/, ""));
+  return A.docs().filter(d => nameKeys(d).some(k => ws.some(w => nameHit(w, k)))).map(d => d.id);
+}
+async function buildCtx(text = "") {
   const t = A.nowR(), tomorrow = A.isoPlus(t.iso, 1);
   const [planD, pdD, pcD, rmD] = await Promise.all([A.db.doc("board/bawadi_plan").get(), A.db.doc("bot/pending_doctors").get(), A.db.doc("bot/pending_clarify").get(), A.db.doc("bot/removed_doctors").get()]);
   const removed = (rmD.data()?.items || []).filter(x => Date.now() - x.at < 30 * 864e5);
@@ -245,7 +251,7 @@ async function buildCtx() {
 \n## آخر رسايل القروب (وش سوى البوت فيها)\n${groupBlock()}
 \n## أطباء انشالوا مؤخراً من الجدول (id | الاسم | القسم | متى | مين)\n${removed.map(x => `${x.doc.id} | ${A.shortName(x.doc.name)} | ${x.dep.name} | ${new Date(x.at).toLocaleString("en-GB", { timeZone: "Asia/Riyadh", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })} | ${x.by}`).join("\n") || "—"}
 \n## أيام في فروع ثانية (يوم واحد)\n${(A.getBoard()?.awayDays || []).filter(x => x.date >= t.iso).map(x => `${A.shortName(docOf(x.doctorId)?.name || x.doctorId)}: ${x.date} في ${x.branch}`).join("\n") || "—"}
-\n## اقتراح ينتظر موافقته\n${proposal ? proposal.summary : "—"}${AS ? AS.block() : ""}`;
+\n## اقتراح ينتظر موافقته\n${proposal ? proposal.summary : "—"}${changeLog(text ? (() => { const a = mentionedIds(text); return a.length ? a : mentionedIds(chat.slice(-4).map(x => x.text).join(" ")); })() : [], /(اسبوع|أسبوع|امس|أمس|قبل امس|الايام|الأيام|سجل|وش صار|ايش صار|شو صار|تغيير|تغييرات|متغيرات)/.test(text))}${AS ? AS.block() : ""}`;
   return { system, plans, pdocs, pclar };
 }
 // (3.0.0) قواعد ثابتة بعد الذكاء (rules.js)
@@ -295,7 +301,7 @@ export async function handle(m, text, { forwarded = false } = {}) {
     const dq = await durPre(text, quoted).catch(e => { A.log.warn({ err: String(e?.message || e) }, "رد المدة"); return null; });
     if (dq) { noteIn(user); await A.dmAdmin(dq); return true; }
   }
-  const { system, pdocs, pclar } = await buildCtx();
+  const { system, pdocs, pclar } = await buildCtx(user);
   const hist = chat.filter(x => Date.now() - x.at < 24 * 3600e3).slice(-16).map(x => ({ role: x.role, parts: [{ text: x.text }] }));
   while (hist.length && hist[0].role !== "user") hist.shift();
   const contents = []; for (const h of hist) { if (contents.length && contents[contents.length - 1].role === h.role) contents[contents.length - 1].parts[0].text += "\n" + h.parts[0].text; else contents.push(h); }

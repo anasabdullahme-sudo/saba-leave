@@ -15,6 +15,7 @@ import { initEcg, isEcgGroup, onGroup as ecgGroup, onTeamDM as ecgDM, panoHttp, 
 import { initPolls, onPoll, sendPoll, onPollVote } from "./polls.js";
 import { initLink, attachLink, linkOn, linkUp, linkJob, isOffline, takeQueue, waitingAlert, OPENED_RE, queueReminder, dueReminders, doneReminders, saveResult, getResult, updResult, linkVer, verAtLeast } from "./sehalink.js";
 import { MANASA_RE, parseManasa } from "./manasa.js";
+import { importStaff, staffAsk, staffCount } from "./staff.js";
 import { ai, aiReady, initAI, aiStats } from "./ai.js";
 import { wrapDb, readStats } from "./store.js";
 import { routeDb, migrateBoard } from "./route.js";
@@ -31,7 +32,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.3.0";
+const VERSION = "3.4.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1169,8 +1170,8 @@ async function onIncoming(m) {
   const msg = m.message || {};
   // تعديل رسالة، حذف، تفاعل (إيموجي على رسالة)… مو رسالة جديدة → نتجاهلها
   if (msg.protocolMessage || msg.editedMessage || msg.reactionMessage || msg.pollUpdateMessage || msg.keepInChatMessage) return;
-  const media = !!(msg.imageMessage || msg.documentMessage || msg.audioMessage || msg.videoMessage);
-  const text = (msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.documentMessage?.caption || "").trim();
+  const media = !!(msg.imageMessage || msg.documentMessage || msg.audioMessage || msg.videoMessage || msg.documentWithCaptionMessage);
+  const text = (msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.documentMessage?.caption || msg.documentWithCaptionMessage?.message?.documentMessage?.caption || "").trim();
   if (!text && !media && !msg.stickerMessage) return;
   const now = Date.now();
   // حماية من الحلقات (بوت ثاني يرد علينا): بالكثير 5 دفعات ردود خلال دقيقتين — الرسايل المتتالية أصلاً تتجمّع فوق
@@ -1190,6 +1191,19 @@ async function onIncoming(m) {
   if ((team === "anas" || isAdminPhone(senderPhone)) && text && !media) {
     if (await sehaResultReply(m, jid, text).catch(e => { log.warn({ err: String(e?.stack || e) }, "رد على نتيجة صحة"); return false; })) return;
     if (await manasaMsg(m, jid, text).catch(e => { log.warn({ err: String(e?.stack || e) }, "منصه"); return false; })) return;
+    const sa = staffAsk(text);                                                       // (3.4.0) «الرقم الوظيفي/جوال/ميلاد/بيانات د. فلان»
+    if (sa) { await sock.sendMessage(jid, { text: sa.text }, { quoted: m }).catch(() => {}); return; }
+  }
+  // (3.4.0) أنس أرسل شيت الموظفين (xlsx) → نحفظ بيانات الأطباء (على قرص Railway بس)
+  if ((team === "anas" || isAdminPhone(senderPhone)) && media) {
+    const dm = msg.documentMessage || msg.documentWithCaptionMessage?.message?.documentMessage;
+    if (dm && (/sheet|excel/i.test(dm.mimetype || "") || /\.xlsx$/i.test(dm.fileName || ""))) {
+      try {
+        const buf = await downloadMediaMessage({ ...m, message: msg.documentWithCaptionMessage?.message || msg }, "buffer", {}, { logger: log, reuploadRequest: sock.updateMediaMessage });
+        const r = await importStaff(buf);
+        if (r) { await sock.sendMessage(jid, { text: r.n ? `✅ حفظت بيانات ${r.n} طبيب (الرقم الوظيفي، الاسم، الجوال، تاريخ الميلاد)${r.skipped ? ` — وتركت ${r.skipped} مو أطباء/مختبر/أشعة` : ""}.\nاسألني مثل: «الرقم الوظيفي لعمرو الحادق» · «جوال د. خالد علام» · «بيانات هبة»` : "⚠️ الشيت ما فيه أطباء (Category = Doctors) — ما غيّرت شي." }, { quoted: m }).catch(() => {}); log.info({ n: r.n }, "بيانات الأطباء"); return; }
+      } catch (e) { log.warn({ err: String(e?.message || e) }, "شيت الموظفين"); }
+    }
   }
   if (team === "anas" || isAdminPhone(senderPhone)) { if (text && !media && await adminMenu(m, jid, text).catch(e => { log.warn({ err: String(e?.message || e) }, "قائمة أنس"); return false; })) return; }   // (2.25.0) هوية/ملف/جوال → تصويت
   // (2.18.4) أنس رد (سحب) على ملف/صورة أرسلها هو: «هذا امجد» → ربط الترخيص بالطبيب (بدل ما يروح للمساعد ويفهمه غلط)
@@ -1212,7 +1226,7 @@ async function onIncoming(m) {
     if (relayOn()) {
       const d = memFind(x => !isDupe(x) && normPhone(x.phone) === normPhone(senderPhone)).sort(byNewest)[0], r = d?.data();
       await relayToAdmin({ m, jid, phone: senderPhone, name: m.pushName || "", text, media, reqId: d?.id || "",
-        note: r ? `📄 ${r.ref || ""} · ${r.patientName || ""}\n${stLine(r)}${r.status === "done" && sehaReady() ? "\n🔎 تبيني أتأكد من صحة؟ رد «ابحث في صحتي»" : ""}` : "📄 ما لقيت له طلب بجواله" })
+        note: r ? `📄 ${r.ref || ""} · ${r.patientName || ""}${r.idNumber ? " · 🪪 " + r.idNumber : ""}\n${stLine(r)}${r.status === "done" && sehaReady() ? "\n🔎 تبيني أتأكد من صحة؟ رد «ابحث في صحتي»" : ""}` : "📄 ما لقيت له طلب بجواله" })
         .catch(e => log.warn({ err: String(e?.message || e) }, "تحويل مراجع (الرد الآلي موقّف)"));
     }
     return;
@@ -1288,7 +1302,7 @@ async function onIncoming(m) {
   if ((ageH > 24 || r.status === "done") && !it.social && relayOn() && !isAdminPhone(senderPhone)) {
     const ST = { pending: "بالانتظار (ما انرفع)", held: "معلّق", trash: "في المهملات", done: "انرفع على صحة" + (r.sehaRef ? " — " + r.sehaRef : "") + " (ينتظر اعتماد الطبيب)" };
     const age = ageH < 1 ? "أقل من ساعة" : ageH < 48 ? Math.round(ageH) + " ساعة" : Math.round(ageH / 24) + " أيام";
-    await relay({ ack: false, reqId: doc.id, note: `${r.status === "done" ? "📤" : "⏰"} طلب ${r.ref || ""} له ${age} — الحالة: ${ST[r.status] || r.status}${r.status === "held" && r.holdNote ? " (" + String(r.holdNote).slice(0, 80) + ")" : ""}${who}${r.status === "done" && sehaReady() ? "\n🔎 تبيني أتأكد من صحة؟ رد على هالرسالة بـ «ابحث في صحتي»" : ""}` }).catch(e => log.warn({ err: String(e?.message || e) }, "تحويل طلب قديم"));
+    await relay({ ack: false, reqId: doc.id, note: `${r.status === "done" ? "📤" : "⏰"} طلب ${r.ref || ""}${r.idNumber ? " · 🪪 " + r.idNumber : ""} له ${age} — الحالة: ${ST[r.status] || r.status}${r.status === "held" && r.holdNote ? " (" + String(r.holdNote).slice(0, 80) + ")" : ""}${who}${r.status === "done" && sehaReady() ? "\n🔎 تبيني أتأكد من صحة؟ رد على هالرسالة بـ «ابحث في صحتي»" : ""}` }).catch(e => log.warn({ err: String(e?.message || e) }, "تحويل طلب قديم"));
   }
   // (14/12) قائمة الاستفسارات في الموقع انشالت: طلب «تم الرفع» ما نعلّمه (كتابة بلا فايدة = قراءات في كل شاشة). المنتظر/المعلّق يظل يطلع فوق في قائمته
   const flag = () => r.status === "done" ? Promise.resolve() : doc.ref.update({ inquiryAt: TS(), inquiryCount: FieldValue.increment(1), inquiryText: (text || "📎 أرسل ملف/صورة").slice(0, 160) }).catch(() => {});
