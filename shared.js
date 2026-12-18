@@ -847,7 +847,7 @@ async function liveBackend(role) {
   // (3.5.0) القائمة الحيّة (Realtime Database): العنوان يكتبه البوت في public/rt (قراءة وحدة عند فتح اللوحة). ما فيه؟ نكمل على Firestore زي أول
   let LQ = null;
   // (مهلة ٦ ثواني: لو النت ضعيف أو المكتبة ما تحمّلت ما نأخّر القائمة — نكمل على Firestore لهالجلسة)
-  const lqReady = role !== "staff" ? Promise.resolve(null) : Promise.race([new Promise(r => setTimeout(() => r(null), 6000)), (async () => {
+  const lqReady = role !== "board" ? Promise.resolve(null) : Promise.race([new Promise(r => setTimeout(() => r(null), 6000)), (async () => {
     try {
       const d = await FS.getDoc(FS.doc(db, "public", "rt")); const url = d.exists() ? String(d.data().url || "") : "";
       if (!/^https:\/\/[a-z0-9-]+\.(firebaseio\.com|[a-z0-9-]+\.firebasedatabase\.app)$/.test(url)) return null;

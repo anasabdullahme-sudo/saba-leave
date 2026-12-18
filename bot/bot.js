@@ -35,7 +35,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.5.0";
+const VERSION = "3.5.1";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1865,7 +1865,7 @@ async function main() {
       const q = LAST_Q, bk = BACKUP?.state?.() || null, mir = MIRROR?.state?.() || MIRROR_ST || null;
       const alerts = [];
       if (q && q.read > 35000) alerts.push(`القراءات ${Math.round(q.read / 1000)} ألف (فوق حد أنس ٣٥ ألف)`);
-      if (bk && (bk.err || bk.ageH == null || bk.ageH > 30)) alerts.push("النسخة الاحتياطية: " + (bk.err || "ما انحفظت من " + (bk.ageH ?? "؟") + " ساعة"));
+      if (bk && process.uptime() > 20 * 60 && (bk.err || bk.ageH == null || bk.ageH > 30)) alerts.push("النسخة الاحتياطية: " + (bk.err || "ما انحفظت من " + (bk.ageH ?? "؟") + " ساعة"));
       if (mir && mir.url && !mir.ok) alerts.push("النسخة الحيّة واقفة: " + (mir.err || ""));
       if (mir && Object.values(mir.devs || {}).some(x => / bad[1-9]| fail[1-9]/.test(x))) alerts.push("لوحة لقت فرق بين النسختين");
       if (fails >= 3) alerts.push(`قراءة الصور فشلت ${fails} مرات ورا بعض`);
