@@ -51,7 +51,7 @@
     if (m.type === "SABA_QUEUE" && Array.isArray(m.items)) {
       if (!dOn()) chrome.storage.local.set({ sabaQueue: { at: Date.now(), items: m.items.slice(0, 200) } });
       else if (D?.mode === "live") { /* القائمة من الاتصال المباشر */ }
-      if (D && !dOn() && D.uid && Date.now() - (D.at || 0) < 45000) chrome.storage.local.set({ sabaBoardQ: { at: Date.now(), items: m.items.slice(0, 200) } });   // والمباشر واقف: يقارن قائمته بقائمة اللوحة (تأكد قبل التشغيل)
+      if (D && !dOn() && D.uid && !m.paused && Date.now() - (D.at || 0) < 45000) chrome.storage.local.set({ sabaBoardQ: { at: Date.now(), items: m.items.slice(0, 200) } });   // والمباشر واقف: يقارن قائمته بقائمة اللوحة (تأكد قبل التشغيل)
     }
     // اللوحة تقول: هذا الطلب انرفع من قبل → الأداة في صحة تنبّه الموظف
     if (m.type === "SABA_SEHA_DONE_DUP" && m.id) chrome.storage.local.set({ sabaDup: { id: m.id, ref: m.ref || "", by: m.by || "", doneAt: m.doneAt || 0, name: m.name || "", at: Date.now() } });
@@ -85,7 +85,8 @@
   }, 8000);
   // الطلب المفتوح في صحة بهالجهاز → اللوحة تحجزه («مفتوح عند فلان» عند الباقين)
   // (1.9.2) نرسل معه آخر حركة في صحة — اللوحة ترجّع القفل بس لو فيه حركة آخر 5 دقايق
-  const active = () => alive() && !dOn() && chrome.storage.local.get(["sabaReq", "sabaAct"], ({ sabaReq: r, sabaAct: a }) => { if (r?.id && isBoard() && Date.now() - (r.sentAt || 0) < 60 * 60000) post({ type: "SABA_ACTIVE", id: r.id, act: Math.max(a?.id === r.id ? a.at || 0 : 0, r.sentAt || 0) }); });
+  let imgId = ""; try { chrome.storage.local.get("sabaReqImg", d => { imgId = d?.sabaReqImg?.id || ""; }); } catch { /* */ }   // (1.16.1) رقم الطلب اللي صورته عندنا
+  const active = () => alive() && !dOn() && chrome.storage.local.get(["sabaReq", "sabaAct"], ({ sabaReq: r, sabaAct: a }) => { if (r?.id && isBoard() && Date.now() - (r.sentAt || 0) < 60 * 60000) post({ type: "SABA_ACTIVE", id: r.id, img: imgId === r.id, act: Math.max(a?.id === r.id ? a.at || 0 : 0, r.sentAt || 0) }); });   // img: عندنا صورته؟ (لا → اللوحة ترسلها حتى لو أرسلتها قبل شوي)
   // (1.9.2) اللوحة رفعت طلب (من الأداة أو من اللوحة) → نسجّله: الأداة ما تعرضه مرة ثانية إلا لو رجع للانتظار فعلاً
   listen(e => {
     if (e.source !== window || e.data?.type !== "SABA_DONE_MARK" || !e.data.id || !isBoard()) return;
@@ -166,6 +167,7 @@
     await chrome.storage.local.set({ sabaReqImg: { id: e.data.id, url: e.data.url, pdf: !!e.data.pdf, at: Date.now() } });
   });
   chrome.storage.onChanged.addListener((ch, area) => {
+    if (area === "local" && ch.sabaReqImg) imgId = ch.sabaReqImg.newValue?.id || "";
     if (area !== "local" || !ch.sabaReq || !alive()) return;
     if (!ch.sabaReq.newValue) chrome.storage.local.remove("sabaReqImg");   // انقفل الطلب/انرفع → نمسح الصورة من الجهاز
   });

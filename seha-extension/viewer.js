@@ -44,7 +44,7 @@ chrome.storage.local.get(["sabaReqImg", "sabaReq"], ({ sabaReqImg: x, sabaReq: r
   im.onload = () => { layout(); };
   im.src = x.url; wrap.append(im); m.append(wrap);
   // عجلة الماوس: تكبير/تصغير على مكان المؤشر
-  m.addEventListener("wheel", e => { if (!im.naturalWidth) return; e.preventDefault(); zoomAt(zoom * (e.deltaY < 0 ? STEP : 1 / STEP), e.clientX, e.clientY, true); }, { passive: false });
+  m.addEventListener("wheel", e => { if (!im.naturalWidth) return; e.preventDefault(); const dy = Math.max(-150, Math.min(150, e.deltaY)); zoomAt(zoom * Math.exp(-dy * (e.ctrlKey ? 0.012 : Math.log(STEP) / 100)), e.clientX, e.clientY, true); }, { passive: false });   // لفّة ماوس = ×1.3 · لوحة اللمس (قرصة) أنعم
   // سحب = تحريك · ضغطة بدون سحب = تكبير على مكان الضغطة (ولو مكبّر: ترجع الصورة كاملة)
   let d = null;
   wrap.addEventListener("pointerdown", e => { if (e.button !== 0) return; d = { x: e.clientX, y: e.clientY, sl: m.scrollLeft, st: m.scrollTop, moved: false }; wrap.setPointerCapture(e.pointerId); });

@@ -2136,8 +2136,8 @@ function renderExtHint() {
 }
 // صورة التقرير للإضافة (تطلع صغيرة داخل صحة + تنفتح كبيرة) — مرة لكل طلب
 let imgSent = { id: "", at: 0 };
-async function sendReqImg(id) {
-  if (imgSent.id === id && Date.now() - imgSent.at < 5 * 60000) return;
+async function sendReqImg(id, force) {                                   // force: الأداة (1.16.1+) تقول ما عندها صورته → نرسلها حتى لو أرسلناها قبل شوي (قفل الطلب وفتحه من جديد)
+  if (imgSent.id === id && Date.now() - imgSent.at < (force ? 8000 : 5 * 60000)) return;
   const x = S.pending.find(r => r.id === id) || S.held.find(r => r.id === id); if (!x?.imagePath) return;
   imgSent = { id, at: Date.now() };
   try {
@@ -2189,7 +2189,7 @@ function postQueue() {
   try {
     wakeCheck();
     if (!extVersion || !S.pending || S.liveErr || S.stale || !isLeader()) return;   // قائمة قديمة/مو من السيرفر → لا نرسلها                          // القائمة قديمة → الأداة تبيّن «القائمة مو محدّثة» بنفسها
-    window.postMessage({ type: "SABA_QUEUE", items: S.pending.map(x => ({ ...sehaPayload(x), sentAt: 0, lockedBy: openByOther(x) })) }, location.origin);
+    window.postMessage({ type: "SABA_QUEUE", paused: !!api.livePaused?.(), items: S.pending.map(x => ({ ...sehaPayload(x), sentAt: 0, lockedBy: openByOther(x) })) }, location.origin);   // paused: اللوحة نايمة (قائمتها قديمة) → الأداة ما تقارن بها
   } catch (err) { /* اللوحة لسى تحمّل */ }
 }
 $("#sehaDrawer").addEventListener("click", e => {
@@ -2245,7 +2245,7 @@ addEventListener("message", async e => {
   if (m.type === "SABA_FIX_REQ") handleExtFix(m);
   // الطلب المفتوح في صحة بهالجهاز (نبضة كل دقيقتين من الإضافة): نرجّع القفل لو اللوحة انفتحت من جديد — بس لو فيه حركة آخر 5 دقايق
   if (m.type === "SABA_ACTIVE" && m.id && liveReq(m.id)) {
-    (S.sentSeha ||= new Set()).add(m.id); sendReqImg(m.id); checkNotDone(m.id); syncSehaReqs(true);
+    (S.sentSeha ||= new Set()).add(m.id); sendReqImg(m.id, m.img === false); checkNotDone(m.id); syncSehaReqs(true);
     const fresh = !m.act || Date.now() - m.act < IDLE_MS;
     if (!myLocks.has(m.id) && fresh) { myLocks.set(m.id, { act: m.act || Date.now(), renew: 0 }); lockReq(m.id, "active"); }
   }

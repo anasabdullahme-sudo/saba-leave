@@ -264,6 +264,7 @@ function onAct(a) {
 const releaseT = new Map();
 function onReqChange(o, n) {
   // (1.16.1) صورة التقرير: لو اللوحة ما أرسلتها (تبويبها نايم/مقفول) نجيبها بنفسنا — حتى والاتصال المباشر واقف (قراءة وحدة لكل طلب، ما تغيّر شي)
+  if (o?.id !== n?.id) imgAt = { id: "", at: 0 };                    // طلب جديد/انفتح من جديد → نجيب صورته (كان لو قفلته وفتحته خلال ٥ دقايق ما تطلع صورته)
   if (n?.id && o?.id !== n.id && authed()) imgFor(n.id);
   if (!ready()) return;
   if (o?.id && o.id !== n?.id) {
@@ -402,11 +403,13 @@ async function onFix(m) {
 }
 
 /* ---------------- مقارنة هادية مع قائمة اللوحة (والاتصال المباشر واقف) ---------------- */
+// (1.16.1) ترتيب المفاتيح ما يهم: قائمة اللوحة تمر على تخزين كروم وهو يرتّب مفاتيح الكائنات أبجدياً (كان يطلّع «فرق» وهمي في account)
+const stable = v => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(i => [i, x[i]])) : x));
 export function diffQueues(mine, board) {
   const strip = ({ sentAt, lockedBy, ...r }) => r;
   const a = new Map(mine.map(x => [x.id, strip(x)])), b = new Map(board.map(x => [x.id, strip(x)]));
   const miss = [...b.keys()].filter(k => !a.has(k)).length, extra = [...a.keys()].filter(k => !b.has(k)).length, f = new Set();
-  for (const [k, x] of a) { const y = b.get(k); if (!y) continue; for (const key of new Set([...Object.keys(x), ...Object.keys(y)])) if (JSON.stringify(x[key] ?? "") !== JSON.stringify(y[key] ?? "")) f.add(key); }
+  for (const [k, x] of a) { const y = b.get(k); if (!y) continue; for (const key of new Set([...Object.keys(x), ...Object.keys(y)])) if (stable(x[key] ?? "") !== stable(y[key] ?? "")) f.add(key); }
   return { same: !miss && !extra && !f.size, text: `ناقص ${miss} · زايد ${extra} · خانات ${[...f].slice(0, 6).join(",") || "0"} · من ${b.size}` };
 }
 let cmpT = null;

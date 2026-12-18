@@ -307,6 +307,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 });
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== "local") return;
+  if (ch.sabaReq && !ch.sabaReq.newValue) chrome.storage.local.remove("sabaReqImg");   // (1.16.1) انقفل الطلب → صورة تقريره تنمسح من الجهاز حتى لو اللوحة مقفولة (كان الجسر في صفحة اللوحة هو اللي يمسحها)
   const out = {}; for (const k of Object.keys(ch)) if (DIRECT_KEYS.has(k) || k.startsWith("sabaDone_")) out[k] = ch[k];
   if (!Object.keys(out).length) return;
   ensureDirect().then(on => { if (on) chrome.runtime.sendMessage({ sdCh: out }).catch(() => {}); });
