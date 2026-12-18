@@ -263,6 +263,8 @@ function onAct(a) {
 }
 const releaseT = new Map();
 function onReqChange(o, n) {
+  // (1.16.1) صورة التقرير: لو اللوحة ما أرسلتها (تبويبها نايم/مقفول) نجيبها بنفسنا — حتى والاتصال المباشر واقف (قراءة وحدة لكل طلب، ما تغيّر شي)
+  if (n?.id && o?.id !== n.id && authed()) imgFor(n.id);
   if (!ready()) return;
   if (o?.id && o.id !== n?.id) {
     clearTimeout(releaseT.get(o.id));
@@ -277,7 +279,6 @@ function onReqChange(o, n) {
   if (n?.id && o?.id !== n.id) {
     clearTimeout(releaseT.get(n.id));
     if (!myLocks.has(n.id) && now() - (n.sentAt || 0) < 60 * 60000) { myLocks.set(n.id, { act: now(), renew: 0 }); lockReq(n.id, "active"); }
-    imgFor(n.id);
   }
 }
 // بيانات الطلب المفتوح تعدّلت (من اللوحة أو المريض) → نحدّثها في الأداة
@@ -307,8 +308,9 @@ async function imgFor(id) {
     const again = await st.get(["sabaReq"]);
     if (again.sabaReq?.id !== id || (await rpc("imgId")) === id) return;
     await st.set({ sabaReqImg: { id, url, pdf: /^data:application\/pdf/i.test(url), at: now() } });
-  } catch (e) { imgAt = { id: "", at: 0 }; console.warn("img", e); }
+  } catch (e) { imgAt = { id: "", at: 0 }; console.warn("img", e); if (!imgRetry.has(id)) { imgRetry.add(id); setTimeout(() => imgFor(id), 8000); } }
 }
+const imgRetry = new Set();
 
 /* ---------------- «تم الرفع» (صندوق صادر: يتكرر لين ينحفظ — وما ينحفظ مرتين) ---------------- */
 let doneBusy = false;
@@ -488,6 +490,7 @@ onAuthStateChanged(auth, u => {
   if (!u) { closeRt(); S.docs = new Map(); needAuth(); sync(); return; }
   if (rtUrl) openRt(rtUrl);
   loadBranches(); tick();
+  if (curReq?.id) setTimeout(() => { if (curReq?.id && authed()) imgFor(curReq.id); }, 3000);
 });
 setInterval(() => { if (!S.user || !rtUrl) needAuth(); else loadBranches(); }, 60000);
 resync();
