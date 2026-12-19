@@ -1294,12 +1294,13 @@ export async function bootFixes() {
 // كل حالة: نص (و«يرد على» لو فيه) + المتوقّع. النتيجة تنحفظ في board/bawadi_selftest (بدون بيانات مراجعين) وسطر واحد لأنس.
 function selfCases() {
   const t = A.nowR(), D = n => A.isoPlus(t.iso, n), wd = w => D(((w - t.wd + 7) % 7) || 7), WDA = ["الاحد", "الاثنين", "الثلاثاء", "الاربعاء", "الخميس", "الجمعه", "السبت"];
+  const awayNow = nm => { const d = A.docs().find(x => A.norm(x.name).includes(A.norm(nm))); return !!d && (A.getBoard()?.vacations || []).some(v => v.doctorId === d.id && v.start <= t.iso && (!v.end || v.end >= t.iso)); };
   const R6Q = `✅ قريت رسالة #R6Q  Majed:\n«سابا 1\nمن غدا الثلاثاء ستكون عيادة الطب العام كالاتي :\nد.مجدي نصيف ٩-٥\nد.سارة الشوربجي ١٢م-٨م\nد.اكرامي الشرقاوي من ٥-١\nد.اشرف السنجيدي من ١ص-٩ص»\n\nاللي سويته:\n📅 د. مجدي نصيف — بكرة: دوامه من 9ص إلى 5م\n📅 د. سارة الجارحي — بكرة: دوامه من 12م إلى 8م\n📅 د. أكرامي الشرقاوي — بكرة: دوامه من 5م إلى 1ص\n📅 د. أشرف السنجيدي — بكرة: دوامه من 1ص إلى 9ص`;
   return [
     { q: "اكرا وقف", all: [{ doc: "كرامي", type: "status", kind: ["stop"], date: D(0) }] },
     { q: "اكرامي وقف استقبال", all: [{ doc: "كرامي", type: "status", kind: ["stop"] }] },
     { q: "وقف استقبال نشوى الساعه ٨ بالليل", all: [{ doc: "نشوى", type: "status", kind: ["stop"], at: "20:00" }] },
-    { q: "رشا مواعيد بس", all: [{ doc: "الوزيري", type: "status", kind: ["appointments_only"] }] },
+    { q: "رشا مواعيد بس", all: [{ doc: "الوزيري", type: "status", kind: ["appointments_only"] }], orAsk: ["الوزيري", "الفيشاوي"] },   // (3.5.2) فيه رشا ثانية (الجلدية) → «مين تقصد» صح
     { q: "الوزري زحمه مره", all: [{ doc: "الوزيري", type: "status", kind: ["busy"] }] },
     { q: "منال مو جايه اليوم", all: [{ doc: "منال", type: "status", kind: ["absent_today"], date: D(0) }] },
     { q: "دكتوره رشا مش جايه النهارده", all: [{ doc: "الوزيري", type: "status", kind: ["absent_today"], date: D(0) }] },
@@ -1308,7 +1309,7 @@ function selfCases() {
     { q: "الشرقاوي من ٢٣ الى ٢٥ يرجع ٢٦", all: [{ doc: "كرامي", type: "vacation", start: "2026-11-23", end: "2026-11-25" }], until: "2026-11-23" },
     { q: "اجازة مجد العدواني من 23 ل 28", all: [{ doc: "مجد العدواني", type: "vacation", start: "2026-11-23", end: "2026-11-28" }], until: "2026-11-23" },
     { q: "عليا وكريم شديد اجازه 23 الى 27", all: [{ doc: "علياء", type: "vacation", start: "2026-11-23", end: "2026-11-27" }, { doc: "كريم شديد", type: "vacation", start: "2026-11-23", end: "2026-11-27" }], until: "2026-11-23" },
-    { q: "دوام مجدي بكرة من 9 الصبح لين 5 العصر", all: [{ doc: "مجدي", type: "status", kind: ["starts_at"], date: D(1), from: "09:00", until: "17:00" }] },
+    { q: "دوام مجدي بكرة من 9 الصبح لين 5 العصر", all: [{ doc: "مجدي", type: "status", kind: ["starts_at"], date: D(1), from: "09:00", until: "17:00" }], noop: "مجدي" },
     { q: "سارة الشوربجي دوامها ثابت ١٢م-٨م", all: [{ doc: "سارة الجارحي", type: "schedule", from: "12:00", until: "20:00" }] },
     { q: "الدوامات هذي بتكون ثابته للايام القادمه", quoted: R6Q, all: [
       { doc: "مجدي", type: "schedule", from: "09:00", until: "17:00" }, { doc: "سارة الجارحي", type: "schedule", from: "12:00", until: "20:00" },
@@ -1317,19 +1318,19 @@ function selfCases() {
     { q: "مجدي اجازه بكره واكرامي يغطي عنه من ٩ الصبح لين ٥ العصر", all: [{ doc: "كرامي", type: "status", kind: ["starts_at"], date: D(1), from: "09:00", until: "17:00" }], any: [{ doc: "مجدي", type: "status", kind: ["absent_today"], date: D(1) }, { doc: "مجدي", type: "vacation", start: D(1) }] },
     { q: "اشرف السنجيدي الخميس الجاي من ٥ العصر لين ١ بالليل", all: [{ doc: "السنجيدي", type: "status", kind: ["starts_at"], date: wd(4), from: "17:00", until: "01:00" }] },
     { q: "ولاء طلعت", any: [{ doc: "ولاء", type: "status", kind: ["absent_today", "leaves_at"] }] },
-    { q: "الغي حالة نشوى ورجعها لجدولها", all: [{ doc: "نشوى", type: "status", kind: ["clear"] }] },
+    { q: "الغي حالة نشوى ورجعها لجدولها", all: [{ doc: "نشوى", type: "status", kind: ["clear"] }], noop: "نشوى" },   // (3.5.2) ما عندها حالة اليوم = ما فيه شي ينلغي → صح
     { q: "عبدالحليم موجود", all: [{ doc: "عبدالحليم", type: "status", kind: ["present"] }] },
     { q: "نيرمين بكرا تبدا ١٠ الصبح لين ٢ الظهر", all: [{ doc: "نيرمين", type: "status", kind: ["starts_at"], date: D(1), from: "10:00", until: "14:00" }] },
-    { q: "اسامه يوسف السبت مايجي", all: [{ doc: "أسامة", type: "status", kind: ["absent_today"], date: wd(6) }] },
-    { q: "منال دوامها صار من ٨ الصبح لين ٤ العصر كل يوم", all: [{ doc: "منال", type: "schedule", from: "08:00", until: "16:00" }] },
-    { q: "[رسالة محوّلة من قروب الاستقبال]\nد.مجدي نصيف بكره ٩ص-٥م", all: [{ doc: "مجدي", type: "status", kind: ["starts_at"], date: D(1), from: "09:00", until: "17:00" }] },
+    { q: "اسامه يوسف السبت مايجي", all: [{ doc: "أسامة", type: "status", kind: ["absent_today"], date: t.wd === 6 ? [D(0), D(7)] : wd(6) }] },   // (3.5.2) لو اليوم سبت: اليوم أو السبت الجاي
+    { q: "منال دوامها صار من ٨ الصبح لين ٤ العصر كل يوم", all: [{ doc: "منال", type: "schedule", from: "08:00", until: "16:00" }], noop: "منال" },   // (3.5.2) دوامها المسجّل نفسه → «ما يحتاج تغيير» صح
+    { q: "[رسالة محوّلة من قروب الاستقبال]\nد.مجدي نصيف بكره ٩ص-٥م", all: [{ doc: "مجدي", type: "status", kind: ["starts_at"], date: D(1), from: "09:00", until: "17:00" }], noop: "مجدي" },
     // (2.19.0) فترتين + مؤقت + «بداية من»
     { q: "د سحر دوامها ثابت من 9 am الى 1 pm و من 5 pm الى 9 pm", all: [{ doc: "سحر", type: "schedule", shifts: [["09:00", "13:00"], ["17:00", "21:00"]] }] },
     { q: "د سحر شفتين من ١٠ ص الى ١ م ومن ٥ م الى ٩:٣٠ ثابت", all: [{ doc: "سحر", type: "schedule", shifts: [["10:00", "13:00"], ["17:00", "21:30"]] }] },
     // (2.19.5) رد على سؤال رجوع: تغيير زميل ثابت — مو «لين يرجع» الطبيب الراجع
     { q: "1\nسحر شفتين من ١١ ص - ٢م والشفت الثاني من ٥:٣٠ م - ١٠:٣٠ م ثابت", quoted: `🔙 د. عبدالصمد العشيري يرجع بكرة ${WDA[(t.wd + 1) % 7]} من الإجازة  #B9\n1️⃣ شفته الطبيعي: 2م – 10م\n2️⃣ شفت ثاني — اكتبه لي\n\nومعه في الأطفال:\n• سحر محمد: 2م – 10م\nيكونون نفس شفتهم؟ رد «نفس» أو اكتب التغييرات.`, all: [{ doc: "سحر", type: "schedule", shifts: [["11:00", "14:00"], ["17:30", "22:30"]], noBack: true }] },
     { q: "منال من ٨ الصبح لين ٤ العصر لمدة اسبوع", all: [{ doc: "منال", type: "schedule", from: "08:00", until: "16:00", endIn: D(6) }] },
-    { q: "د ساره من 5 pm الى 1 am لين يرجع اكرامي", all: [{ doc: "سارة الجارحي", type: "schedule", from: "17:00", until: "01:00", back: "كرامي" }] },
+    { q: "د ساره من 5 pm الى 1 am لين يرجع اكرامي", all: [{ doc: "سارة الجارحي", type: "schedule", from: "17:00", until: "01:00", ...(awayNow("كرامي") ? { back: "كرامي" } : {}) }] },   // (3.5.2) الربط برجوع أكرامي بس لو هو في إجازة الحين (الكود يشيله لو مو غايب)
     { q: `بداية من يوم ${WDA[(t.wd + 2) % 7 === 5 ? 6 : (t.wd + 2) % 7]}\nد ساره من 5 pm الى 1 am`, all: [{ doc: "سارة الجارحي", type: "schedule", from: "17:00", until: "01:00", startIn: wd((t.wd + 2) % 7 === 5 ? 6 : (t.wd + 2) % 7) }] },
     { q: "جهز لي رساله التغييرات ليوم الجمعه وتغييرات الاسبوع القادم", draft: true },
     { q: "جهز لي رساله بدوام الجمعه", draft: true },
@@ -1349,7 +1350,7 @@ function hitSpec(a, sp) {
   const d = A.docs().find(x => A.norm(x.name).includes(A.norm(sp.doc)) || (x.aliases || []).some(y => A.norm(y).includes(A.norm(sp.doc))));
   if (!d || a.doctor_id !== d.id || a.type !== sp.type) return false;
   if (sp.kind && !sp.kind.includes(a.kind)) return false;
-  if (sp.date && (a.date || A.nowR().iso) !== sp.date) return false;
+  if (sp.date && ![].concat(sp.date).includes(a.date || A.nowR().iso)) return false;
   if (sp.start && a.start_date !== sp.start) return false;
   if (sp.end && a.end_date !== sp.end) return false;
   if (sp.from && toMin(a.from) !== toMin(sp.from)) return false;
@@ -1378,7 +1379,9 @@ export async function selfTest(version) {
       if (fix) { const fa = weekActs(prepActs(fix, c.q, c.quoted || ""), c.q); if (fa.filter(a => check(a)).length < acts.filter(a => check(a)).length || !fa.some(a => check(a))) { out = fix; acts = fa; } }
     }
     const good = acts.filter(a => !check(a));
-    const ok = !out ? false : c.answer ? !acts.length && String(out.reply || "").length > 15 && !/أفعال|افعال|actions|تقصد/.test(out.reply || "") : c.draft ? !acts.length && String(out.reply || "").length > 120 && /\d{1,2}[\/-]\d{1,2}|الجمعة|الجمعه/.test(out.reply || "") : c.none ? !acts.length : (c.all || []).every(sp => good.some(a => hitSpec(a, sp))) && (!c.any || c.any.some(sp => good.some(a => hitSpec(a, sp))));
+    const ok = !out ? false : c.answer ? !acts.length && String(out.reply || "").length > 15 && !/أفعال|افعال|actions|تقصد/.test(out.reply || "") : c.draft ? !acts.length && String(out.reply || "").length > 120 && /\d{1,2}[\/-]\d{1,2}|الجمعة|الجمعه/.test(out.reply || "") : c.none ? !acts.length : ((c.all || []).every(sp => good.some(a => hitSpec(a, sp))) && (!c.any || c.any.some(sp => good.some(a => hitSpec(a, sp)))))
+      || (!acts.length && !!c.noop && A.norm(out.understood || "").includes(A.norm(c.noop)) && /نفس|اصلا|ما يحتاج|مسجل|ما فيه حال|مو مسجل|بدون تغيير/.test(A.norm(out.understood || "")))        // (3.5.2) فهم صح بس الجدول أصلاً كذا
+      || (!acts.length && !!c.orAsk && c.orAsk.every(nm => A.norm((out.understood || "") + " " + (out.reply || "")).includes(A.norm(nm))));   // (3.5.2) الاسم ينطبق على طبيبين وسأل «مين تقصد»
     res.push({ q: c.q.slice(0, 160), ok, understood: String(out?.understood || "").slice(0, 300), got: good.map(describe).join(" | ").slice(0, 400), bad: acts.filter(a => check(a)).map(a => check(a)).join(" | ").slice(0, 300), model: out?.__model || "" });
     await sleep(6000);                                                        // بهدوء — حدود Gemini المجانية
   }

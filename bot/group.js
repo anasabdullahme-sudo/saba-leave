@@ -890,6 +890,8 @@ function sameAsDm(text) {
 }
 const SHIFT_END = /(انته[يت]|خلص|خلصت)\s+(دوامه|دوامها|الدوام|دوام|شفته|شفتها)|(دوامه|دوامها|شفته|شفتها)\s+(انتهي|انتهت|خلص|خلصت)/;
 const NEXT_WEEK = /الاسبوع\s+(القادم|الجاي|المقبل|الي بعده|اللي بعده)/;
+const STOP_W = /(^|\s)و?(وقف|وقفوا|وقفو|اوقف|اوقفوا|وقفي)(\s|$)/, NO_STOP = /(^|\s)(ما|لا|مو|مش|بدون)\s+(وقف|توقف|توقفوا|توقفون|يوقف)/;
+const PLURAL_FREE = /(^|\s)و?(فاضيين|فاضين|فاضيات)(\s|$)/;
 const NOBODY_IN = /(^|\s)(لحد|لا احد|لااحد|محد|ما احد|ماحد)\s+يدخل|(^|\s)لا\s+(تدخلوا|تدخلون|تدخلو)/;
 const DEPT_ST = [[/وقف(وا)?\s+(ال)?انتظار|مواعيد فقط|فقط مواعيد|بس مواعيد/, "appointments_only"], [/فاضي|فاضيه|دخلوا|حولوا/, "free"], [/وقف|لحد يدخل|محد يدخل|لا احد يدخل/, "stop"], [/زحمه|انتظار/, "busy"]];
 const STATUS_W = /وقف|فاضي|فاضيه|دخلوا|حولوا|غير متواجد|مو موجود|موجود|متواجد|انتظار|مواعيد|تاخر|متاخر|اجاز|يعتذر|دوام|يباشر|رجع|خلص|انته/;
@@ -974,6 +976,20 @@ function quietFix(evs, text, quoted, at = Date.now()) {
     }
     // ٥) إجازة بدون بداية = من اليوم
     for (const e of out) if (e.kind === "vacation" && !/^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") && who(e)) { e.start_date = t.iso; keep.assumed.push(`إجازة د. ${e.name} تبدأ من اليوم`); }
+    // ٥-ب) (3.5.2) «د.فلان وقف عنده ١٠ انتظار» = وقف استقبال (الانتظار هو السبب) — الذكاء كان يكتبها «عنده انتظار»
+    {
+      const lines = String(text).split(/\n+/).map(norm).filter(Boolean);
+      for (const e of out) {
+        if (e.kind !== "busy") continue; const d = who(e); if (!d) continue;
+        const first = norm(shortName(d.name)).split(" ")[0], ln = out.length === 1 ? n : (lines.find(l => l.includes(first)) || "");
+        if (STOP_W.test(ln) && !NO_STOP.test(ln)) { e.kind = "stop"; keep.assumed.push(`د. ${shortName(d.name)}: «وقف» = وقف استقبال (السبب: عنده انتظار)`); }
+      }
+    }
+    // ٥-ج) (3.5.2) صفة بالجمع بعد أكثر من اسم («وجدان وعلياء موجودين وفاضيين») تنطبق على الكل
+    if (PLURAL_FREE.test(n) && out.length >= 2 && out.every(e => who(e) && ["free", "present"].includes(e.kind)) && out.some(e => e.kind === "present")) {
+      for (const e of out) e.kind = "free";
+      keep.assumed.push("«فاضيين» = " + out.map(e => "د. " + shortName(who(e).name)).join(" و ") + " كلهم فاضيين");
+    }
     // ٦) الذكاء «مو متأكد» بس كل الأحداث لأطباء معروفين وكاملة → نطبّق بدون سؤال (ونكتب لأنس وش افترضنا). اسم ينطبق على أكثر من طبيب → استطلاع «مين تقصد»
     if (keep.unclear && !keep.hard && out.length) {
       for (const e of out) if (e.doctor_id && e.name && !matchDoctor(e.name, e.dept) && nameCandidates(e.name, docs(), norm).length >= 2) e.doctor_id = "";

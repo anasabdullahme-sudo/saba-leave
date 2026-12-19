@@ -722,7 +722,7 @@ ${AI_KEYS.join(", ")}, document_kind, quality.`;
 export const LQ_VERSION = "3.5.2";
 export const LQ_FIELDS = ["status", "openedBy", "holdReason", "branch", "type", "patientName", "idNumber", "leaveStart", "leaveEnd", "visitDate", "sehaRef", "reopenN"];
 export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.now, timers = { set: (f, ms) => setTimeout(f, ms), clear: clearTimeout, every: (f, ms) => setInterval(f, ms), stop: clearInterval }, STALE = 150000, WAIT = 4000, log = () => {} }) {
-  const S = { boot: false, wake: false, fsOff: false, recheck: null, every: null, modeCbs: new Set(), cfg: null, hb: 0, restart: 0, bot: null, q: null, qAt: 0, mode: "", cb: null, onErr: null, fsUn: null, fsList: null, fsAt: 0, fsFresh: false, seen: new Set(), first: true, rtErr: "", ok: 0, bad: 0, fail: 0, last: "", diagAt: 0, un: [], tick: null, wait: null, cmp: null, botCbs: new Set() };
+  const S = { boot: false, wake: false, fsOff: false, recheck: null, every: null, modeCbs: new Set(), cfg: null, hb: 0, restart: 0, bot: null, q: null, qAt: 0, mode: "", cb: null, onErr: null, fsUn: null, fsList: null, fsAt: 0, fsFresh: false, seen: new Set(), first: true, rtErr: "", ok: 0, bad: 0, fail: 0, last: "", runs: 0, sched: 0, skip: "", diagAt: 0, un: [], tick: null, wait: null, cmp: null, botCbs: new Set() };
   const over = new Map();                                                   // تعديل محلي لين توصل النسخة (id → { patch | null=انشال, at })
   const sNow = () => now() + (rt.offset?.() || 0);
   const fresh = () => !!S.hb && sNow() - S.hb < (S.restart && sNow() - S.restart < 300000 ? 300000 : STALE);
@@ -778,23 +778,28 @@ export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.no
     const diff = []; for (const [k, x] of a) { const y = b.get(k); if (!y) continue; for (const f of LQ_FIELDS) if ((x[f] ?? "") !== (y[f] ?? "")) { diff.push(f); break; } }
     return miss || extra || diff.length ? `ناقص ${miss} · زايد ${extra} · مختلف ${diff.length}${diff.length ? " (" + [...new Set(diff)].slice(0, 4).join(",") + ")" : ""} · من ${a.size}` : "";
   }
+  // (3.5.2) ليش ما قارنّا؟ سطر قصير (أرقام بس) يروح مع تقرير الجهاز لين تنجح أول مقارنة — عشان نعرف السبب بدون ما نفتح جهاز الموظف
+  //  م=الوضع · q=عدد النسخة (- ما وصلت) · fs=عدد Firestore (c من الكاش · z نايمة) · hb=عمر نبض البوت بالثواني · r=مقارنات اشتغلت/انجدولت
+  const why = () => `م${S.mode || "-"} q${S.q === null ? "-" : Object.keys(S.q).length} fs${S.fsList ? S.fsList.length : "-"}${S.fsFresh ? "" : "c"}${S.fsOff ? "z" : ""} hb${S.hb ? Math.round((sNow() - S.hb) / 1000) : "-"} r${S.runs}/${S.sched}${S.skip ? " " + S.skip : ""}${S.rtErr ? " e:" + S.rtErr.slice(0, 40) : ""}`;
   function shadow() {
-    if (!canCmp()) return;
-    timers.clear(S.cmp); timers.clear(S.recheck);
+    if (!canCmp()) { S.skip = "مو جاهز"; return; }
+    timers.clear(S.cmp); timers.clear(S.recheck); S.sched++;
     S.cmp = timers.set(() => {
-      if (!canCmp() || now() - S.fsAt < 5000 || now() - S.qAt < 5000) return;   // لسى فيه تغييرات جاية → المرة الجاية
-      if (!diffNow()) { S.ok++; report(false); return; }
+      S.runs++;
+      if (!canCmp() || now() - S.fsAt < 5000 || now() - S.qAt < 5000) { S.skip = !canCmp() ? "مو جاهز٢" : "تغييرات جاية"; return; }   // لسى فيه تغييرات جاية → المرة الجاية
+      S.skip = "";
+      if (!diffNow()) { S.ok++; report(S.ok === 1); return; }                 // أول نجاح ينرسل على طول
       S.recheck = timers.set(() => {                                             // فيه فرق: ننتظر ٢٠ث ونتأكد إنه ثابت
         if (!canCmp() || now() - S.fsAt < 5000 || now() - S.qAt < 5000) return;
         const d = diffNow();
-        if (d) { S.bad++; S.last = d; report(true); } else { S.ok++; report(false); }
+        if (d) { S.bad++; S.last = d; report(true); } else { S.ok++; report(S.ok === 1); }
       }, 20000);
     }, 6000);
   }
   function report(force) {
     if (!devId || !S.cfg || (!force && now() - S.diagAt < 5 * 60000)) return;
     S.diagAt = now();
-    rt.set("diag/" + devId, { at: { ".sv": "timestamp" }, ok: S.ok, bad: S.bad, fail: S.fail, mode: S.mode || "fs", v: String(version).slice(0, 20), last: String(S.last || "").slice(0, 300) }).catch(() => {});
+    rt.set("diag/" + devId, { at: { ".sv": "timestamp" }, ok: S.ok, bad: S.bad, fail: S.fail, mode: S.mode || "fs", v: String(version).slice(0, 20), last: String(S.last || (S.ok ? "" : why())).slice(0, 300) }).catch(() => {});
   }
   function open() {
     const err = what => e => { S.rtErr = what + ":" + String(e?.code || e?.message || e).slice(0, 60); log("rt", S.rtErr); settle("err"); };
@@ -804,7 +809,7 @@ export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.no
       settle("hb"); }, err("meta")));
     S.un.push(rt.on("q", v => { S.q = v || {}; S.qAt = now(); if (S.mode === "rtdb") emit(); else { settle("q"); shadow(); } }, err("q")));
     S.tick = timers.every(() => { settle("tick"); if (S.mode === "rtdb" && over.size) emit(); }, 20000);
-    S.every = timers.every(() => shadow(), 5 * 60000);
+    S.every = timers.every(() => { shadow(); if (!S.ok && S.cb) report(false); }, 5 * 60000);   // ما نجحت ولا مقارنة للحين → نرسل «ليش» كل ٥ دقايق
   }
   return {
     watch(cb, onErr) {
@@ -831,7 +836,7 @@ export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.no
     },
     onMode(cb) { S.modeCbs.add(cb); return () => S.modeCbs.delete(cb); },
     mode: () => S.mode, botLive: () => S.mode === "rtdb" && fresh(), raw: () => rt.raw || {},
-    state: () => ({ mode: S.mode, cfg: S.cfg?.queue || "", fresh: fresh(), n: S.q ? Object.keys(S.q).length : -1, ok: S.ok, bad: S.bad, fail: S.fail, last: S.last, err: S.rtErr }),
+    state: () => ({ mode: S.mode, cfg: S.cfg?.queue || "", fresh: fresh(), n: S.q ? Object.keys(S.q).length : -1, ok: S.ok, bad: S.bad, fail: S.fail, last: S.last, err: S.rtErr, why: why() }),
     close() { S.un.splice(0).forEach(u => { try { u(); } catch {} }); timers.stop(S.tick); timers.stop(S.every); stopFs(); S.cb = null; },
   };
 }
