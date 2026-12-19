@@ -797,7 +797,7 @@ export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.no
     }, 6000);
   }
   function report(force) {
-    if (!devId || !S.cfg || (!force && now() - S.diagAt < 5 * 60000)) return;
+    if (!devId || !S.cfg || (!force && now() - S.diagAt < 4.5 * 60000)) return;   // ٤.٥ دقيقة (مو ٥): عشان تقرير الخمس دقايق الدوري ما ينحجب بفرق ثانية
     S.diagAt = now();
     rt.set("diag/" + devId, { at: { ".sv": "timestamp" }, ok: S.ok, bad: S.bad, fail: S.fail, mode: S.mode || "fs", v: String(version).slice(0, 20), last: String(S.last || (S.ok ? "" : why())).slice(0, 300) }).catch(() => {});
   }
