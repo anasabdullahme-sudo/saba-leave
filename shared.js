@@ -722,7 +722,7 @@ ${AI_KEYS.join(", ")}, document_kind, quality.`;
 export const LQ_VERSION = "3.5.2";
 export const LQ_FIELDS = ["status", "openedBy", "holdReason", "branch", "type", "patientName", "idNumber", "leaveStart", "leaveEnd", "visitDate", "sehaRef", "reopenN"];
 export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.now, timers = { set: (f, ms) => setTimeout(f, ms), clear: clearTimeout, every: (f, ms) => setInterval(f, ms), stop: clearInterval }, STALE = 150000, WAIT = 4000, log = () => {} }) {
-  const S = { boot: false, wake: false, fsOff: false, recheck: null, every: null, modeCbs: new Set(), cfg: null, hb: 0, restart: 0, bot: null, q: null, qAt: 0, mode: "", cb: null, onErr: null, fsUn: null, fsList: null, fsAt: 0, fsFresh: false, seen: new Set(), first: true, rtErr: "", ok: 0, bad: 0, fail: 0, last: "", runs: 0, sched: 0, skip: "", diagAt: 0, un: [], tick: null, wait: null, cmp: null, botCbs: new Set() };
+  const S = { boot: false, wake: false, fsOff: false, recheck: null, every: null, modeCbs: new Set(), cfg: null, hb: 0, restart: 0, bot: null, q: null, qAt: 0, mode: "", cb: null, onErr: null, fsUn: null, fsList: null, fsAt: 0, fsFresh: false, seen: new Set(), first: true, rtErr: "", ok: 0, bad: 0, fail: 0, last: "", runs: 0, sched: 0, skip: "", fsN: 0, fsOkN: 0, pN: 0, rN: 0, bits: "", cmpAt: 0, cbErr: "", diagAt: 0, un: [], tick: null, wait: null, cmp: null, botCbs: new Set() };
   const over = new Map();                                                   // تعديل محلي لين توصل النسخة (id → { patch | null=انشال, at })
   const sNow = () => now() + (rt.offset?.() || 0);
   const fresh = () => !!S.hb && sNow() - S.hb < (S.restart && sNow() - S.restart < 300000 ? 300000 : STALE);
@@ -750,8 +750,9 @@ export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.no
   function startFs() {
     if (S.fsUn) return;
     S.fsUn = fsWatch((list, added, meta = {}) => {
-      S.fsList = list; S.fsAt = now(); S.fsFresh = !meta.fromCache;
-      if (S.mode === "fs" && S.cb) { list.forEach(x => S.seen.add(x.id)); S.first = false; S.cb(list, added, { ...meta, live: "fs" }); }
+      S.fsList = list; S.fsAt = now(); S.fsFresh = !meta.fromCache; S.fsN++; if (S.fsFresh) S.fsOkN++;
+      // (19/12) خطأ في رسم اللوحة ما يوقف المقارنة — ونسجّله في سطر التشخيص
+      if (S.mode === "fs" && S.cb) { list.forEach(x => S.seen.add(x.id)); S.first = false; try { S.cb(list, added, { ...meta, live: "fs" }); } catch (e) { S.cbErr = String(e?.message || e).replace(/[\u0600-\u06FF]{3,}/g, "…").slice(0, 60); console.error(e); } }
       shadow();
     }, e => { if (S.mode === "fs") S.onErr?.(e); });
   }
@@ -780,12 +781,14 @@ export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.no
   }
   // (3.5.2) ليش ما قارنّا؟ سطر قصير (أرقام بس) يروح مع تقرير الجهاز لين تنجح أول مقارنة — عشان نعرف السبب بدون ما نفتح جهاز الموظف
   //  م=الوضع · q=عدد النسخة (- ما وصلت) · fs=عدد Firestore (c من الكاش · z نايمة) · hb=عمر نبض البوت بالثواني · r=مقارنات اشتغلت/انجدولت
-  const why = () => `م${S.mode || "-"} q${S.q === null ? "-" : Object.keys(S.q).length} fs${S.fsList ? S.fsList.length : "-"}${S.fsFresh ? "" : "c"}${S.fsOff ? "z" : ""} hb${S.hb ? Math.round((sNow() - S.hb) / 1000) : "-"} r${S.runs}/${S.sched}${S.skip ? " " + S.skip : ""}${S.rtErr ? " e:" + S.rtErr.slice(0, 40) : ""}`;
+  const why = () => `م${S.mode || "-"} q${S.q === null ? "-" : Object.keys(S.q).length} fs${S.fsList ? S.fsList.length : "-"}${S.fsFresh ? "" : "c"}${S.fsOff ? "z" : ""} hb${S.hb ? Math.round((sNow() - S.hb) / 1000) : "-"} r${S.runs}/${S.sched}${S.skip ? " " + S.skip : ""} s${S.fsOkN}/${S.fsN} p${S.rN}/${S.pN} x${S.bits || "-"}${S.rtErr ? " e:" + S.rtErr.slice(0, 40) : ""}${S.cbErr ? " cb:" + S.cbErr : ""}`;
+  //  s=لقطات Firestore من السيرفر/الكل · p=مرات صحت/نامت · x=آخر فحص واللوحة صاحية: [وضع fs، النسخة وصلت، Firestore من السيرفر، صاحية، فيه قائمة، النبض جديد]
   function shadow() {
+    if (!S.fsOff) S.bits = [S.mode === "fs", S.q !== null, S.fsFresh, !S.fsOff, !!S.fsList, hbNow()].map(b => (b ? 1 : 0)).join("");
     if (!canCmp()) { S.skip = "مو جاهز"; return; }
     timers.clear(S.cmp); timers.clear(S.recheck); S.sched++;
     S.cmp = timers.set(() => {
-      S.runs++;
+      S.runs++; S.cmpAt = now();
       if (!canCmp() || now() - S.fsAt < 5000 || now() - S.qAt < 5000) { S.skip = !canCmp() ? "مو جاهز٢" : "تغييرات جاية"; return; }   // لسى فيه تغييرات جاية → المرة الجاية
       S.skip = "";
       if (!diffNow()) { S.ok++; report(S.ok === 1); return; }                 // أول نجاح ينرسل على طول
@@ -806,7 +809,9 @@ export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.no
     S.un.push(rt.on("cfg", v => { S.cfg = v || {}; S.rtErr = ""; settle("cfg"); }, err("cfg")));
     S.un.push(rt.on("meta", v => { S.hb = +v?.hb || 0; S.restart = +v?.restart || 0; S.bot = v?.bot || null; for (const f of S.botCbs) { try { f(S.bot, S.hb); } catch {} }
       if (S.wake && S.mode === "rtdb" && fresh()) { S.wake = false; S.boot = false; timers.clear(S.wait); emit(); }
-      settle("hb"); }, err("meta")));
+      settle("hb");
+      if (S.mode === "fs" && now() - S.cmpAt > 5 * 60000) shadow();           // (19/12) النبض كمان يشغّل المقارنة — كان لو وصل بعد قائمة Firestore ما أحد يرجع يقارن
+    }, err("meta")));
     S.un.push(rt.on("q", v => { S.q = v || {}; S.qAt = now(); if (S.mode === "rtdb") emit(); else { settle("q"); shadow(); } }, err("q")));
     S.tick = timers.every(() => { settle("tick"); if (S.mode === "rtdb" && over.size) emit(); }, 20000);
     S.every = timers.every(() => { shadow(); if (!S.ok && S.cb) report(false); }, 5 * 60000);   // ما نجحت ولا مقارنة للحين → نرسل «ليش» كل ٥ دقايق
@@ -825,10 +830,10 @@ export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.no
     local(id, patch) { if (S.mode !== "rtdb") return; over.set(id, { patch, at: now() }); emit(); },
     watchBot(cb) { S.botCbs.add(cb); if (S.bot) cb(S.bot, S.hb); return () => S.botCbs.delete(cb); },
     /** (3.5.2) اللوحة نامت (محد استخدم الجهاز ١٠ دقايق): مستمع Firestore واقف → ما نقارن */
-    paused() { S.fsOff = true; S.fsFresh = false; timers.clear(S.cmp); timers.clear(S.recheck); },
+    paused() { S.fsOff = true; S.fsFresh = false; S.pN++; timers.clear(S.cmp); timers.clear(S.recheck); },
     /** اللوحة صحت: على النسخة الحيّة نطلّع القائمة فوراً (اللوحة تنتظر قائمة «من السيرفر» عشان ترسلها للأداة). النبض قديم (الجهاز كان نايم)؟ ننتظره ٤ ثواني قبل ما نرجع Firestore */
     resumed() {
-      S.fsOff = false;
+      S.fsOff = false; S.rN++;
       if (!S.cb || S.mode !== "rtdb") return;
       if (fresh()) { emit(); return; }
       S.wake = true; S.boot = true; timers.clear(S.wait);
