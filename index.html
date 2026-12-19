@@ -227,6 +227,11 @@ form{padding:18px}
 .tr-item .act{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
 .tr-item .act a,.wa-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border-radius:12px;font-weight:600;font-size:15px;text-decoration:none}
 .wa-btn{background:#25D366;color:#fff;height:52px;width:100%;max-width:340px;font-size:16px;margin-top:10px}
+/* (19/12) زر التقييم */
+.rate{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
+.rate p{margin:0 0 10px;font-weight:700;font-size:16.5px;color:var(--ink)}
+.rate-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:52px;width:100%;max-width:340px;padding:0 16px;border-radius:12px;font-weight:700;font-size:16px;text-decoration:none;background:#FBBC04;color:#0B2B47}
+.tr-item .rate-line{font-weight:700;color:var(--ink);font-size:14.5px;margin-top:2px}
 .tr-empty{margin-top:14px;padding:14px;border-radius:14px;background:#FFF7E8;color:#7A5200;line-height:1.7;font-size:14.5px}
 #bootErr{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:50;background:#fff;border:1px solid #F3C98B;border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,55,101,.18);color:#7A5200;font-size:14px;line-height:1.7;max-width:520px;margin:0 auto}
 #bootErr b{color:#003765;font-size:15px}
@@ -991,7 +996,7 @@ $("#form").addEventListener("submit", async e => {
     clearTimeout(slow);
     $("#refTxt").textContent = ref;
     rememberMe(latinDigits(fd.idNumber), normPhone(fd.phone));
-    setDone(false); reset("sDone"); showDoneWa(ref);
+    setDone(false); reset("sDone"); showDoneRate();
   } catch (err) {
     if (err?.code === "duplicate") return showDuplicate();
     console.error(err);
@@ -1009,6 +1014,7 @@ const WA_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentCo
 let botWaP = null;
 // (19/12) أنس: بدون استفسارات واتساب من صفحة المراجع — انشال زر «استفسر واتساب» من «وصل طلبك» ومن «حالة طلبي» (البوت يرسل طلب التعديل بس). وما عاد نقرأ رقم البوت (قراءة أقل لكل مراجع).
 const botWa = async () => "";
+const RATE_URL = "https://g.page/r/Cej5BJ0-5tIVEBM/review", RATE_TXT = "الإجازة علينا… والنجوم عليك ⭐😉";
 const waLink = (wa, ref) => `https://wa.me/${wa}?text=${encodeURIComponent(`السلام عليكم، أبي أستفسر عن إجازتي\nرقم الطلب: ${ref}`)}`;
 const LS_ME = "saba_me";
 const rememberMe = (id, phone) => { try { localStorage.setItem(LS_ME, JSON.stringify({ id, phone })); } catch {} };
@@ -1044,7 +1050,7 @@ $("#trForm").addEventListener("submit", async e => {
       $("#trRes").innerHTML = `<div class="tr-empty">ما لقينا طلب بهذي البيانات.<br>• تأكد إن رقم الهوية والجوال نفس اللي كتبتها في الطلب.<br>• إذا أرسلت الطلب قبل دقائق، انتظر شوي وحاول مرة ثانية.<br>• إذا ما زال ما يطلع، كلّم استقبال الفرع.</div>`;
       return;
     }
-    const wa = await botWa();
+    const wa = await botWa(); let rated = false;
     $("#trRes").innerHTML = list.map(x => {
       const dates = x.type === "attendance" ? (x.visitDate || x.leaveStart) : [x.leaveStart, x.leaveEnd].filter(Boolean).join(" ← ");
       let st, cls, extra = "";
@@ -1052,13 +1058,15 @@ $("#trForm").addEventListener("submit", async e => {
       else if (x.state === "held" && x.fix) { st = "✏️ يحتاج تعديل بسيط منك"; cls = "fix"; extra = "فريق الموظفين يحتاج تصحيح بعض البيانات قبل الرفع."; }
       else if (x.state === "held") { st = "⏳ قيد المراجعة"; cls = "wait"; extra = "فريق الموظفين يراجع طلبك."; }
       else { st = "⏳ بالانتظار"; cls = "wait"; extra = "وصلنا طلبك، وبيرفعه فريق الموظفين على منصة صحة."; }
+      const rate = x.state === "done" && !rated; if (rate) rated = true;
       const acts = [
+        rate ? `<a href="${RATE_URL}" target="_blank" rel="noopener" style="background:#FBBC04;color:#0B2B47;font-weight:700">⭐ قيّمنا على قوقل</a>` : "",
         x.state === "held" && x.fix ? `<a class="btn-primary" style="background:var(--blue);color:#fff" href="./?fix=${encodeURIComponent(x.fix)}">عدّل طلبك الحين</a>` : "",
         wa && x.ref ? `<a href="${waLink(wa, x.ref)}" target="_blank" rel="noopener" style="background:#25D366;color:#fff">${WA_ICON} استفسر واتساب</a>` : "",
       ].join("");
       return `<div class="tr-item"><div class="st ${cls}">${st}</div>
         <div class="meta">${typeName(x.type)}${dates ? ` · <span class="ltr">${dates.replace(/[<>&]/g, "")}</span>` : ""}<br>رقم الطلب: <span class="ltr">${String(x.ref || "").replace(/[<>&]/g, "")}</span>${x.createdAt ? ` · أرسلته ${fmtDay(x.createdAt)}` : ""}${x.state === "done" && x.doneAt ? ` · انرفع ${fmtDay(x.doneAt)}` : ""}<br>${extra}</div>
-        ${acts ? `<div class="act">${acts}</div>` : ""}</div>`;
+        ${rate ? `<div class="rate-line">${RATE_TXT}</div>` : ""}${acts ? `<div class="act">${acts}</div>` : ""}</div>`;
     }).join("");
   } catch (err) {
     console.error(err);
@@ -1068,12 +1076,8 @@ $("#trForm").addEventListener("submit", async e => {
 // رابط مباشر: ?track
 if (new URLSearchParams(location.search).has("track")) openTrack(true);
 
-// زر «استفسر واتساب» في صفحة «وصل طلبك»
-async function showDoneWa(ref) {
-  $("#doneWa").innerHTML = "";
-  const wa = await botWa(); if (!wa || !ref) return;
-  $("#doneWa").innerHTML = `<a class="wa-btn" href="${waLink(wa, ref)}" target="_blank" rel="noopener">${WA_ICON} استفسر عن طلبك واتساب</a><p style="margin:8px 0 0;font-size:13px;color:var(--muted)">احفظ الرقم، وأرسل له متى ما بغيت تعرف حالة طلبك.</p>`;
-}
+// (19/12) زر التقييم (طلب أنس): رابط واحد لكل الفروع — يطلع في «وصل طلبك» وفي «حالة طلبي» لما تنرفع الإجازة. (زر «استفسر واتساب» انشال)
+function showDoneRate() { $("#doneWa").innerHTML = `<div class="rate"><p>${RATE_TXT}</p><a class="rate-btn" href="${RATE_URL}" target="_blank" rel="noopener">⭐ قيّمنا على قوقل</a></div>`; }
 const DONE_TXT = { h: $("#sDone h2").textContent, p: $("#sDone p").innerHTML };
 function setDone(dup) {
   $("#doneWa").innerHTML = "";
