@@ -4,15 +4,20 @@
 <meta charset="utf-8">
 <title>إعدادات الأداة</title>
 <style>
-  body { font-family: system-ui, "Segoe UI", Tahoma, sans-serif; margin: 48px auto; max-width: 520px; padding: 0 16px; color: #1d1d1f; }   /* (1.15.0) تنفتح في تبويب — النافذة الصغيرة كانت ترمش */
-  h1 { font-size: 16px; margin: 0 0 6px; }
-  p { font-size: 13px; color: #555; margin: 0 0 12px; line-height: 1.6; }
-  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-  input { width: 100%; box-sizing: border-box; padding: 8px 10px; font-size: 14px; border: 1px solid #c8c8cc; border-radius: 8px; direction: ltr; }
-  .row { display: flex; gap: 8px; margin-top: 10px; }
-  button { padding: 7px 14px; font-size: 13px; border-radius: 8px; border: 1px solid #c8c8cc; background: #fff; cursor: pointer; }
-  button.main { background: #4B2FB0; color: #fff; border-color: #4B2FB0; }
-  #st { margin-top: 14px; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: #f2f2f5; }
+  /* (1.17.0) الشكل الجديد (أزرق سابا فاتح) */
+  @font-face { font-family: "Alexandria"; font-weight: 100 900; font-style: normal; font-display: swap; src: url(fonts/alexandria-arabic.woff2) format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+  @font-face { font-family: "Alexandria"; font-weight: 100 900; font-style: normal; font-display: swap; src: url(fonts/alexandria-latin.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212, U+2215; }
+  html { background: #F5FAFE; }
+  body { font-family: "Alexandria", system-ui, "Segoe UI", Tahoma, sans-serif; margin: 48px auto; max-width: 520px; padding: 22px; color: #003765; background: #fff; border: 2px solid #003765; border-radius: 16px; }   /* (1.15.0) تنفتح في تبويب — النافذة الصغيرة كانت ترمش */
+  h1 { font-size: 17px; font-weight: 800; margin: 0 0 8px; }
+  p { font-size: 13px; color: #3F5B78; margin: 0 0 14px; line-height: 1.8; }
+  label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; font-size: 14px; border: 2px solid #003765; border-radius: 10px; direction: ltr; }
+  input:focus { outline: 3px solid #A8DDF5; outline-offset: 1px; }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  button { padding: 9px 16px; font: 700 13px inherit; font-family: inherit; border-radius: 10px; border: 2px solid #003765; background: #fff; color: #003765; cursor: pointer; }
+  button.main { background: #0074BD; color: #fff; }
+  #st { margin-top: 14px; font-size: 13px; padding: 9px 11px; border-radius: 10px; background: #E3F3FC; color: #003765; line-height: 1.7; }
 </style>
 </head>
 <body>

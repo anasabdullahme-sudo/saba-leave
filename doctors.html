@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#F3FAFE">
+<meta name="theme-color" content="#0074BD">
 <title>أطباء البوادي | موظفين</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
-  --navy:#003765; --blue:#0082D4; --sky:#00A6E2; --sky-2:#7FD0F0; --ice:#EAF6FC; --ice-2:#F5FBFE;
-  --ink:#0B2B47; --muted:#5B7690; --line:#DCEBF4; --white:#fff; --red:#E5383B; --amber:#B86E00; --ok:#0E9F6E;
-  --shadow:0 1px 2px rgba(0,55,101,.05),0 14px 36px -16px rgba(0,55,101,.22);
+  /* (20/12) الشكل الجديد «أزرق سابا فاتح» */
+  --navy:#003765; --blue:#0074BD; --sky:#0074BD; --sky-2:#A8DDF5; --ice:#E3F3FC; --ice-2:#F5FAFE;
+  --ink:#003765; --muted:#3F5B78; --line:#C8D9E6; --white:#fff; --red:#D92D31; --amber:#B86E00; --ok:#0B7A55;
+  --shadow:none;
 }
 *{box-sizing:border-box;margin:0}
 body{font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;min-height:100vh;
@@ -143,6 +144,67 @@ td .sub.tmp{color:#b45309}
 .gate{max-width:420px;margin:12vh auto;text-align:center;display:grid;gap:14px}
 .gate h1{font-size:22px;color:var(--navy)}
 .gate input{height:48px;border:1.5px solid var(--line);border-radius:12px;padding:0 14px;font-size:15px}
+
+/* ================= (20/12) الشكل الجديد «أزرق سابا فاتح» — شكل بس ================= */
+body{font-family:"Alexandria",system-ui,"Segoe UI",Tahoma,sans-serif;background:var(--ice-2);line-height:1.55}
+:focus-visible{outline:3px solid var(--sky-2);outline-offset:2px}
+.bar{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom:2px solid var(--navy)}
+.brand b{font-weight:800}
+.pill-btn{border:2px solid var(--navy);border-radius:10px;font-weight:700}
+.pill-btn:hover{border-color:var(--navy);background:var(--ice)}
+.pill-btn.on{background:var(--blue);border-color:var(--navy)}
+.clock b{font-size:40px;font-weight:800;letter-spacing:0;line-height:1.2}
+.search input{border:2px solid var(--navy);border-radius:12px}
+.seg{border:0;border-radius:0;padding:0;gap:6px;background:none}
+.seg button{border:2px solid var(--navy);border-radius:10px;background:#fff;color:var(--navy);font-weight:700}
+.seg button.on{background:var(--blue);color:#fff}
+.panel{border:2px solid var(--navy);border-radius:16px;box-shadow:none}
+.ph h2{font-weight:800}
+.ph .n{background:var(--navy);color:#fff;border-radius:8px;font-size:13.5px}
+.ph .act{color:#005A94}
+/* «متواجدين الآن»: رأس أزرق برقم كبير، وكل قسم مربع */
+#dash>section.panel{padding:0;overflow:hidden}
+#dash>section.panel>.ph:first-child{margin:0;padding:12px 18px;gap:12px;background:var(--blue);border-bottom:2px solid var(--navy)}
+#dash>section.panel>.ph:first-child h2{color:#fff;font-size:22px}
+#nowN{order:-1;background:none;color:#fff;padding:0;font-size:46px;font-weight:800;line-height:1.1}
+.live{background:#fff;box-shadow:0 0 0 4px rgba(255,255,255,.3)}
+#nowList{padding:14px 16px 6px}
+#soonWrap{padding:0 16px 14px}
+#soonWrap .ph{margin:8px 0 10px!important;padding:8px 12px;border:2px solid var(--navy);border-radius:10px;background:var(--sky-2)}
+#dash>div>section.panel:first-child{padding:0;overflow:hidden}
+#dash>div>section.panel:first-child>.ph{margin:0;padding:12px 16px;background:var(--navy);color:#fff}
+#dash>div>section.panel:first-child>.ph h2{color:#fff}
+#dash>div>section.panel:first-child>.ph .n{background:#fff;color:var(--navy)}
+#dash>div>section.panel:first-child>.ph .act{color:var(--sky-2)}
+#vacList{padding:6px 16px 12px}
+.dg{border:2px solid var(--navy);border-radius:12px}
+.dgh{background:var(--ice);border-bottom:2px solid var(--navy)}
+.dgh b{font-weight:800}
+.dgh i{border-radius:6px}
+.dr{border-top:1px solid var(--line)}
+.dr .n{font-weight:700}
+.dr .e{font-weight:800}
+.doc{border:2px solid var(--navy);border-radius:12px;background:#fff}
+.tag{border-radius:6px}
+.grp{border:2px solid var(--navy);border-radius:14px;box-shadow:none}
+.gh{background:var(--ice);border-bottom:2px solid var(--navy)}
+.gh b{font-weight:800}
+.mini{border:2px solid var(--navy);border-radius:8px;color:var(--navy);font-weight:700}
+.mini:hover{border-color:var(--navy);background:var(--ice)}
+th{color:var(--navy);font-weight:700}
+td{border-top:1px solid var(--line)}
+td.nm{font-weight:700}
+.modal .box,.box{border:2px solid var(--navy);border-radius:16px;box-shadow:none}
+.box h3{font-weight:800}
+.f input,.f select,.f textarea{border:2px solid var(--navy)}
+.days label{border:2px solid var(--navy);border-radius:8px}
+.btn{border:2px solid var(--navy);border-radius:12px;font-weight:700}
+.btn-p{background:var(--blue)}
+.btn-g{background:#fff}
+.dal{border:2px solid var(--navy);box-shadow:none}
+.dal span,.dal>button{color:var(--muted)}
+.toast{border-radius:12px}
+.gate input{border:2px solid var(--navy)}
 </style>
 </head>
 <body>

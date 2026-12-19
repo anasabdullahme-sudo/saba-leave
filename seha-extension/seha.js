@@ -657,6 +657,7 @@
 
   // ---------- اللوحة العائمة (Shadow DOM حتى ما تتأثر بتصميم صحة) ----------
   if (TOP) document.getElementById("saba-seha-host")?.remove();            // نسخة قديمة من الأداة قبل التحديث التلقائي
+  if (TOP) { try { globalThis.sabaFont?.(); } catch {} }                       // (1.17.0) خط الأداة — لو ما تحمّل تبقى خطوط الجهاز
   const host = document.createElement("div"); host.id = "saba-seha-host";
   host.style.cssText = "position:fixed;left:12px;top:56px;z-index:2147483646";                 // (1.15.0) فوق يسار (تحت شريط صحة) — كانت تحت يسار وتغطي زر الوصول
   const root = host.attachShadow({ mode: "open" });
@@ -674,87 +675,108 @@
   try { new ResizeObserver(() => alertArea && dodge()).observe(host); } catch {}
   root.innerHTML = `
   <style>
+    /* (1.17.0) الشكل الجديد «أزرق سابا فاتح»: أزرق #0074BD، كحلي #003765 للخطوط والحدود، سماوي #A8DDF5، وخط Alexandria (من ملفات الأداة) */
     :host{all:initial}
-    *{box-sizing:border-box;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif}
-    .p{direction:rtl;width:350px;max-height:calc(100vh - 130px);display:flex;flex-direction:column;background:rgba(255,255,255,.78);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#0B1F3A;border:1px solid rgba(255,255,255,.9);border-radius:20px;box-shadow:0 20px 50px -18px rgba(30,58,138,.45),0 0 0 1px rgba(148,163,184,.25);overflow:hidden}
-    .h{display:flex;align-items:center;gap:8px;padding:10px 14px;background:rgba(255,255,255,.55);color:#0B1F3A;border-bottom:1px solid rgba(203,213,225,.6);cursor:grab;user-select:none;touch-action:none}
+    [hidden]{display:none!important}                          /* الفوتر الفاضي ما يطلع كشريط أبيض تحت قائمة الطلبات */
+    *{box-sizing:border-box;font-family:"Alexandria","Segoe UI",Tahoma,sans-serif}
+    .p{direction:rtl;width:360px;max-height:calc(100vh - 130px);display:flex;flex-direction:column;background:#F5FAFE;color:#003765;border:2px solid #003765;border-radius:16px;box-shadow:0 18px 40px -18px rgba(0,55,101,.6);overflow:hidden}
+    .h{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#0074BD;color:#fff;border-bottom:2px solid #003765;cursor:grab;user-select:none;touch-action:none}
     .h.drag{cursor:grabbing}
-    .h .grip{opacity:.55;font-size:13px;letter-spacing:-2px}
-    .h b{font-size:14px;flex:1}
-    .h .dot{width:9px;height:9px;border-radius:50%;background:#2563EB}
-    .h button{all:unset;cursor:pointer;color:#51637A;font-size:18px;line-height:1;padding:0 4px}
-    .b{padding:12px 14px;overflow:auto;display:grid;gap:9px}
-    .ft{display:grid;gap:6px;padding:10px 14px;border-top:1px solid rgba(203,213,225,.6);background:rgba(255,255,255,.35)}
+    .h .grip{opacity:.75;font-size:13px;letter-spacing:-2px}
+    .h .logo{flex:none;display:block}
+    .h b{font-size:14px;font-weight:700;flex:1 0 auto;display:flex;flex-direction:column;line-height:1.35;white-space:nowrap}
+    .h .ver{font-size:10.5px;font-weight:500;color:#F2FAFF}
+    .h .hacc{flex:0 1 auto;min-width:0;max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(255,255,255,.2);color:#fff;border-radius:999px;font-size:11.5px;font-weight:600;padding:3px 9px}
+    .p.min .ver,.p.min .hacc{display:none}
+    .h button{all:unset;cursor:pointer;color:#fff;font-size:18px;line-height:1;padding:0 6px}
+    .b{padding:12px;overflow:auto;display:grid;gap:9px}
+    .ft{display:grid;gap:8px;padding:10px 12px;border-top:2px solid #003765;background:#fff}
+    #nextBox{display:grid;gap:6px}
+    .nxl{display:grid;gap:6px}
+    @media (max-height:899px){.nxl .qi:nth-child(n+2){display:none}}
+    @media (max-height:759px){#nextBox{display:none}}
+    .qi.nx{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-height:40px;padding:5px 12px;cursor:default}
+    .qi.nx:hover{background:#fff}
+    .qi.nx b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+    .qi.nx .lkb{margin:0}
     .min .ft{display:none}
     .links{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}
-    .lnk{all:unset;cursor:pointer;color:#2563EB}
+    .lnk{all:unset;cursor:pointer;color:#005A94;font-weight:600}
     .lnk:hover{text-decoration:underline}
-    .fx{background:#F5B700;color:#3D2E00;font-weight:700;box-shadow:0 8px 18px -10px rgba(180,130,0,.8)}
-    .fxbox{border:1px solid #E3D8FF;background:#FBF9FF;border-radius:12px;padding:10px;display:grid;gap:8px}
+    .card .lnk{font-size:13px}
+    .fxbox{border:2px solid #003765;background:#fff;border-radius:12px;padding:10px;display:grid;gap:8px}
     .fxbox .chips{display:flex;flex-wrap:wrap;gap:6px}
-    .fxbox label{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;border:1px solid #DCEBF4;background:#fff;border-radius:999px;padding:4px 9px;cursor:pointer}
-    .fxbox textarea{border-style:solid;border-color:#DCEBF4;min-height:38px}
-    details.data summary{font-size:13px;color:#0B2B47;font-weight:600;padding:4px 0}
-    .card{padding:8px 10px}
-    .card{background:rgba(255,255,255,.6);border-radius:14px;padding:10px}
+    .fxbox label{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;border:1.5px solid #003765;background:#fff;border-radius:8px;padding:4px 9px;cursor:pointer}
+    .fxbox textarea{border-style:solid;border-color:#003765;min-height:38px}
+    details.data summary{display:none}                       /* البيانات ظاهرة دايماً داخل البطاقة */
+    .card{background:#fff;border:2px solid #003765;border-radius:14px;padding:12px;display:grid;gap:10px}
+    .ch{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+    .chn{min-width:0}
+    .chip{flex:none;background:#E3F3FC;color:#005A94;border-radius:999px;font-size:12px;font-weight:600;padding:3px 10px;white-space:nowrap}
     .card.withimg{display:flex;gap:10px;align-items:flex-start}
-    .thumb{all:unset;cursor:pointer;flex:none;width:52px;height:68px;border-radius:8px;overflow:hidden;background:rgba(203,213,225,.7);position:relative;display:grid;place-items:center}
+    .thumb{all:unset;display:none!important;cursor:pointer;flex:none;width:52px;height:68px;border:1.5px solid #003765;border-radius:8px;overflow:hidden;background:#E3F3FC;position:relative;display:grid;place-items:center}
     .thumb img{width:100%;height:100%;object-fit:cover}
     .thumb .pdf{font-weight:700;color:#B4232A;font-size:13px}
     .thumb i{position:absolute;bottom:2px;left:2px;font-style:normal;font-size:12px;background:#fff;border-radius:6px;padding:0 3px}
-    .nm{font-weight:700;font-size:16px;overflow-wrap:anywhere}
-    .meta{font-size:12px;color:#51637A;margin-top:3px;display:flex;flex-wrap:wrap;gap:4px 10px}
+    .nm{font-weight:800;font-size:16px;line-height:1.5;overflow-wrap:anywhere;display:flex;align-items:center;gap:6px}
+    .nm .s{flex:none;width:7px;height:7px;border-radius:50%;background:#C8D9E6}.nm .s.ok{background:#0B7A55}.nm .s.check{background:#D98B12}
+    .nm .cp,.meta .cp{flex:none;width:22px;height:22px}
+    .meta{font-size:12px;color:#3F5B78;margin-top:1px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}
     .meta .ltr{direction:ltr}
-    .acc{font-size:12.5px;font-weight:600;padding:7px 10px;border-radius:12px;line-height:1.6}
-    .acc.ok{background:rgba(16,185,129,.12);color:#047857}
+    .acc{font-size:12.5px;font-weight:600;padding:7px 10px;border-radius:10px;line-height:1.7}
+    .acc.ok{background:#E3F3FC;color:#005A94}
     .acc.wrong{background:#FDECEC;color:#B4232A;font-weight:600}
-    .acc.picker,.acc.unknown{background:#EAF6FC;color:#0B4A87}
-    .row{display:flex;gap:6px}
-    .btn{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 0;min-width:0;text-align:center;height:40px;line-height:40px;border-radius:12px;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .pri{background:#2563EB;color:#fff;box-shadow:0 8px 18px -8px rgba(37,99,235,.7)}
-    .sec{background:rgba(255,255,255,.6);color:#0B1F3A;border:1px solid rgba(148,163,184,.6)}
-    .ok2{background:#059669;color:#fff}
-    #done{height:44px;line-height:44px;box-shadow:0 8px 18px -8px rgba(5,150,105,.7)}
-    .btn.fx{background:#F5B700;color:#3D2E00;box-shadow:0 8px 18px -10px rgba(180,130,0,.8)}
-    .gate{font-size:13px;font-weight:600;line-height:1.6;padding:9px 11px;border-radius:12px;background:#FEF3C7;color:#78350F}
-    .btn:focus-visible{outline:3px solid #00A6E2;outline-offset:2px}
-    .tg{display:flex;align-items:center;gap:8px;font-size:12px;color:#51637A}
-    .fl{display:grid;gap:2px}
-    .f{display:grid;grid-template-columns:10px 88px minmax(0,1fr) 28px;align-items:start;gap:8px;padding:7px 0;border-bottom:1px solid rgba(203,213,225,.55);font-size:13px}
-    .f .k{color:#51637A;font-size:12px;padding-top:1px}
-    .f .v{font-weight:600;font-size:13.5px;overflow-wrap:anywhere;line-height:1.45}                       /* (1.15.0) الاسم الطويل (الطبيب) يطلع كامل على سطرين */
-    .f .s,.f .cp{margin-top:3px}
+    .acc.picker,.acc.unknown{background:#E3F3FC;color:#003765}
+    .row{display:flex;gap:8px}
+    .btn{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 0;min-width:0;text-align:center;height:42px;line-height:38px;border:2px solid #003765;border-radius:12px;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .pri{background:#0074BD;color:#fff}
+    .sec{background:#fff;color:#003765}
+    .ok2{background:#A8DDF5;color:#003765}
+    #done{height:48px;line-height:44px;font-size:15px;font-weight:800}
+    .btn.fx{background:#fff;color:#003765}
+    .fxbox .btn.fx{background:#0074BD;color:#fff}
+    .gate{font-size:13px;font-weight:600;line-height:1.7;padding:9px 11px;border-radius:10px;background:#FEF3C7;color:#78350F}
+    .btn:focus-visible{outline:3px solid #A8DDF5;outline-offset:2px}
+    .tg{display:flex;align-items:center;gap:8px;font-size:12px;color:#3F5B78}
+    .fl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}
+    .f{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"s k cp" "v v cp";align-items:center;gap:1px 5px;font-size:13px}
+    .f.wide{grid-column:1/-1}
+    .f .k{grid-area:k;color:#3F5B78;font-size:11.5px}
+    .f .v{grid-area:v;font-weight:600;font-size:14px;overflow-wrap:anywhere;line-height:1.45}                       /* (1.15.0) الاسم الطويل (الطبيب) يطلع كامل على سطرين */
     .f .v.ltr{direction:ltr;text-align:right}
-    .f .s{width:8px;height:8px;border-radius:50%;background:#C7D2E0}
-    .f .s.ok{background:#10B981}.f .s.check{background:#D98B12}
-    .cp{all:unset;cursor:pointer;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#51637A;background:rgba(255,255,255,.7)}
-    .cp:hover{background:#DBEAFE;color:#2563EB}
-    .empty{font-size:13.5px;color:#5B7690;line-height:1.7}
-    textarea{width:100%;min-height:44px;border:1.5px dashed #7FD0F0;border-radius:10px;padding:8px;font-size:12.5px;resize:none;direction:rtl}
-    input.psl{all:unset;box-sizing:border-box;width:100%;height:38px;border:1.5px solid #DCEBF4;border-radius:10px;padding:0 10px;direction:ltr;text-align:right;font-size:14px;font-family:inherit}
-    input.psl:focus{border-color:#00A6E2}
-    .lbl{font-size:12.5px;color:#5B7690;margin-bottom:4px}
+    .f .s{grid-area:s;width:7px;height:7px;border-radius:50%;background:#C8D9E6}
+    .f .s.ok{background:#0B7A55}.f .s.check{background:#D98B12}
+    .cp{all:unset;grid-area:cp;cursor:pointer;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:#3F5B78;background:#E3F3FC;opacity:.6}
+    .cp:hover,.cp:focus-visible{background:#A8DDF5;color:#003765;opacity:1}
+    .rep{display:flex;align-items:center;justify-content:center;gap:8px;height:44px;line-height:1}
+    .rep svg{flex:none}
+    .empty{font-size:13.5px;color:#3F5B78;line-height:1.8}
+    textarea{width:100%;min-height:44px;border:1.5px dashed #0074BD;border-radius:10px;padding:8px;font-size:12.5px;resize:none;direction:rtl}
+    input.psl{all:unset;box-sizing:border-box;width:100%;height:38px;border:2px solid #003765;border-radius:10px;padding:0 10px;direction:ltr;text-align:right;font-size:14px;font-family:inherit}
+    input.psl:focus{border-color:#0074BD}
+    .lbl{font-size:12.5px;color:#3F5B78;margin-bottom:4px}
     .min .b{display:none}
     .p.min{width:auto;border-radius:999px}
-    .p.min .h{padding:8px 14px}
-    .h .cnt{background:#2563EB;color:#fff;border-radius:999px;font-size:11.5px;font-weight:700;padding:1px 7px;margin-inline-start:4px}
-    .qh{font-weight:700;font-size:14px}
+    .p.min .h{padding:8px 14px;border-bottom:0}
+    .h .cnt{background:#fff;color:#003765;border-radius:999px;font-size:11.5px;font-weight:800;padding:1px 7px;margin-inline-start:6px}
+    .qh{font-weight:700;font-size:13px;color:#3F5B78}
     .ql{display:grid;gap:6px;max-height:46vh;overflow:auto}
-    .qi{all:unset;cursor:pointer;display:grid;gap:2px;border:1px solid #DCEBF4;border-radius:11px;padding:8px 10px;font-size:13.5px}
-    .qi:hover{background:#F5FBFE;border-color:#7FD0F0}
-    .qi span{font-size:12px;color:#5B7690}
-    .qi.here{border-color:#0E9F6E}
-    .qi.lk{opacity:.6;background:#F6F7F9}
-    .lkb{font-style:normal;font-size:11.5px;font-weight:600;color:#B45309;background:#FEF3C7;border-radius:6px;padding:1px 6px;margin-inline-start:4px}
-    .tiny{font-size:11.5px;color:#8AA0B4}
-    details summary{cursor:pointer;font-size:12.5px;color:#2563EB}
+    .qi{all:unset;cursor:pointer;display:grid;gap:2px;background:#fff;border:2px solid #003765;border-radius:12px;padding:8px 12px;font-size:13.5px;line-height:1.55}
+    .qi:hover{background:#E3F3FC}
+    .qi span{font-size:12px;color:#3F5B78}
+    .qi.here{background:#E3F3FC}
+    .qi.lk{opacity:.7;background:#EEF3F7;border-style:dashed}
+    .lkb{font-style:normal;font-size:11.5px;font-weight:600;color:#fff;background:#003765;border-radius:6px;padding:1px 6px;margin-inline-start:4px}
+    .tiny{font-size:11.5px;color:#3F5B78}
+    details summary{cursor:pointer;font-size:12.5px;color:#005A94}
     .note{font-size:12px;color:#8A5A12;background:#FFF7EA;border-radius:8px;padding:6px 8px}
   </style>
   <div class="p" id="p">
-    <div class="h" id="hd" title="اسحب لتحريك اللوحة — اضغط للتصغير"><span class="grip">⋮⋮</span><span class="dot"></span><b>موظفين ← صحة<span class="cnt" id="cnt" hidden></span></b><button id="min" title="تصغير">–</button></div>
+    <div class="h" id="hd" title="اسحب لتحريك اللوحة — اضغط للتصغير"><span class="grip">⋮⋮</span><svg class="logo" width="20" height="20" viewBox="0 0 40 40" aria-hidden="true"><g fill="#fff"><rect x="17" y="3" width="6" height="34" rx="3"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(60 20 20)"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(-60 20 20)"/></g><circle cx="20" cy="20" r="4.2" fill="#A8DDF5"/></svg><b><span>موظفين ← صحة<span class="cnt" id="cnt" hidden></span></span><small class="ver" id="ver"></small></b><span class="hacc" id="hAcc" hidden></span><button id="min" title="تصغير">–</button></div>
     <div class="b" id="body"></div>
     <div class="ft" id="foot" hidden></div>
   </div>`;
+  try { root.querySelector("#ver").textContent = "الإصدار " + chrome.runtime.getManifest().version; } catch {}
   const $ = s => root.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const COPY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
@@ -796,7 +818,7 @@
   if (TOP) { document.addEventListener("visibilitychange", () => { if (!document.hidden) askQueue(); }); addEventListener("focus", askQueue); setTimeout(askQueue, 1500); }
   function bindDup() { const d = $("#dupOk"); if (d) d.onclick = () => { dupInfo = null; chrome.storage.local.remove("sabaDup"); render(); }; }
   function setMin(v) { minimized = v; $("#p").classList.toggle("min", v); $("#min").textContent = v ? "+" : "–"; }
-  function updateCount() { const c = $("#cnt"), n = pendingQ().filter(q => !q.lockedBy).length; c.hidden = !n; c.textContent = n; }
+  function updateCount() { const c = $("#cnt"), n = pendingQ().filter(q => !q.lockedBy).length; c.hidden = !n; c.textContent = n; renderNext(); }
   let lockWarned = null;
   // (1.9.2) القفل: اللوحة تبلّغنا لو انتهى وقتك أو أخذه جهاز ثاني (sabaLock)، وإحنا نبلّغها بأي حركة هنا (sabaAct) عشان يتجدد
   let lockInfo = null, actAt = 0;
@@ -837,6 +859,18 @@
     chrome.storage.local.set({ sabaCheck: { id: q.id, at } });
   }
   const TYPE_AR = { sick: "إجازة مرضية", companion: "إجازة مرافق", attendance: "مشهد حضور" };
+  // (1.17.1) شكل اللوحة مثل الرسمة المعتمدة — رسم فقط: البيانات شبكة عمودين داخل البطاقة، زر صورة التقرير، و«التالي في الانتظار» تحت «تم الرفع». التعبئة والمنطق ما تغيّروا.
+  const WIDE = new Set(["patientNameEn", "companionName", "stampDoctor"]);   // خانات طويلة تاخذ السطر كامل
+  const DOC_IC = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h6"/></svg>';
+  function setHeadAcc(key) { const h = $("#hAcc"); if (!h) return; h.hidden = !key; h.textContent = key ? "✓ " + key : ""; h.title = key ? "أنت في الحساب الصحيح: " + key : ""; }
+  // «التالي في الانتظار» تحت الطلب المفتوح: للعرض فقط (فتح طلب ثاني يبقى من «إغلاق الطلب» مثل ما هو)
+  function renderNext() {
+    const el = $("#nextBox"); if (!el) return;
+    const nq = req && !queueStale() ? pendingQ() : [];
+    el.hidden = !nq.length;
+    el.innerHTML = nq.length ? `<div class="qh">التالي في الانتظار · ${nq.length}</div><div class="nxl">${nq.slice(0, 2).map(q => `<button class="qi nx ${q.lockedBy ? "lk" : ""}"><b>${esc(q.patientName || "—")}</b>${q.lockedBy ? `<i class="lkb">عند ${esc(q.lockedBy)}</i>` : `<span>${esc(TYPE_AR[q.type] || q.type)}</span>`}</button>`).join("")}</div>` : "";
+    el.querySelectorAll(".qi").forEach(b => b.onclick = () => toastLocal("خلّص الطلب المفتوح أو اضغط «إغلاق الطلب» أول، وبعدها اختر التالي"));
+  }
   const LTR = new Set(["fileNo", "idNumber", "companionId", "dob", "companionDob", "phone", "leaveStart", "leaveEnd", "visitDate", "ref", "leaveDays", "patientNameEn", "entryTime", "exitTime"]);
 
   function diagText() {
@@ -871,7 +905,7 @@
     const b = $("#body");
     updateCount();
     if (!req) {
-      $("#foot").hidden = true; fixOpen = false;
+      $("#foot").hidden = true; fixOpen = false; setHeadAcc("");
       const cur = norm(currentAccountText()), pend = pendingQ();
       const here = q => q.account && cur && cur.includes(norm(q.account.key));
       pend.sort((a, b) => (!!a.lockedBy - !!b.lockedBy) || (here(b) - here(a)));     // اللي عند موظف ثاني تنزل تحت
@@ -897,9 +931,10 @@
     const acc = accountState(req);
     const accTxt = !req.account ? "فرع بدون حساب صحة محدد — تأكد من الحساب يدوياً"
       : acc.state === "ok" ? `✓ أنت في الحساب الصحيح: ${esc(req.account.key)}`
-      : acc.state === "wrong" ? `⚠ أنت في حساب ثاني — الطلب لـ <b>${esc(accLabel(req.account))}</b> <button class="btn sec" id="swAcc" style="height:30px;line-height:30px;font-size:12px;margin-top:6px;display:block">بدّل الحساب</button>`
+      : acc.state === "wrong" ? `⚠ أنت في حساب ثاني — الطلب لـ <b>${esc(accLabel(req.account))}</b> <button class="btn sec" id="swAcc" style="height:32px;line-height:28px;font-size:12px;margin-top:6px;display:block">بدّل الحساب</button>`
       : acc.state === "picker" ? `اختر الحساب المحدد: <b>${esc(req.account.group)}</b> ← ${esc(req.account.role)}`
       : `الحساب المطلوب: <b>${esc(req.account.group)}</b> ← ${esc(req.account.role)}`;
+    setHeadAcc(req.account && acc.state === "ok" ? req.account.key : "");
     const keys = ["idNumber", "dob", "patientName", "phone",
       ...(req.type === "attendance" ? ["visitDate", "entryTime", "exitTime"] : ["leaveStart", "leaveEnd", "leaveDays"]),
       ...(req.type === "companion" ? ["companionName", "companionId", "companionDob", "relationship"] : []),
@@ -914,16 +949,17 @@
     const lkTxt = lk?.reason === "taken" || (lockedNow && !lk) ? `🔒 هالمراجع صار عند <b>${esc(lk?.by || lockedNow)}</b> — لا ترفعه. لو رفعته فعلاً اضغط «تم الرفع» عشان ما يرفعه مرة ثانية`
       : lk?.reason === "idle" ? "⏱ انتهى وقتك على هالمراجع (5 دقايق بدون حركة) وصار متاح لغيرك — لو تكمّل الحين يرجع لك تلقائياً إذا ما أخذه أحد" : "";
     b.innerHTML = `${gateOk() ? "" : `<div class="gate">${GATE_TXT}<br><span style="font-weight:500">بعد ما تدخل الحساب تبدأ التعبئة لحالها.</span></div>`}${dupInfo && req && dupInfo.id === req.id ? dupHtml() : ""}${lkTxt ? `<div class="acc wrong" style="font-weight:600">${lkTxt}</div>` : ""}
-      <div class="card ${reqImg?.id === req.id ? "withimg" : ""}">
-        ${reqImg?.id === req.id ? `<button class="thumb" id="viewImg" title="افتح صورة التقرير">${reqImg.pdf ? '<span class="pdf">PDF</span>' : '<img alt="">'}<i>🔍</i></button>` : ""}
-        <div><div class="nm">${esc(req.patientName)}</div>
-        <div class="meta"><span>${esc(TYPE_AR[req.type] || req.type)}</span><span class="ltr">${esc(req.idNumber)}</span><span>${esc(req.ref || "")}</span></div>
-        ${reqImg?.id === req.id ? `<button class="lnk" id="viewImg2">📄 صورة التقرير — كبّرها</button>` : `<div class="tiny">صورة التقرير تطلع هنا لما تكون لوحة الموظفين مفتوحة</div>`}</div>
+      <div class="card">
+        <div class="ch"><div class="chn"><div class="nm"><span class="s ${lastReport.patientName || ""}" data-s="patientName"></span><span>${esc(req.patientName)}</span><button class="cp" data-k="patientName" title="نسخ الاسم">${COPY}</button></div>
+        <div class="meta">${req.ref ? `<span class="ltr">${esc(req.ref)}</span><button class="cp" data-k="ref" title="نسخ رقم الطلب">${COPY}</button>` : ""}<span>${esc(TYPE_AR[req.type] || req.type)}</span></div></div>${lkTxt ? "" : `<span class="chip">مفتوح عندك</span>`}</div>
+        <details class="data" id="data" open><summary>البيانات (${keys.length})${okN ? ` — ✓ ${okN} تعبّت` : ""}</summary>
+        <div class="fl">${keys.filter(k => k !== "patientName" && k !== "ref").map(k => `<div class="f ${WIDE.has(k) ? "wide" : ""}"><span class="s ${lastReport[k] || ""}" data-s="${k}"></span><span class="k">${FIELD_LABELS[k] || k}</span><span class="v ${LTR.has(k) ? "ltr" : ""}" title="${esc(req[k])}">${esc(/Time$/.test(k) ? to12(req[k]) : req[k])}</span><button class="cp" data-k="${k}" title="نسخ">${COPY}</button></div>`).join("")}</div></details>
       </div>
+      ${reqImg?.id === req.id ? `<button class="thumb" id="viewImg" title="افتح صورة التقرير">${reqImg.pdf ? '<span class="pdf">PDF</span>' : '<img alt="">'}<i>🔍</i></button><button class="btn sec rep" id="viewImg2">${DOC_IC}<span>صورة التقرير — كبّرها</span></button>` : `<div class="tiny">صورة التقرير تطلع هنا لما تكون لوحة الموظفين مفتوحة</div>`}
       ${alertHtml}
       ${req.dateLock ? `<div class="acc wrong" style="font-weight:600;background:#FFF4E5;color:#8A4B00;border-color:#F3C178">🔒 <b>المراجع قال التاريخ غلط</b>${req.dateFix ? ` — كتب: <span class="ltr">${esc(req.dateFix)}</span>` : ""}<br><span style="font-weight:500">ما تقدر تعبّي لين تأكّد التاريخ من صورة التقرير في لوحة الموظفين.</span></div>` : ""}
       ${req.dateFlag && !req.dateLock ? `<div class="acc wrong" style="font-weight:600;background:#FDECEC;color:#9B1C1C;border-color:#F5B5B5">${/🙋/.test(req.dateFlag) ? "🙋 <b>المراجع يقول التاريخ غلط</b>" : "⚠ <b>انتبه للتاريخ</b>"}<br><span style="font-weight:500">${esc(req.dateFlag.replace(/^🙋 المراجع يقول التاريخ غلط( — )?/, ""))}</span><br><span style="font-weight:400;font-size:12px">تأكد من التاريخ من صورة التقرير قبل الرفع</span></div>` : ""}
-      <div class="acc ${acc.state}">${accTxt}</div>
+      ${acc.state === "ok" ? "" : `<div class="acc ${acc.state}">${accTxt}</div>`}
       <div class="row">${req.dateLock ? `<button class="btn pri" id="toBoard" style="background:#E07B12">افتح الطلب للتأكيد</button>` : `<button class="btn pri" id="fill">تعبئة الخانات</button>${fixOpen ? "" : `<button class="btn fx" id="fxOpen" title="البوت يرسل للمريض واتساب يعدّل الناقص">✎ طلب تعديل</button>`}`}</div>
       <div class="links"><label class="tg" style="font-size:12px"><input type="checkbox" id="auto" ${auto ? "checked" : ""}> تعبئة تلقائية</label><button class="lnk" id="closeReq" title="ترجع لقائمة الطلبات بدون رفع">إغلاق الطلب</button><button class="lnk" id="diag">تقرير فني</button></div>
       ${fixOpen ? `<div class="fxbox" id="fxbox"><b style="font-size:13px">نوع الطلب الصحيح</b>
@@ -933,13 +969,12 @@
           <div class="chips">${fxFields.map(f => `<label><input type="checkbox" value="${f.k}" ${need.includes(f.k) || fxChecked.includes(f.k) ? "checked" : ""}>${f.ar}</label>`).join("")}</div>
           <textarea id="fxNote" maxlength="200" placeholder="ملاحظة للمريض (اختياري)">${esc(fxNoteVal)}</textarea>
           <div class="row"><button class="btn fx" id="fxSend">أرسل للمريض</button><button class="btn sec" id="fxCancel">إلغاء</button></div></div>` : ""}
-      <details class="data" id="data" ${showFields ? "open" : ""}><summary>البيانات (${keys.length})${okN ? ` — ✓ ${okN} تعبّت` : ""}</summary>
-      <div class="fl">${keys.map(k => `<div class="f"><span class="s ${lastReport[k] || ""}" data-s="${k}"></span><span class="k">${FIELD_LABELS[k] || k}</span><span class="v ${LTR.has(k) ? "ltr" : ""}" title="${esc(req[k])}">${esc(/Time$/.test(k) ? to12(req[k]) : req[k])}</span><button class="cp" data-k="${k}" title="نسخ">${COPY}</button></div>`).join("")}</div></details>
       <div class="tiny">الإضافة ما تضغط «تحقق» ولا «حفظ» — راجع واضغطها بنفسك.</div>
       <div id="pasteWrap" hidden><div class="lbl">الصق الطلب هنا (Ctrl+V)</div><textarea id="paste"></textarea></div>`;
     const foot = $("#foot"); foot.hidden = false;
     markFilled();
-    foot.innerHTML = `${canDone() ? `<button class="btn ok2" id="done" style="flex:none">تم الرفع — حدّث لوحة الموظفين</button>` : `<div class="tiny" id="noDone" style="text-align:center;padding:6px 4px;color:#8A4B00;background:#FFF4E5;border-radius:8px">زر «تم الرفع» يطلع أول ما تتعبى خانة ${req?.type === "attendance" ? "تاريخ الدخول" : "بداية الإجازة"} في نموذج صحة</div>`}`;
+    foot.innerHTML = `${canDone() ? `<button class="btn ok2" id="done" style="flex:none" title="يحدّث الطلب في لوحة الموظفين">تم الرفع</button>` : `<div class="tiny" id="noDone" style="text-align:center;padding:6px 4px;color:#8A4B00;background:#FFF4E5;border-radius:8px">زر «تم الرفع» يطلع أول ما تتعبى خانة ${req?.type === "attendance" ? "تاريخ الدخول" : "بداية الإجازة"} في نموذج صحة</div>`}<div id="nextBox" hidden></div>`;
+    renderNext();
     $("#data").ontoggle = e => { showFields = e.target.open; chrome.storage.local.set({ sabaShowFields: showFields }); };
     bindDup();
     const ao = $("#alertOk"); if (ao) ao.onclick = () => { sehaAlert = null; chrome.storage.local.remove("sabaAlert"); render(); };
@@ -1042,7 +1077,7 @@
   let tt;
   function toastLocal(msg) {
     if (!TOP) return;
-    let t = $("#t"); if (!t) { t = document.createElement("div"); t.id = "t"; t.style.cssText = "position:absolute;top:50px;left:12px;right:12px;z-index:3;background:#0B1F3A;color:#fff;padding:9px 12px;border-radius:12px;font-size:13px;line-height:1.5;direction:rtl;box-shadow:0 10px 24px -10px rgba(0,0,0,.5)"; $("#p").parentNode.append(t); }   // (1.15.1) فوق داخل اللوحة — تحت كانت تغطي زر الوصول
+    let t = $("#t"); if (!t) { t = document.createElement("div"); t.id = "t"; t.style.cssText = "position:absolute;top:50px;left:12px;right:12px;z-index:3;background:#003765;color:#fff;padding:9px 12px;border-radius:12px;font-size:13px;line-height:1.6;direction:rtl;box-shadow:0 10px 24px -10px rgba(0,0,0,.5)"; $("#p").parentNode.append(t); }   // (1.15.1) فوق داخل اللوحة — تحت كانت تغطي زر الوصول
     t.textContent = msg; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, Math.max(2600, msg.length * 70));
   }
   // سحب اللوحة من رأسها لأي مكان (وتنحفظ)، والضغط بدون سحب = تصغير/تكبير

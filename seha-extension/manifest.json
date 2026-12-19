@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "موظفين ← صحة",
   "short_name": "Staff Seha",
-  "version": "1.16.1",
+  "version": "1.17.1",
   "description": "أداة داخلية لموظفي الاستقبال: تعبئة نموذج الإجازات في منصة صحة، تنبيهات حالة الأطباء، وبطاقة الطبيب في نظام أثير.",
   "permissions": [
     "storage",
@@ -30,6 +30,7 @@
         "https://*.seha.sa/*"
       ],
       "js": [
+        "font.js",
         "seha.js"
       ],
       "run_at": "document_idle",
@@ -65,6 +66,7 @@
         "https://*.athir.net/*"
       ],
       "js": [
+        "font.js",
         "athir.js"
       ],
       "run_at": "document_idle",
@@ -76,6 +78,7 @@
         "https://*.athir.net/*"
       ],
       "js": [
+        "font.js",
         "doctor.js"
       ],
       "run_at": "document_idle"
@@ -94,5 +97,19 @@
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true
-  }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "fonts/*.woff2"
+      ],
+      "matches": [
+        "https://www.seha.sa/*",
+        "https://seha.sa/*",
+        "https://*.seha.sa/*",
+        "https://saba.athir.net/*",
+        "https://*.athir.net/*"
+      ]
+    }
+  ]
 }

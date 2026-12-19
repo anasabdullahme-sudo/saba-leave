@@ -1,5 +1,5 @@
-<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>البوادي — الموظفين</title><meta name="robots" content="noindex"><meta name="theme-color" content="#F3FAFE"><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" rel="stylesheet"><style>
-:root{--navy:#003765;--blue:#0082D4;--sky:#00A6E2;--ice:#EAF6FC;--ink:#0B2B47;--muted:#5B7690;--line:#DCEBF4;--ok:#0E9F6E;--red:#E5383B}
+<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>البوادي — الموظفين</title><meta name="robots" content="noindex"><meta name="theme-color" content="#F3FAFE"><link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>
+:root{--navy:#003765;--blue:#0074BD;--sky:#0074BD;--ice:#E3F3FC;--ink:#003765;--muted:#3F5B78;--line:#C8D9E6;--ok:#0B7A55;--red:#D92D31}   /* (20/12) الشكل الجديد «أزرق سابا فاتح» */
 *{margin:0;box-sizing:border-box}
 body{font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;color:var(--ink);min-height:100vh;background:radial-gradient(1200px 520px at 50% -220px,#CDEEFB 0%,rgba(205,238,251,0) 70%),linear-gradient(180deg,#F3FAFE,#F8FCFE)}
 .bar{display:flex;align-items:center;gap:12px;max-width:1100px;margin:0 auto;padding:18px 24px}
@@ -30,6 +30,23 @@ a.tile:hover,a.mini:hover{transform:translateY(-2px);box-shadow:0 2px 4px rgba(0
 a.tile.main{color:#fff}
 .st[hidden]{display:none}
 .note{font-size:13px;color:var(--muted);margin-top:auto}
+
+/* (20/12) الشكل الجديد «أزرق سابا فاتح» — شكل بس */
+body{font-family:"Alexandria",system-ui,"Segoe UI",Tahoma,sans-serif;background:#F5FAFE;line-height:1.55}
+.brand b{font-weight:800}
+.clk b{font-weight:800}
+h1{font-weight:800;line-height:1.4}
+.tile{border:2px solid var(--navy);border-radius:16px;box-shadow:none}
+.tile.main{background:var(--blue);border:2px solid var(--navy)}
+.tile h2{font-weight:800}
+.main p{color:#F2FAFF}
+.ic{border-radius:12px}
+a.tile:hover,a.mini:hover{box-shadow:none}
+.main .go{color:#F2FAFF}
+.st{border-radius:10px}
+.main .st{background:#fff;color:var(--navy)}
+.main .st.g b{color:var(--ok)}
+.mini{border:2px solid var(--navy)!important;border-radius:12px!important;box-shadow:none!important}
 </style></head><body>
 <div class="bar"><div class="brand"><svg width="34" height="34" viewBox="0 0 40 40"><g fill="#00A6E2"><rect x="17" y="3" width="6" height="34" rx="3"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(60 20 20)"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(-60 20 20)"/></g><circle cx="20" cy="20" r="4.2" fill="#003765"/></svg><span><b>موظفين</b><small>فرع البوادي — صفحة الموظفين</small></span></div>
 <div class="clk"><b id="clk">--</b><span id="day"></span></div></div>

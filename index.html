@@ -3,17 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cut">
-<meta name="theme-color" content="#F3FAFE">
+<meta name="theme-color" content="#0074BD">
 <title>موظفين | رفع الإجازات</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="preconnect" href="https://www.gstatic.com">
 <style>
 :root{
-  --navy:#003765; --blue:#0082D4; --sky:#00A6E2; --sky-2:#7FD0F0; --ice:#EAF6FC; --ice-2:#F5FBFE;
-  --ink:#0B2B47; --muted:#5B7690; --line:#D6E8F3; --white:#fff; --red:#E5383B; --ok:#0E9F6E;
-  --r-lg:22px; --r-md:14px; --r-sm:10px;
-  --shadow:0 1px 2px rgba(0,55,101,.06),0 12px 32px -12px rgba(0,55,101,.18);
+  /* (20/12) الشكل الجديد «أزرق سابا فاتح»: أزرق #0074BD، كحلي #003765 للكتابة والحدود، سماوي #A8DDF5 */
+  --navy:#003765; --blue:#0074BD; --sky:#0074BD; --sky-2:#A8DDF5; --ice:#E3F3FC; --ice-2:#F5FAFE;
+  --ink:#003765; --muted:#3F5B78; --line:#003765; --white:#fff; --red:#D92D31; --ok:#0B7A55;
+  --r-lg:16px; --r-md:12px; --r-sm:10px;
+  --shadow:none;
 }
 *{box-sizing:border-box;margin:0}
 html,body{min-height:100%}
@@ -236,6 +237,93 @@ form{padding:18px}
 #bootErr{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:50;background:#fff;border:1px solid #F3C98B;border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,55,101,.18);color:#7A5200;font-size:14px;line-height:1.7;max-width:520px;margin:0 auto}
 #bootErr b{color:#003765;font-size:15px}
 #bootErr button{display:block;width:100%;margin-top:10px;border:0;border-radius:12px;padding:12px;background:#00A6E2;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+/* ================= (20/12) الشكل الجديد «أزرق سابا فاتح» — يعدّل الشكل والترتيب بس، الشغل نفسه ما تغيّر ================= */
+body{font-family:"Alexandria",system-ui,"Segoe UI",Tahoma,sans-serif;background:var(--ice-2);line-height:1.6}
+:focus-visible{outline:3px solid var(--sky-2);outline-offset:2px}
+/* الشريط العلوي: أزرق بعرض الصفحة */
+.top{max-width:none;margin:0;padding:16px max(20px,calc((100% - 1120px)/2 + 20px));background:var(--blue);color:#fff;border-bottom:2px solid var(--navy)}
+body:has(#sHome.on) .top{border-bottom-color:transparent}
+.brand{color:#fff}.brand b{font-weight:800}.brand small{color:#F2FAFF}
+.brand svg g{fill:#fff}.brand svg circle{fill:var(--sky-2)}
+.help{color:#F2FAFF}
+main{max-width:none;padding:0 0 64px}
+#sHome>:not(.hero){width:calc(100% - 40px);max-width:1080px;margin-inline:auto}
+.flow{width:calc(100% - 40px);margin:22px auto 0}
+/* الرئيسية: عنوان كبير على أزرق + مربعات */
+.hero{text-align:start;padding:12px max(20px,calc((100% - 1120px)/2 + 20px)) 34px;margin-bottom:22px;background:var(--blue);border-bottom:2px solid var(--navy)}
+.hero h1{color:#fff;font-weight:800;font-size:clamp(32px,6vw,54px);line-height:1.4;letter-spacing:0;max-width:16ch;margin:0}
+.hero p{color:#F2FAFF;margin:12px 0 0;max-width:48ch}
+.choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:0}
+.choice{border:2px solid var(--navy);border-radius:16px;min-height:170px;padding:18px 18px 60px;justify-content:flex-start;gap:10px;transition:transform .15s}
+.choice:hover{border-color:var(--navy);transform:translateY(-2px);box-shadow:none}
+.choice .ic{width:48px;height:48px;border-radius:12px;background:var(--ice);color:var(--blue)}
+.choice h2{font-size:22px;font-weight:800;margin-top:0;line-height:1.5}
+.choice p{font-size:14.5px;margin-top:2px}
+.choice .go{left:16px;top:auto;bottom:14px;width:40px;height:40px;background:var(--navy);color:#fff}
+.choice:hover .go{background:var(--blue);color:#fff}
+.choice:first-child{grid-column:1/-1;background:var(--sky-2)}
+.choice:first-child .ic{background:#fff}
+.choice:first-child h2{font-size:28px}
+.choice:first-child h2::before{content:"الأكثر طلباً";display:block;font-size:12.5px;font-weight:700}
+.choice:first-child p{color:#1F4E75}
+.choice:first-child .go{width:48px;height:48px}
+.how{justify-content:flex-start;gap:12px 26px;margin-top:26px;color:var(--ink);font-weight:500}
+.how i{width:30px;height:30px;border-radius:8px;background:var(--navy);border:0;color:#fff;font-size:14px;font-weight:800}
+.track-link{display:flex;margin-top:22px;border:2px solid var(--navy);border-radius:14px;background:var(--navy);color:#fff;font-weight:700;max-width:none;min-height:54px}
+.track-link b{color:var(--sky-2)}
+/* صفحات الخطوات */
+.back{border:2px solid var(--navy);border-radius:12px;width:44px;height:44px}
+.flow-head h1{font-weight:800;line-height:1.5}
+.steps div{height:8px;border-radius:4px;background:#C8D9E6}
+.steps div.on{background:var(--blue)}
+.card{border:2px solid var(--navy);box-shadow:none}
+.drop .frame{border:2px dashed var(--navy);border-radius:14px;background:var(--ice);color:var(--blue)}
+.drop h2{font-weight:800}
+.btn{border:2px solid var(--navy);border-radius:12px;font-weight:700}
+.btn-primary{background:var(--blue);box-shadow:none}
+.btn-ghost{background:#fff;color:var(--navy);border:2px solid var(--navy)}
+.shot{border-radius:12px;border:2px solid var(--navy)}
+.shot .retake{border:2px solid var(--navy);border-radius:10px;background:#fff}
+.scan-card{border:2px solid var(--navy);border-radius:12px;background:var(--ice)}
+.scan-card .sc-r{color:var(--muted)}.scan-card .sc-r b{color:var(--blue)}.scan-card .sc-bar i{background:var(--blue)}
+.scan-card.done{border-color:#0B7A55}.scan-card.warn{border-color:#C77700}
+.group-title{color:var(--navy);font-weight:800;font-size:15px}
+.f span{font-weight:600}
+.f span em{color:var(--blue)}
+.f input{border:2px solid var(--navy)}
+.f input:focus{border-color:var(--blue);box-shadow:0 0 0 4px rgba(0,116,189,.2)}
+.f.ai input{background:var(--ice-2)}
+.f.lock input{background:#EEF3F7;border-color:#8AA5BD;color:var(--muted)}
+.f.lock span em{color:var(--muted)}
+.dp{border-radius:8px;background:var(--ice)}
+.dp:hover,.dp:focus-within{background:var(--sky-2)}
+.calTg{border:2px solid var(--navy);border-radius:10px}
+.loading .f::after{color:var(--muted)}
+.done .tick{background:var(--blue);border:2px solid var(--navy);box-shadow:none}
+.done h2{font-weight:800}
+.ref{border:2px solid var(--navy);border-radius:12px}
+.toast{border-radius:12px}
+.tr-item{border:2px solid var(--navy);border-radius:14px;background:#fff}
+.tr-item .st.ok{color:#0B7A55}
+.rate{border-top:2px dashed #C8D9E6}
+.rate-btn{border:2px solid var(--navy)}
+#bootErr{border:2px solid var(--navy);box-shadow:none}
+#bootErr button{background:var(--blue);border:2px solid var(--navy)}
+@media (max-width:820px){
+  .choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:0}
+  .choice{min-height:150px;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:8px;padding:14px 14px 58px}
+  .choice h2{font-size:18px}.choice p{font-size:13px}
+  .choice:first-child h2{font-size:26px}
+  .choice .go{position:absolute;margin:0}
+  .hero{padding-top:6px;padding-bottom:26px;margin-bottom:18px}
+  .how{gap:10px 18px;margin-top:22px;font-size:13.5px}
+}
+@media (max-width:480px){
+  .top{padding:14px 16px} main{padding:0 0 48px}
+  .hero{padding-inline:16px}
+  #sHome>:not(.hero),.flow{width:calc(100% - 32px)}
+}
+@media (prefers-reduced-motion:reduce){.screen.on{animation:none}.choice{transition:none}}
 </style>
 </head>
 <body>

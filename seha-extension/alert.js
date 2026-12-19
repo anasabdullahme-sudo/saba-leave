@@ -15,19 +15,20 @@
   function ensure() {
     if (host && document.documentElement.contains(host)) return;
     document.getElementById("saba-doc-alerts")?.remove();
+    try { globalThis.sabaFont?.(); } catch {}                                       // (1.17.0) خط الأداة (في صحة وأثير؛ باقي المواقع خطوط الجهاز)
     host = document.createElement("div"); host.id = "saba-doc-alerts";
     host.style.cssText = "all:initial;position:fixed;left:16px;bottom:16px;z-index:2147483647";
     const root = host.attachShadow({ mode: "open" });
     const CSS = `
-      .w{display:flex;flex-direction:column-reverse;gap:8px;direction:rtl;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif}
-      .a{display:flex;width:min(360px,calc(100vw - 32px));background:#fff;border-radius:14px;box-shadow:0 14px 40px -10px rgba(0,25,50,.45),0 0 0 1px rgba(0,55,101,.08);overflow:hidden;position:relative;animation:in .25s ease-out;transition:width .2s}
+      .w{display:flex;flex-direction:column-reverse;gap:8px;direction:rtl;font-family:"Alexandria","Segoe UI",Tahoma,sans-serif}
+      .a{display:flex;width:min(360px,calc(100vw - 32px));background:#fff;border:2px solid #003765;border-radius:14px;box-shadow:0 14px 34px -12px rgba(0,55,101,.6);overflow:hidden;position:relative;animation:in .25s ease-out;transition:width .2s}
       @keyframes in{from{transform:translateY(16px);opacity:0}}
       .sd{width:7px;flex:none}.in{flex:1;padding:10px 14px 12px;display:grid;gap:1px;text-align:right}
       .l{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700}
-      .l span{margin-inline-start:auto;font-weight:500;font-size:12px;color:#8AA0B4}
-      .l button{all:unset;cursor:pointer;color:#8AA0B4;font-size:15px;padding:0 4px}
-      .l button:hover{color:#0B2B47}
-      .n{font-size:18px;font-weight:700;color:#0B2B47}.m{font-size:12.5px;color:#5B7690}
+      .l span{margin-inline-start:auto;font-weight:500;font-size:12px;color:#3F5B78}
+      .l button{all:unset;cursor:pointer;color:#3F5B78;font-size:15px;padding:0 4px}
+      .l button:hover{color:#003765}
+      .n{font-size:18px;font-weight:800;color:#003765}.m{font-size:12.5px;color:#3F5B78}
       .bar{position:absolute;left:0;right:7px;bottom:0;height:3px}.bar i{display:block;height:100%;width:100%;margin-inline-start:auto;transition-property:width;transition-timing-function:linear}
       /* أكثر من تنبيه: حجم أصغر */
       .w.many .a{width:min(290px,calc(100vw - 32px));border-radius:11px}

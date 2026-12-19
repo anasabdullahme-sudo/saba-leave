@@ -247,13 +247,14 @@
     if (host && document.documentElement.contains(host)) return;
     document.getElementById("saba-athir-doc")?.remove();
     host = document.createElement("div"); host.id = "saba-athir-doc";
+    try { globalThis.sabaFont?.(); } catch {}                                       // (1.17.0) خط الأداة
     host.style.cssText = "all:initial;position:fixed;z-index:1030;display:none";   // (1.9.9) تحت نوافذ أثير (الطباعة/المعاينة)
     const root = host.attachShadow({ mode: "open" });
-    const CSS = `.b{direction:rtl;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;background:#fff;border:1px solid #DCEBF4;border-inline-start:5px solid #00A6E2;border-radius:12px;padding:7px 12px;box-shadow:0 8px 22px -12px rgba(0,55,101,.45);display:grid;gap:3px;min-width:220px;max-width:340px;text-align:right}
-      .r1{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:700;color:#003765;flex-wrap:wrap}
-      .r1 span{background:#EAF6FC;border-radius:8px;padding:1px 8px}
-      .r2{font-size:12.5px;font-weight:600}.r3{font-size:12px;color:#9A5B00;background:#FFF4E5;border-radius:6px;padding:2px 6px;margin-top:2px}.green{color:#0A7A55}.red{color:#B4232A}.amber,.vac{color:#9A5B00}.gray{color:#5B7690}
-      .no{font-size:12.5px;color:#5B7690}
+    const CSS = `.b{direction:rtl;font-family:"Alexandria","Segoe UI",Tahoma,sans-serif;background:#fff;border:2px solid #003765;border-radius:12px;padding:7px 12px;box-shadow:0 8px 22px -12px rgba(0,55,101,.55);display:grid;gap:3px;min-width:220px;max-width:340px;text-align:right}
+      .r1{display:flex;gap:6px;align-items:center;font-size:13.5px;font-weight:700;color:#003765;flex-wrap:wrap}
+      .r1 span{background:#E3F3FC;border-radius:8px;padding:1px 8px}
+      .r2{font-size:12.5px;font-weight:600}.r3{font-size:12px;color:#9A5B00;background:#FFF4E5;border-radius:6px;padding:2px 6px;margin-top:2px}.green{color:#0A7A55}.red{color:#B4232A}.amber,.vac{color:#9A5B00}.gray{color:#3F5B78}
+      .no{font-size:12.5px;color:#3F5B78}
       .cash{font-size:12.5px;font-weight:700;color:#B4232A;background:#FDECEC;border-radius:6px;padding:3px 7px;margin-top:2px}`;
     try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; root.innerHTML = '<div class="b"></div>'; } catch { root.innerHTML = `<style>${CSS}</style><div class="b"></div>`; }
     box = root.querySelector(".b");
@@ -343,18 +344,19 @@
     if (av && document.documentElement.contains(av)) return;
     document.getElementById("saba-athir-avail")?.remove();
     av = document.createElement("div"); av.id = "saba-athir-avail";
+    try { globalThis.sabaFont?.(); } catch {}
     av.style.cssText = "all:initial;position:fixed;z-index:1030;display:none";
     const root = av.attachShadow({ mode: "open" });
-    const CSS = `.w{direction:rtl;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;text-align:right;position:relative}
+    const CSS = `.w{direction:rtl;font-family:"Alexandria","Segoe UI",Tahoma,sans-serif;text-align:right;position:relative}
       .chips{display:flex;flex-wrap:nowrap;gap:4px;align-items:center;white-space:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:1px 0}
       .chips::-webkit-scrollbar{display:none}
-      .t{font-size:11.5px;font-weight:700;color:#0077A8;margin-inline-end:2px;flex:none}
-      .c{flex:none;font:600 11px inherit;font-family:inherit;border:1px solid #9BB3C4;border-radius:99px;padding:2px 9px;background:#fff;color:#1d2a36;cursor:pointer}
-      .c:hover{border-color:#00A6E2}.c.on{background:#00A6E2;color:#fff;border-color:#00A6E2}
-      .list{position:absolute;top:calc(100% + 5px);min-width:230px;max-width:320px;background:#fff;border:1px solid #00A6E2;border-radius:8px;box-shadow:0 8px 20px -8px rgba(0,55,101,.45);padding:2px 9px}
-      .r{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:5px 0;border-bottom:1px solid #E1E9EF}.r:last-child{border:0}
-      .r b{font-weight:600;color:#1d2a36}.r span{color:#5B7690;white-space:nowrap}
-      .none{font-size:11.5px;color:#5B7690}`;
+      .t{font-size:11.5px;font-weight:700;color:#005A94;margin-inline-end:2px;flex:none}
+      .c{flex:none;font:600 11px inherit;font-family:inherit;border:1.5px solid #003765;border-radius:8px;padding:2px 9px;background:#fff;color:#003765;cursor:pointer}
+      .c:hover{background:#E3F3FC}.c.on{background:#0074BD;color:#fff;border-color:#003765}
+      .list{position:absolute;top:calc(100% + 5px);min-width:230px;max-width:320px;background:#fff;border:2px solid #003765;border-radius:10px;box-shadow:0 8px 20px -8px rgba(0,55,101,.55);padding:2px 9px}
+      .r{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:5px 0;border-bottom:1px solid #C8D9E6}.r:last-child{border:0}
+      .r b{font-weight:600;color:#003765}.r span{color:#3F5B78;white-space:nowrap}
+      .none{font-size:11.5px;color:#3F5B78}`;
     try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; root.innerHTML = '<div class="w"></div>'; } catch { root.innerHTML = `<style>${CSS}</style><div class="w"></div>`; }
     avBox = root.querySelector(".w");
     avBox.addEventListener("click", e => { const b = e.target.closest?.("[data-dep]"); if (!b) return; avOpen = avOpen === b.dataset.dep ? "" : b.dataset.dep; avSig = ""; availTick(); });

@@ -48,19 +48,20 @@
     if (!me) { host?.remove(); host = null; return; }
     if (!host || !document.documentElement.contains(host)) {
       document.getElementById("saba-doc-btn")?.remove();
+      try { globalThis.sabaFont?.(); } catch {}                                     // (1.17.0) خط الأداة
       host = document.createElement("div"); host.id = "saba-doc-btn";
       host.style.cssText = "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483646";
       root = host.attachShadow({ mode: "open" });
       const CSS = `
-        .w{direction:rtl;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;display:grid;gap:6px;justify-items:end}
-        .pill{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:8px 14px;box-shadow:0 10px 28px -10px rgba(0,25,50,.5),0 0 0 1px rgba(0,55,101,.1);font-size:14px;font-weight:700;color:#0B2B47}
+        .w{direction:rtl;font-family:"Alexandria","Segoe UI",Tahoma,sans-serif;display:grid;gap:6px;justify-items:end}
+        .pill{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;background:#fff;border:2px solid #003765;border-radius:999px;padding:8px 14px;box-shadow:0 10px 24px -12px rgba(0,55,101,.6);font-size:14px;font-weight:700;color:#003765}
         .dot{width:10px;height:10px;border-radius:50%;flex:none}
-        .pill small{font-weight:500;color:#5B7690;font-size:12.5px}
-        .card{background:#fff;border-radius:14px;padding:10px;box-shadow:0 14px 40px -10px rgba(0,25,50,.45),0 0 0 1px rgba(0,55,101,.08);display:grid;gap:6px;width:220px}
-        .card b{font-size:13px;color:#5B7690;font-weight:600;padding:0 4px}
-        .o{all:unset;cursor:pointer;text-align:right;padding:9px 12px;border-radius:10px;font-size:14.5px;font-weight:700;color:#0B2B47;background:#F3F7FA;border:2px solid transparent}
-        .o:hover{background:#E8F1F8}.o.on{border-color:currentColor}.o[disabled]{opacity:.5;cursor:wait}
-        .n{font-size:12.5px;color:#0B2B47;padding:2px 4px}`;
+        .pill small{font-weight:500;color:#3F5B78;font-size:12.5px}
+        .card{background:#fff;border:2px solid #003765;border-radius:14px;padding:10px;box-shadow:0 14px 34px -12px rgba(0,55,101,.6);display:grid;gap:6px;width:224px}
+        .card b{font-size:13px;color:#3F5B78;font-weight:600;padding:0 4px}
+        .o{all:unset;cursor:pointer;text-align:right;padding:9px 12px;border-radius:10px;font-size:14.5px;font-weight:700;color:#003765;background:#E3F3FC;border:2px solid transparent}
+        .o:hover{background:#A8DDF5}.o.on{border-color:currentColor}.o[disabled]{opacity:.5;cursor:wait}
+        .n{font-size:12.5px;color:#003765;padding:2px 4px}`;
       try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; root.innerHTML = '<div class="w"></div>'; }
       catch { root.innerHTML = `<style>${CSS}</style><div class="w"></div>`; }
       document.documentElement.append(host);

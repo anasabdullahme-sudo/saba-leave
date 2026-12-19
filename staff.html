@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#F3FAFE">
+<meta name="theme-color" content="#0074BD">
 <title>لوحة الإجازات | موظفين</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
-  --navy:#003765; --blue:#0082D4; --sky:#00A6E2; --sky-2:#7FD0F0; --ice:#EAF6FC; --ice-2:#F5FBFE;
-  --ink:#0B2B47; --muted:#5B7690; --line:#DCEBF4; --white:#fff; --red:#E5383B; --amber:#D98B12; --ok:#0E9F6E;
-  --shadow:0 1px 2px rgba(0,55,101,.05),0 14px 36px -16px rgba(0,55,101,.22);
+  /* (20/12) الشكل الجديد «أزرق سابا فاتح»: أزرق #0074BD، كحلي #003765 للكتابة والحدود، سماوي #A8DDF5 */
+  --navy:#003765; --blue:#0074BD; --sky:#0074BD; --sky-2:#A8DDF5; --ice:#E3F3FC; --ice-2:#F5FAFE;
+  --ink:#003765; --muted:#3F5B78; --line:#C8D9E6; --white:#fff; --red:#D92D31; --amber:#B86E00; --ok:#0B7A55;
+  --shadow:none; --listw:clamp(320px,26vw,400px);
 }
 *{box-sizing:border-box;margin:0}
 body{font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;min-height:100vh;
@@ -329,7 +330,234 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
   .who{display:none}
   .seha{height:38px;padding:0 12px;font-size:13.5px}
   .me .demo-pill,.brand small{display:none}
+  .drawer{grid-template-rows:32vh 1fr}
+  .panel-f .hint,.ext-hint{display:none}   /* (20/12) الجوال: مكان أكثر للبيانات */
 }
+/* ================= (20/12) الشكل الجديد «أزرق سابا فاتح» — شكل وترتيب بس، الشغل نفسه ما تغيّر ================= */
+body{font-family:"Alexandria",system-ui,"Segoe UI",Tahoma,sans-serif;background:var(--ice-2);line-height:1.55}
+:focus-visible{outline:3px solid var(--sky-2);outline-offset:2px}
+/* الشريط العلوي */
+.bar{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom:2px solid var(--navy)}
+.bar-in{max-width:none;padding:10px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}   /* يلف على سطرين بدل ما يطلع برا الشاشة */
+.me{flex:1 1 auto;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.brand b{font-weight:800}
+.branches{background:none;border:0;border-radius:0;padding:0;gap:6px;box-shadow:none;flex-wrap:wrap;max-width:100%}
+.br{height:38px;padding:0 13px;font-size:14px;border:2px solid var(--navy);border-radius:10px;background:#fff;color:var(--navy);font-weight:700}
+.br:hover{background:var(--ice)}
+.br.on{background:var(--blue);color:#fff}
+.badge{border-color:#fff}
+.icon-btn{border:2px solid var(--navy);border-radius:10px;color:var(--navy)}
+.icon-btn.on{color:var(--blue);border-color:var(--navy)}
+.seha{height:38px;padding:0 12px;font-size:13.5px;border:2px solid var(--navy);border-radius:10px;background:var(--blue);box-shadow:none;font-weight:700}
+.seha.tool{background:var(--navy);box-shadow:none}
+.seha:focus-visible{outline:3px solid var(--sky-2)}
+.admin-btn,.bot-pill{height:38px;padding:0 11px;font-size:13px;border:2px solid var(--navy);border-radius:10px;color:var(--navy);font-weight:700}
+.admin-btn:hover{border-color:var(--navy);background:var(--ice)}
+.bot-pill.on{color:#0B6245}.bot-pill.warn{color:#8A5200}
+.who{font-weight:600;color:var(--navy)}
+/* العنوان والبحث */
+.head{text-align:start}
+.head h1{font-weight:800;letter-spacing:0;line-height:1.4}
+.types{justify-content:flex-start}
+.ty{border:2px solid var(--navy);border-radius:10px;color:var(--navy);font-weight:700}
+.ty svg{color:var(--blue)}
+.ty:hover{border-color:var(--navy);background:var(--ice)}
+.ty.on{border-color:var(--navy);background:var(--sky-2);box-shadow:none}
+.ty .badge{border-color:#fff}
+.tools{justify-content:flex-start}
+.search input{height:48px;border:2px solid var(--navy);border-radius:12px}
+.search input:focus{border-color:var(--blue);box-shadow:0 0 0 4px rgba(0,116,189,.2)}
+.lnk{color:#005A94}
+/* الحالات: مربعات بأرقام كبيرة */
+.tabbar{border-bottom:0;align-items:stretch}
+.lane-switch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;width:100%}
+.lane-switch button{height:auto;min-height:84px;flex-direction:column-reverse;align-items:flex-start;justify-content:flex-end;gap:0;padding:10px 16px 12px;margin:0;border:2px solid var(--navy);border-radius:14px;background:#fff;color:var(--navy);font-size:15px;font-weight:700;transition:transform .12s,box-shadow .12s}
+.lane-switch button:hover{color:var(--navy)}
+.lane-switch button[data-lane=pending]{background:var(--blue);color:#fff}
+.lane-switch button[data-lane=fix]{background:var(--sky-2)}
+.lane-switch button[data-lane=done]{background:var(--navy);color:#fff}
+.lane-switch button.on{color:var(--navy);border-bottom-color:var(--navy);transform:translateY(-3px);box-shadow:0 5px 0 var(--navy)}
+.lane-switch button[data-lane=pending].on,.lane-switch button[data-lane=done].on{color:#fff}
+.lane-switch button[data-lane=done].on{box-shadow:0 5px 0 var(--blue)}
+.lane-switch .tc{display:block;min-width:0;height:auto;padding:0;border-radius:0;background:none!important;color:inherit!important;font-size:36px;font-weight:800;line-height:1.15}
+.lane-switch .t-trash{grid-column:1/-1;min-height:44px;flex-direction:row;align-items:center;justify-content:center;gap:8px;padding:0 14px;background:transparent;border-style:dashed;color:var(--muted);font-size:14px}
+.lane-switch .t-trash .tc{font-size:14px}
+.dayf{padding:10px 0 0}
+.dayf button{height:36px;border:2px solid var(--navy);border-radius:9px;color:var(--navy);font-weight:600}
+.dayf button.on{border-color:var(--navy);background:var(--sky-2);color:var(--navy);font-weight:700}
+/* القوائم */
+.lane{background:transparent;border:0;border-radius:0;overflow:visible}
+.thead{border:2px solid var(--navy);border-radius:12px;background:#fff;color:var(--navy);font-weight:700;margin-bottom:8px}
+.list{padding:0 0 10px}
+.row{border:2px solid var(--navy);border-radius:12px;margin-bottom:8px;transition:none}
+.row:hover{border-color:var(--navy);box-shadow:none;background:var(--ice-2)}
+.row.sel{border-color:var(--navy);background:var(--ice)}
+.row.late{background:#FFFAF2}
+.row .nm{font-weight:700}
+.row .c-doc,.row .c-dt{color:var(--muted)}
+.quick{border-radius:9px;font-weight:700}
+.quick.ghost{border:2px solid var(--navy);color:var(--navy)}
+.quick.trash{border:2px solid #8AA5BD}
+.chip{border-radius:6px}
+.empty b{font-weight:800}
+.gres{border:2px solid var(--navy);border-radius:14px;box-shadow:none}
+.gres .gi{border:2px solid var(--navy)}
+.trash-note{margin:0 0 10px;border-radius:12px}
+/* تفاصيل الطلب */
+.drawer{box-shadow:none;border-inline-start:2px solid var(--navy)}
+.viewer{background:#0B1F33}
+.vtools{border:2px solid var(--navy);border-radius:12px;background:#fff}
+.vtools button,.vtools a{border-radius:8px}
+.panel{border-left:2px solid var(--navy)}
+.panel-h{border-bottom:2px solid var(--navy)}
+.panel-h h3{font-size:22px;font-weight:800;line-height:1.5}
+.sec{color:var(--navy);font-weight:800}
+.fr input,.fr select{font-weight:600}
+.fr input:hover,.fr select:hover{border-color:#8AA5BD}
+.fr input:focus,.fr select:focus{border-color:var(--blue)}
+.dp{border-radius:8px;background:var(--ice)}
+.dp:hover,.dp:focus-within{background:var(--sky-2)}
+.panel-f{border-top:2px solid var(--navy);background:#fff}
+.panel-f .btn{height:50px;padding:0 14px;font-size:15px}
+#dDone span{white-space:nowrap}
+.btn{border:2px solid var(--navy);border-radius:12px;font-weight:700}
+.btn-primary{background:var(--blue);box-shadow:none}
+#dDone{background:var(--sky-2);color:var(--navy)}
+.btn-ghost{background:#fff;color:var(--navy);border:2px solid var(--navy)}
+.btn-hold{border:2px solid var(--navy)}
+.btn-fix{background:#fff;color:var(--navy);border:2px solid var(--navy)}
+.btn-fix:hover{background:var(--ice)}
+.btn-trash{background:#fff;color:var(--navy);border:2px solid var(--navy)}
+.btn-danger{border:2px solid var(--navy)}
+.seha-wide{min-height:52px;border:2px solid var(--navy);border-style:solid;border-radius:12px;background:var(--blue);color:#fff;font-weight:700;font-size:16px}
+.seha-wide:hover{background:#005A94;border-style:solid}
+.seha-wide .l2{color:#F2FAFF}
+.hold-box,.dfx-box{border-radius:12px}
+kbd{border-radius:5px}
+/* النوافذ والدخول */
+.modal .box{border:2px solid var(--navy);border-radius:16px;box-shadow:none}
+.modal h3{font-weight:800}
+.modal input,.modal textarea{border:2px solid var(--navy)}
+.modal .res{border-radius:10px}
+.fx-chips label{border:2px solid var(--navy);border-radius:10px}
+.inrow{border:2px solid var(--navy)}
+.login .card{border:2px solid var(--navy);border-radius:16px;box-shadow:none}
+.login h1{font-weight:800}
+.login .card svg g{fill:var(--blue)}
+.login input{border:2px solid var(--navy)}
+.toast{border-radius:12px}
+#idleChip{background:var(--navy);border-radius:12px}
+/* (20/12) أنس: الأنواع كلها في قائمة وحدة لكل فرع — تبويب الأنواع انشال والنوع يبان في كل صف */
+.types{display:none!important}
+.c-doc .dn{display:block}
+.tyl{display:inline-block;margin-top:3px;font-size:11.5px;font-weight:700;line-height:1.6;padding:0 8px;border-radius:6px;background:var(--ice);color:var(--blue);white-space:nowrap}
+.tyl.t-companion{background:var(--sky-2);color:var(--navy)}
+.tyl.t-attendance{background:#fff;color:var(--navy);box-shadow:inset 0 0 0 1.5px var(--navy)}
+.chip.open{background:var(--navy);color:#fff}
+#dName[data-ty]::after{content:attr(data-ty);display:inline-block;vertical-align:middle;margin-inline-start:10px;font-size:12px;font-weight:700;line-height:1.7;padding:0 9px;border-radius:6px;background:var(--ice);color:var(--blue);white-space:nowrap}
+#dName[data-t=companion]::after{background:var(--sky-2);color:var(--navy)}
+#dName[data-t=attendance]::after{background:#fff;color:var(--navy);box-shadow:inset 0 0 0 1.5px var(--navy)}
+/* (20/12) بيانات الطلب مختصرة: كل خانة اسمها فوق وقيمتها تحتها، وخانتين جنب بعض — نفس الخانات ونفس الحفظ والنسخ */
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:0 12px;align-content:start;padding:4px 18px 10px;container-type:inline-size}
+.fields>*{grid-column:1/-1}
+.fields>.fr{grid-column:auto;grid-template-columns:minmax(0,1fr) 30px;grid-template-areas:"l c" "i c";gap:0 2px;padding:4px 0 2px;border-bottom:1px solid #E3EDF5}
+.fields>.fr[data-f=patientName],.fields>.fr[data-f=patientNameEn],.fields>.fr[data-f=companionName],.fields>.fr[data-f=reason]{grid-column:1/-1}
+@container (min-width:520px){.fields>.fr[data-f=patientName],.fields>.fr[data-f=patientNameEn],.fields>.fr[data-f=companionName],.fields>.fr[data-f=reason]{grid-column:span 2}}
+.fields>.sec{display:flex;align-items:center;gap:10px;margin:6px 0 0;font-size:11px;line-height:1.5;font-weight:700;color:var(--muted)}
+.fields>.sec::after{content:"";flex:1;height:2px;border-radius:2px;background:var(--line)}
+.fr label{grid-area:l;font-size:11.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr input,.fr select{grid-area:i;height:26px;padding:0 6px;margin-inline-start:-6px;width:calc(100% + 6px);font-size:15px;font-weight:700;color:var(--navy)}
+.fr .cp{grid-area:c;width:30px;height:30px}
+.fr>span:empty{display:none}
+.fr input[data-date]{padding-left:34px}
+.fr .dp{left:34px;top:auto;bottom:2px;transform:none;width:26px;height:26px}
+.viewer.zoom img{transition:none}
+.fields>.dfx-box{padding:8px 12px;margin:6px 0 2px;font-size:13px;line-height:1.6}.fields>.dfx-box .dfx-r{margin:6px 0}.fields>.dfx-box .dfx-r div{padding:3px 8px}.fields>.date-warn{margin:6px 0 2px;padding:7px 12px;font-size:13px;line-height:1.6}
+/* الأزرار في صف واحد: [افتح صحة] ثم [تم الرفع | تعليق | طلب تعديل | مهملات] */
+.panel-f{display:flex;flex-wrap:wrap;gap:8px}
+.panel-f>*{flex:1 1 100%;order:6}
+#holdBox{order:0}
+#dActions{display:contents}
+.seha-wide{order:1;min-height:46px;padding:3px 10px;font-size:15px}
+#dDone{order:2;flex:2 1 150px}#dHold{order:3;flex:1 1 84px}#dUnhold{order:3;flex:1.2 1 124px}#dFix{order:4;flex:1.4 1 110px}#dTrash{order:5;flex:0 0 50px;padding:0}
+.panel-f .btn{white-space:nowrap}
+.panel-f .btn{height:46px;padding:0 12px;font-size:14.5px}
+.ext-hint{order:8;margin:-2px 0 0;font-size:11.5px}
+/* الشاشات العريضة (مثل الرسمة): المربعات فوق، القائمة يمين، وشاشة الطلب ثابتة جنبها — صورة الإجازة والبيانات والأزرار قدامك بدون نافذة تغطي القائمة */
+@media (min-width:1101px){
+  body{overflow:hidden}
+  #vApp{height:100vh;display:flex;flex-direction:column}
+  .bar{position:static;flex:none}
+  .bar-in{padding:8px 16px;gap:6px 8px}
+  .brand svg{width:30px;height:30px}.brand b{font-size:17px}.brand small{font-size:11px}
+  .br{height:34px;padding:0 11px;font-size:13px}
+  .seha,.admin-btn,.bot-pill{height:34px;padding:0 9px;font-size:12.5px}
+  .icon-btn{width:34px;height:34px}
+  #vApp main{flex:1;min-height:0;max-width:none;width:auto;margin:0;padding:12px 16px 0;display:grid;grid-template-columns:var(--listw) minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);column-gap:14px}
+  .tabbar,body.searching .tabbar{display:contents}
+  .lane-switch{grid-column:1/-1;grid-row:1;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(104px,.4fr);gap:10px}
+  .lane-switch button{min-height:76px;padding:6px 16px 9px;font-size:14px}
+  .lane-switch .tc{font-size:32px}
+  .lane-switch button::before{font-size:11px;font-weight:500;opacity:.85;line-height:1.5}
+  .lane-switch button[data-lane=pending]::before{content:"الأقدم أولاً"}
+  .lane-switch button[data-lane=fix]::before{content:"تحتاج تأكيدك من الصورة"}
+  .lane-switch button[data-lane=held]::before{content:"يحتاج متابعة"}
+  .lane-switch button[data-lane=done]::before{content:"اليوم"}
+  .lane-switch .t-trash{grid-column:auto;min-height:76px;flex-direction:column;justify-content:center;gap:2px;padding:6px;font-size:13px}
+  .head{grid-column:1;grid-row:2;margin-top:14px}
+  .head h1,.head p{display:none}
+  .tools{margin-top:0}.search{width:100%}.search input{height:42px}.search svg{top:12px}
+  .dayf{grid-column:1;grid-row:3;padding:8px 0 0}
+  .gres{grid-column:1;grid-row:4;overflow:auto;min-height:0;margin:10px 0 14px}
+  .lanes{grid-column:1;grid-row:4;display:block;overflow:auto;min-height:0;margin:10px 0 0;padding:0 0 14px;scrollbar-width:thin}
+  .thead{display:none}
+  .trash-note{font-size:12.5px}
+  .list{max-height:none;min-height:0;overflow:visible;padding:0}
+  .row.p,.row.d,.row.t,.row.g{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"nm age" "doc doc" "st st" "act act";gap:2px 10px;padding:9px 12px;cursor:pointer}
+  .row .c-nm{grid-area:nm;min-width:0}.row .nm{font-size:15px}
+  .row .c-age{grid-area:age;text-align:left;align-self:start}
+  .row .c-doc{grid-area:doc;display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px;font-size:12.5px}
+  .row .c-doc .dn{display:inline}.row .tyl{margin-top:0}
+  .row .c-st{grid-area:st}.row .c-act{grid-area:act}
+  .row .c-id,.row .c-dt{display:none}
+  .row.p .c-act,.row.d .c-act{display:none}   /* نفس الأزرار موجودة في شاشة الطلب الثابتة */
+  .scrim{display:none}
+  .drawer{top:var(--dtop,210px);bottom:14px;left:16px;right:calc(var(--listw) + 30px);width:auto;transform:none!important;transition:none;z-index:5;
+    grid-template-columns:clamp(330px,calc((100vh - var(--dtop,210px) - 76px) * .74),46%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto auto;
+    background:#fff;border:2px solid var(--navy);border-radius:16px;overflow:hidden;box-shadow:none}
+  .panel{display:contents}
+  .panel-h{grid-column:1/-1;grid-row:1;padding:9px 18px;align-items:center}
+  .panel-h h3{font-size:20px;line-height:1.4}.panel-h p{margin-top:0;font-size:12.5px}
+  .viewer{grid-column:1;grid-row:2/-1;order:0;min-height:0;padding:12px;background:var(--ice-2);border-inline-end:2px solid var(--navy)}
+  .viewer img{border:2px solid var(--navy);border-radius:10px;background:#fff}
+  .fields{grid-column:2;grid-row:2;min-height:0}
+  #dHoldInfo{grid-column:2;grid-row:3}#dFixInfo{grid-column:2;grid-row:4}#dOpenInfo{grid-column:2;grid-row:5}
+  .hold-banner,.open-banner{margin:0 16px 8px}
+  .panel-f{grid-column:2;grid-row:6;padding:8px 16px 10px}
+  .ext-hint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .panel-f .hint{display:none}
+  .drawer:not(.on) *{visibility:hidden}
+  .drawer:not(.on)::before{content:"اختر مراجع من القائمة — بياناته وصورة إجازته تطلع هنا";position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:40px;background:#fff;color:var(--muted);font-size:17px;font-weight:600}
+  .toast{top:calc(var(--barh,64px) + 20px);bottom:auto;transform:translateX(50%) translateY(-24px)}   /* فوق عند المربعات — ما يغطي أزرار الطلب */
+  .toast.on{transform:translateX(50%)}
+}
+@media (min-width:1700px){.seha-wide{flex:2.2 1 250px}}
+/* شاشة كبيرة: الخط أكبر شوي */
+@media (min-width:1700px) and (min-height:900px){
+  .fields{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 18px;padding-top:8px}
+  .fr label{font-size:13px}.fr input,.fr select{height:32px;font-size:17px}.fields>.sec{font-size:12.5px;margin-top:10px}
+  .row .nm{font-size:16px}.row .c-doc{font-size:13.5px}
+}
+/* شاشة قصيرة (مثل 1366×768): المربعات أصغر عشان البيانات والصورة ياخذون مكانهم */
+@media (min-width:1101px) and (max-height:820px){
+  #vApp main{padding-top:10px}
+  .lane-switch button,.lane-switch .t-trash{min-height:58px;padding:4px 14px 6px}
+  .lane-switch button::before{display:none}
+  .lane-switch .tc{font-size:26px;line-height:1.1}
+  .head{margin-top:12px}
+  .panel-h{padding:6px 16px}.panel-h h3{font-size:18px}
+}
+@media (max-width:480px){.lane-switch{grid-template-columns:repeat(2,minmax(0,1fr))}.lane-switch button{min-height:70px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* (17/12) أنس: الموظفين ما يرسلون واتساب للمراجع من اللوحة — هو يرسل بنفسه أو يقول للبوت */
 #dWa,.quick.wa,#dInSeha,.quick.s-ok{display:none!important}
@@ -377,7 +605,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
     <div class="head">
       <h1 id="hTitle"></h1>
       <p id="hSub"></p>
-      <div class="types" id="types"></div>
+      <div class="types" id="types" hidden></div>
       <div class="tools"><label class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" placeholder="ابحث بالاسم، رقم الهوية، الجوال أو رقم الطلب" aria-label="بحث"></label></div>
     </div>
     <div class="tabbar" id="tabbar">
@@ -453,7 +681,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
         <button class="btn btn-ghost" id="dRemind" disabled>🔔 تذكير الطبيب</button>
         <button class="btn btn-ghost" id="dInSeha" disabled>✅ «إجازتك في صحتي»</button>
       </div>
-      <button class="btn btn-fix" id="dFix" style="width:100%"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>طلب تعديل من المريض (واتساب)</span></button>
+      <button class="btn btn-fix" id="dFix" title="طلب تعديل من المريض (واتساب)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>طلب تعديل</span></button>
       <button class="btn btn-ghost" id="dWa" style="width:100%">💬 واتساب للمراجع (رسالة أو ملف)</button>
       <p class="hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> لتأكيد الرفع · <kbd>Esc</kbd> للإغلاق</p>
     </div>
@@ -565,7 +793,7 @@ kbd{font-family:inherit;font-size:11.5px;background:var(--ice);border-radius:5px
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastTxt"></span><button id="toastBtn" hidden></button></div>
 
 <script type="module">
-import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX, latinDigits } from "./shared.js?v=20261219a";
+import { BRANCHES, TYPES, branchName, typeName, DEMO, DOCTORS, backend, doctorById, timeAgo, matchDoctor, HOLD_REASONS, holdName, attachDatePicker, fmtDateInput, SEHA_URL, SEHA_ACCOUNTS, fixFieldsFor, fixLabel, fixLink, fixMessage, dupFields, doctorFits, typeSwitchFields, arNum, relayDoctorAlerts, autoUpdate, compressImage, chooseDoctor, DEFAULT_BRANCH, TEAM_MAX, latinDigits } from "./shared.js?v=20261220a";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -580,10 +808,11 @@ const COPY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke
 
 const S = {
   me: null, pending: [], held: [], done: [], doneCursor: null, doneMore: false, doneToday: 0,
-  branch: LS.get("branch", "tala"), type: LS.get("type", "sick"), q: "", openId: null, fresh: new Set(),
+  branch: LS.get("branch", "tala"), type: "all", q: "", openId: null, fresh: new Set(),
   sound: LS.get("sound", "1") === "1", unsub: null, firstLoad: true,
 };
 if (!BRANCHES.some(b => b.id === S.branch)) S.branch = BRANCHES[0].id;
+const typeOk = x => S.type === "all" || x.type === S.type;   // (20/12) أنس: الإجازة والمرافق ومشهد الحضور كلها في قائمة وحدة لكل فرع (S.type = "all" دايم)
 
 $("#sehaTop").href = SEHA_URL; $("#sehaDrawer").href = SEHA_URL; $("#sehaTop").target = "saba_seha";
 const api = await backend("board");                // اتصال خاص باللوحة (ما يتعطّل لو صفحة ثانية نامت)
@@ -748,7 +977,7 @@ function start() {
     if (!meta.fromCache) { S.freshAt = Date.now(); S.stale = false; }               // القائمة جاية من السيرفر الحين (مو قديمة من ذاكرة المتصفح)
     const ids = new Map(list.map(x => [x.id, x]));
     // موظف ثاني رفع طلب → نحدّث «تم الرفع» بس لو الطلب من نفس الفرع والنوع اللي قدامك (توفير قراءات)
-    if (prevIds && [...prevIds].some(([id, p]) => !ids.has(id) && p.branch === S.branch && p.type === S.type)) { clearTimeout(doneTimer); doneTimer = setTimeout(() => loadDone(true), 1500); }
+    if (prevIds && [...prevIds].some(([id, p]) => !ids.has(id) && p.branch === S.branch && typeOk(p))) { clearTimeout(doneTimer); doneTimer = setTimeout(() => loadDone(true), 1500); }
     prevIds = ids;
     // اللي ضغطنا عليه «تم الرفع» وللحين ما وصل تأكيده: ما نرجّعه للقائمة (كان يرجع ثانيتين ويختفي)
     for (const [id, t] of S.doneLocal || []) if (!ids.has(id) || Date.now() - t > 60000) S.doneLocal.delete(id);
@@ -809,6 +1038,7 @@ function buildNav() {
   markNav();
 }
 function select(branch, type) {
+  type = "all";                                                           // (20/12) ما عاد فيه تبويب لكل نوع — الفرع بس
   if (branch === S.branch && type === S.type) return;
   S.branch = branch; S.type = type; LS.set("branch", branch); LS.set("type", type);
   markNav(); renderCounts(); renderPending(); renderHeld(); loadDone(true);
@@ -829,7 +1059,7 @@ function renderCounts() {
   TYPES.forEach(t => setBadge(document.querySelector(`.ty[data-t="${t.id}"] .badge`), S.pending.filter(x => x.branch === S.branch && x.type === t.id).length));
   const inBranch = S.pending.filter(x => x.branch === S.branch).length;
   const heldIn = S.held.filter(x => x.branch === S.branch).length;
-  $("#hSub").textContent = (inBranch ? `${inBranch} طلب بانتظار الرفع` : "لا توجد طلبات بانتظار الرفع") + (heldIn ? ` و ${heldIn} معلّق (كل الأنواع)` : "") + " في هذا الفرع";
+  $("#hSub").textContent = (inBranch ? `${inBranch} طلب بانتظار الرفع` : "لا توجد طلبات بانتظار الرفع") + (heldIn ? ` و ${heldIn} معلّق` : "") + " في هذا الفرع";
   const total = S.pending.length;
   document.title = (total ? `(${total}) ` : "") + "لوحة الإجازات | موظفين";
 }
@@ -1022,7 +1252,7 @@ function rowHTML(x, mode) {
   return `<div class="row ${done ? "d done-row" : "p"} ${lvl ? "late" : ""} ${S.fresh.has(x.id) ? "new" : ""} ${S.openId === x.id ? "sel" : ""}" data-id="${esc(x.id)}" role="button" tabindex="0">
     <div class="c-nm"><div class="nm">${esc(x.patientName)}${chips}</div>${held && x.holdNote ? `<div class="hold-note">${esc(x.holdNote)}</div>` : ""}</div>
     <div class="c-id">${esc(x.idNumber)}</div>
-    <div class="c-doc">${esc(rd && byStamp ? rd.ar : shownDoctor(x))}</div>
+    <div class="c-doc"><span class="dn">${esc(rd && byStamp ? rd.ar : shownDoctor(x))}</span><span class="tyl t-${esc(x.type)}">${esc(typeName(x.type))}</span></div>
     <div class="c-dt">${esc(dates(x))}</div>
     <div class="c-age">${done ? `${esc(ageTxt)}${x.doneBy ? `<br><small>${esc(x.doneBy)}</small>` : ""}` : mode === "pending" ? `<span class="age-pill ${lvl ? "l" + lvl : ""}">${esc(ageTxt)}</span>` : esc(ageTxt)}</div>
     ${done ? `<div class="c-st">${sehaCell(x).st}</div>` : ""}
@@ -1033,7 +1263,7 @@ function rowHTML(x, mode) {
 const isFix = x => !!x && x.status !== "held" && x.status !== "done" && !!x.dateFix && !x.dateChecked;
 const t12 = v => { const m = /^(\d{2}):(\d{2})$/.exec(v || ""); if (!m) return ""; const h = +m[1]; return `${h % 12 || 12}:${m[2]} ${h < 12 ? "ص" : "م"}`; };
 function renderFix() {
-  const list = S.pending.filter(x => isFix(x) && x.branch === S.branch && x.type === S.type && match(x)).sort((a, b) => a.createdAt - b.createdAt);
+  const list = S.pending.filter(x => isFix(x) && x.branch === S.branch && typeOk(x) && match(x)).sort((a, b) => a.createdAt - b.createdAt);
   $("#cFix").textContent = list.length; setTc("#tFix", list.length);
   $("#lFix").innerHTML = list.length ? list.map(x => rowHTML(x, "fix")).join("")
     : `<div class="empty"><b>ما فيه طلبات تعديل تاريخ</b>لو المراجع قال التاريخ غلط، الطلب يطلع هنا لين تتأكد منه</div>`;
@@ -1041,14 +1271,14 @@ function renderFix() {
 function renderPending() {
   renderFix();
   // اللي يستفسر عنه المراجع يطلع فوق (تذكير)، والباقي بالأقدم أولاً
-  const list = S.pending.filter(x => !isFix(x) && x.branch === S.branch && x.type === S.type && match(x))
+  const list = S.pending.filter(x => !isFix(x) && x.branch === S.branch && typeOk(x) && match(x))
     .sort((a, b) => (b.inquiryAt ? 1 : 0) - (a.inquiryAt ? 1 : 0) || (a.inquiryAt && b.inquiryAt ? b.inquiryAt - a.inquiryAt : 0) || a.createdAt - b.createdAt);
   $("#cPending").textContent = list.length; setTc("#tPending", list.length);
   $("#lPending").innerHTML = list.length ? list.map(x => rowHTML(x, "pending")).join("")
     : `<div class="empty"><b>${S.q ? "لا نتائج مطابقة" : "لا يوجد طلبات بانتظار الرفع"}</b>${S.q ? "جرّب اسم أو رقم مختلف" : "الطلبات الجديدة تظهر هنا مباشرة"}</div>`;
 }
 function renderHeld() {
-  const list = S.held.filter(x => x.branch === S.branch && x.type === S.type && match(x)).sort((a, b) => (b.inquiryAt ? 1 : 0) - (a.inquiryAt ? 1 : 0) || (a.heldAt || 0) - (b.heldAt || 0));
+  const list = S.held.filter(x => x.branch === S.branch && typeOk(x) && match(x)).sort((a, b) => (b.inquiryAt ? 1 : 0) - (a.inquiryAt ? 1 : 0) || (a.heldAt || 0) - (b.heldAt || 0));
   $("#cHeld").textContent = list.length; setTc("#tHeld", list.length);
   $("#lHeld").innerHTML = list.length ? list.map(x => rowHTML(x, "held")).join("")
     : `<div class="empty"><b>لا يوجد طلبات معلّقة</b>علّق أي طلب فيه مشكلة ترخيص أو خطأ في البيانات</div>`;
@@ -1230,7 +1460,7 @@ $("#lTrash").addEventListener("click", e => { const u = e.target.closest("[data-
 let doneSeq = 0;
 async function loadDone(reset) {
   const seq = ++doneSeq, b = S.branch, t = S.type;
-  const pin = S.pin && S.pin.branch === b && S.pin.type === t ? S.pin : null;   // طلب مرفوع قديم فتحناه من البحث
+  const pin = S.pin && S.pin.branch === b && (t === "all" || S.pin.type === t) ? S.pin : null;   // طلب مرفوع قديم فتحناه من البحث
   if (reset) { S.done = pin ? [pin] : []; S.doneCursor = null; $("#lDone").innerHTML = '<div class="empty">جاري التحميل…</div>'; }
   try {
     const [r, c] = await Promise.all([api.loadDone(b, t, reset ? null : S.doneCursor), reset ? api.countDoneToday(b, t) : S.doneToday]);
@@ -1270,11 +1500,11 @@ function gList() {
 }
 function renderGlobal() {
   if (!S.q || S.q.length < 2) { $("#gres").hidden = true; return; }
-  const list = gList(), here = x => x.branch === S.branch && x.type === S.type;
+  const list = gList(), here = x => x.branch === S.branch && typeOk(x);
   const cnt = k => list.filter(x => x.status === k).length, other = list.filter(x => !here(x)).length;
   $("#gres").hidden = false;
   $("#gres").innerHTML = `<div class="gr-head"><b>نتائج «${esc(S.q)}» — ${arNum(list.length)} طلب</b>
-      ${cnt("pending") ? `<span class="sumc st2 pending">بالانتظار ${arNum(cnt("pending"))}</span>` : ""}${cnt("held") ? `<span class="sumc st2 held">معلّق ${arNum(cnt("held"))}</span>` : ""}${cnt("done") ? `<span class="sumc st2 done">تم الرفع ${arNum(cnt("done"))}</span>` : ""}${cnt("trash") ? `<span class="sumc st2 trash">المهملات ${arNum(cnt("trash"))}</span>` : ""}${other ? `<span class="sumc st2 other">فرع/نوع ثاني ${arNum(other)}</span>` : ""}
+      ${cnt("pending") ? `<span class="sumc st2 pending">بالانتظار ${arNum(cnt("pending"))}</span>` : ""}${cnt("held") ? `<span class="sumc st2 held">معلّق ${arNum(cnt("held"))}</span>` : ""}${cnt("done") ? `<span class="sumc st2 done">تم الرفع ${arNum(cnt("done"))}</span>` : ""}${cnt("trash") ? `<span class="sumc st2 trash">المهملات ${arNum(cnt("trash"))}</span>` : ""}${other ? `<span class="sumc st2 other">فرع ثاني ${arNum(other)}</span>` : ""}
       <button class="gx" id="gx">إلغاء البحث ✕</button></div>`
     + (list.length ? `<div class="thead g"><span>المراجع</span><span>الهوية</span><span>الطبيب</span><span>الإجازة</span><span>الحالة</span><span>إجراء</span></div>` + list.map(x => {
       const id = esc(x.id), h = here(x), sk = SST.get(x.id)?.k;
@@ -1382,7 +1612,7 @@ async function markDone(id, opt = {}) {
   S.pending = S.pending.filter(r => r.id !== id); S.held = S.held.filter(r => r.id !== id);
   (S.doneLocal ||= new Map()).set(id, Date.now());                                // لين يأكدها السيرفر: ما يرجع يطلع في القائمة
   const doneItem = { ...x, status: "done", doneAt: Date.now(), doneBy: by };
-  if (x.branch === S.branch && x.type === S.type) { S.done.unshift(doneItem); S.doneToday++; }
+  if (x.branch === S.branch && typeOk(x)) { S.done.unshift(doneItem); S.doneToday++; }
   renderCounts(); renderPending(); renderHeld(); renderDone();
   if (S.openId === id) closeDrawer();
   try {
@@ -1659,15 +1889,16 @@ const FIELDS = x => [
 async function openDrawer(id, holdNow) {
   const x = S.pending.find(r => r.id === id) || S.held.find(r => r.id === id) || S.done.find(r => r.id === id); if (!x) return;
   if (x.status !== "done" && openByOther(x)) { chime(); toast(`🔒 هالمراجع مفتوح عند ${openByOther(x)} — ينفك لحاله لو ما اشتغل عليه 5 دقايق`); return; }
+  if (S.openId && S.openId !== id && !S.sentSeha?.has(S.openId)) releaseReq(S.openId);   // (20/12) التفاصيل صارت ثابتة جنب القائمة: فتح طلب ثاني = إغلاق الأول (نفس closeDrawer) عشان قفله ما يعلق
   S.openId = id; rot = 0; zoom = false;
   document.querySelectorAll(".row").forEach(r => r.classList.toggle("sel", r.dataset.id === id));
   fillDrawerMeta(x);
   $("#dFields").innerHTML = FIELDS(x).map(f => {
     if (f.length === 1) return `<div class="sec">${f[0]}</div>`;
     const [k, label, ltr, ro] = f;
-    if (k === "@type") return `<div class="fr"><label>${label}</label><select data-k="type">${TYPES.map(t => `<option value="${t.id}" ${t.id === x.type ? "selected" : ""}>${t.ar}</option>`).join("")}</select><span></span></div>`;
-    if (k === "@branch") return `<div class="fr"><label>${label}</label><select data-k="branch">${BRANCHES.map(b => `<option value="${b.id}" ${b.id === x.branch ? "selected" : ""}>${b.ar}</option>`).join("")}</select><span></span></div>`;
-    return `<div class="fr"><label>${label}</label><input data-k="${k}" value="${esc(x[k])}" ${ltr ? 'class="ltr"' : ""} ${ro ? "readonly" : ""} ${DATE_KEYS.includes(k) ? 'data-date="1" inputmode="numeric" maxlength="10"' : ""} ${/Time$/.test(k) ? 'type="time"' : ""}><button class="cp" data-cp="${k}" title="نسخ" aria-label="نسخ ${label}">${COPY}</button></div>`;
+    if (k === "@type") return `<div class="fr" data-f="type"><label>${label}</label><select data-k="type">${TYPES.map(t => `<option value="${t.id}" ${t.id === x.type ? "selected" : ""}>${t.ar}</option>`).join("")}</select><span></span></div>`;
+    if (k === "@branch") return `<div class="fr" data-f="branch"><label>${label}</label><select data-k="branch">${BRANCHES.map(b => `<option value="${b.id}" ${b.id === x.branch ? "selected" : ""}>${b.ar}</option>`).join("")}</select><span></span></div>`;
+    return `<div class="fr" data-f="${k}"><label>${label}</label><input data-k="${k}" value="${esc(x[k])}" ${ltr ? 'class="ltr"' : ""} ${ro ? "readonly" : ""} ${DATE_KEYS.includes(k) ? 'data-date="1" inputmode="numeric" maxlength="10"' : ""} ${/Time$/.test(k) ? 'type="time"' : ""}><button class="cp" data-cp="${k}" title="نسخ" aria-label="نسخ ${label}">${COPY}</button></div>`;
   }).join("");
   $("#dFields").querySelectorAll("input[data-date]").forEach(i => { i.addEventListener("input", () => { i.value = fmtDateInput(i.value); }); attachDatePicker(i); });
   if (isFix(x)) {                                                         // «تعديل تاريخ»: المقروء ↔ اللي كتبه المراجع — الموظف يختار بعد ما يشوف الصورة
@@ -1747,7 +1978,8 @@ async function openDrawer(id, holdNow) {
 function fillDrawerMeta(x) {
   $("#dName").textContent = x.patientName;
   const d = reqDoctor(x);
-  $("#dMeta").textContent = `${typeName(x.type)} — وصل ${timeAgo(x.createdAt)}${d ? "" : " — الطبيب غير مدرج (تحقق من الفرع)"}${x.scanInfo ? " — المسح " + x.scanInfo : ""}`;
+  $("#dName").dataset.t = x.type; $("#dName").dataset.ty = typeName(x.type);
+  $("#dMeta").textContent = `${x.ref ? x.ref + " · " : ""}وصل ${timeAgo(x.createdAt)}${d ? "" : " — الطبيب غير مدرج (تحقق من الفرع)"}${x.scanInfo ? " — المسح " + x.scanInfo : ""}`;
   $("#dMeta").title = x.scanInfo ? "مدة المسح: " + x.scanInfo : "";                  // مرّر الماوس = كم أخذ المسح عند المريض
 }
 function closeDrawer() {
@@ -1757,6 +1989,10 @@ function closeDrawer() {
   document.querySelectorAll(".row.sel").forEach(r => r.classList.remove("sel"));
 }
 $("#dClose").onclick = closeDrawer; $("#scrim").onclick = closeDrawer;
+// (20/12) الشكل الجديد: تفاصيل الطلب تبدأ تحت الشريط العلوي على الشاشات العريضة → نحتاج ارتفاعه (شكل فقط)
+{ const bar = document.querySelector(".bar"), tiles = document.querySelector(".lane-switch"), st = document.documentElement.style;
+  const setH = () => { st.setProperty("--barh", ((bar && bar.offsetHeight) || 64) + "px"); const r = tiles && tiles.getBoundingClientRect(); if (r && r.height) st.setProperty("--dtop", Math.round(r.bottom + 12) + "px"); };
+  try { const ro = new ResizeObserver(setH); ro.observe(bar); if (tiles) ro.observe(tiles); } catch {} addEventListener("resize", setH); setH(); }
 const lockedAway = () => { const x = S.openId && liveReq(S.openId); const o = x && openByOther(x); if (o) { chime(); toast(`🔒 هالطلب عند ${o} — ما تقدر تشتغل عليه لين يخلص أو ينفك (5 دقايق بدون حركة)`); } return !!o; };
 $("#dDone").onclick = () => { if (!S.openId || lockedAway()) return; if (isFix(liveReq(S.openId))) return toast("أكّد التاريخ أول (المربع البرتقالي فوق)"); markDone(S.openId); };
 // أي حركة داخل الطلب المفتوح = يجدد القفل
@@ -1789,7 +2025,13 @@ $("#dFields").addEventListener("change", async e => {
 $("#vRot").onclick = () => { rot = (rot + 90) % 360; applyImg(); };
 $("#vZoom").onclick = () => { zoom = !zoom; applyImg(); };
 $("#dImg").onclick = () => { zoom = !zoom; applyImg(); };
-function applyImg() { $("#viewer").classList.toggle("zoom", zoom); $("#dImg").style.transform = `rotate(${rot}deg) scale(${zoom ? 1.9 : 1})`; }
+function applyImg() { $("#viewer").classList.toggle("zoom", zoom); if (!zoom) $("#dImg").style.transformOrigin = ""; $("#dImg").style.transform = `rotate(${rot}deg) scale(${zoom ? 2.2 : 1})`; }
+// (20/12) وأنت مكبّر: حرّك الماوس على الصورة والمكبّر يمشي معه — تقرأ أي جزء من التقرير (لو الصورة مدوّرة يكبّر الوسط زي أول)
+$("#viewer").addEventListener("mousemove", e => {
+  const img = $("#dImg"); if (!zoom || rot % 360 || img.hidden || !img.offsetWidth) return;
+  const v = $("#viewer").getBoundingClientRect(), pc = (a, b) => Math.max(0, Math.min(100, a / b * 100)).toFixed(1);
+  img.style.transformOrigin = `${pc(e.clientX - v.left - img.offsetLeft, img.offsetWidth)}% ${pc(e.clientY - v.top - img.offsetTop, img.offsetHeight)}%`;
+});
 
 /* ---------- التنبيهات ---------- */
 let actx;

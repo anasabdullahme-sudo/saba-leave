@@ -690,12 +690,14 @@ ${AI_KEYS.join(", ")}, document_kind, quality.`;
       }, e => onErr?.({ code: e.code, message: e.message }));
     },
     async loadDone(branch, type) {
-      const s = await col.where("status", "==", "done").where("branch", "==", branch).where("type", "==", type).orderBy("doneAt", "desc").limit(50).get();
+      let q = col.where("status", "==", "done").where("branch", "==", branch); if (type !== "all") q = q.where("type", "==", type);
+      const s = await q.orderBy("doneAt", "desc").limit(50).get();
       return { items: s.docs.map(toObj), cursor: null, more: false };
     },
     async countDoneToday(branch, type) {
       const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-      const s = await col.where("status", "==", "done").where("branch", "==", branch).where("type", "==", type).where("doneAt", ">=", +d0).get();
+      let q = col.where("status", "==", "done").where("branch", "==", branch); if (type !== "all") q = q.where("type", "==", type);
+      const s = await q.where("doneAt", ">=", +d0).get();
       return s.size;
     },
     async markDone(id, by) {
@@ -1149,11 +1151,23 @@ Both copies are printed by the same system and should match; still report each o
         const un = RT.onValue(RT.ref(rdb, `tok/${uid}/${devId}`), x => { const v = x.val(); if (v?.t) { clearTimeout(t); un(); res({ token: v.t, url: lq.raw().url }); } }, () => { clearTimeout(t); res(null); });
       });
     },
+    // (20/12) type = "all": كل الأنواع في طلب واحد (in) — نفس الفهرس ونفس عدد القراءات (n مستند)
     async loadDone(branch, type, cursor, n = 30) {
-      const cons = [FS.where("status", "==", "done"), FS.where("branch", "==", branch), FS.where("type", "==", type), FS.orderBy("doneAt", "desc"), FS.limit(n)];
+      const head = t => [FS.where("status", "==", "done"), FS.where("branch", "==", branch), t];
+      const ty = type === "all" ? FS.where("type", "in", TYPES.map(t => t.id)) : FS.where("type", "==", type);
+      const cons = [...head(ty), FS.orderBy("doneAt", "desc"), FS.limit(n)];
       if (cursor) cons.splice(4, 0, FS.startAfter(cursor));
-      const s = await FS.getDocs(FS.query(col, ...cons));
-      return { items: s.docs.map(toObj), cursor: s.docs[s.docs.length - 1] || null, more: s.docs.length === n };
+      try {
+        const s = await FS.getDocs(FS.query(col, ...cons));
+        return { items: s.docs.map(toObj), cursor: s.docs[s.docs.length - 1] || null, more: s.docs.length === n };
+      } catch (e) {
+        if (type !== "all" || cursor || e?.code !== "failed-precondition") throw e;
+        // احتياط: لو القاعدة ما قبلت الطلب المجمّع → طلب صغير لكل نوع (نفس مجموع القراءات) ونرتبها هنا
+        console.warn("loadDone all → per type", e.message);
+        const k = Math.ceil(n / TYPES.length);
+        const parts = await Promise.all(TYPES.map(t => FS.getDocs(FS.query(col, ...head(FS.where("type", "==", t.id)), FS.orderBy("doneAt", "desc"), FS.limit(k)))));
+        return { items: parts.flatMap(x => x.docs.map(toObj)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)), cursor: null, more: false };
+      }
     },
     // بحث في كل الفروع وكل الأنواع (حتى المرفوع القديم): هوية / جوال / رقم طلب = بحث دقيق في قاعدة البيانات
     async searchAll(q) {
@@ -1174,8 +1188,10 @@ Both copies are printed by the same system and should match; still report each o
     },
     async countDoneToday(branch, type) {
       const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-      const q = FS.query(col, FS.where("status", "==", "done"), FS.where("branch", "==", branch), FS.where("type", "==", type), FS.where("doneAt", ">=", FS.Timestamp.fromDate(d0)));
-      return (await FS.getCountFromServer(q)).data().count;
+      const cnt = async t => (await FS.getCountFromServer(FS.query(col, FS.where("status", "==", "done"), FS.where("branch", "==", branch), t, FS.where("doneAt", ">=", FS.Timestamp.fromDate(d0))))).data().count;
+      if (type !== "all") return cnt(FS.where("type", "==", type));
+      try { return await cnt(FS.where("type", "in", TYPES.map(t => t.id))); }
+      catch (e) { if (e?.code !== "failed-precondition") throw e; return (await Promise.all(TYPES.map(t => cnt(FS.where("type", "==", t.id))))).reduce((a, b) => a + b, 0); }
     },
     markDone: (id, by, extra = {}) => FS.runTransaction(db, async tx => {
       const ref = FS.doc(col, id), cur = await tx.get(ref);
@@ -1473,7 +1489,7 @@ function demoBackend() {
       return () => listeners = listeners.filter(f => f !== run);
     },
     async loadDone(branch, type) {
-      const items = (load() || []).filter(x => x.status === "done" && x.branch === branch && x.type === type).sort((a, b) => b.doneAt - a.doneAt);
+      const items = (load() || []).filter(x => x.status === "done" && x.branch === branch && (type === "all" || x.type === type)).sort((a, b) => b.doneAt - a.doneAt);
       return { items, cursor: null, more: false };
     },
     async searchAll(q) {
@@ -1482,7 +1498,7 @@ function demoBackend() {
     },
     async countDoneToday(branch, type) {
       const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-      return (load() || []).filter(x => x.status === "done" && x.branch === branch && x.type === type && x.doneAt >= +d0).length;
+      return (load() || []).filter(x => x.status === "done" && x.branch === branch && (type === "all" || x.type === type) && x.doneAt >= +d0).length;
     },
     async markDone(id, by, extra = {}) { const l = load(); const x = l.find(r => r.id === id); if (x?.status === "done") throw Object.assign(new Error("already_done"), { code: "already_done", by: x.doneBy, doneAt: x.doneAt }); if (x) Object.assign(x, extra, { status: "done", doneAt: Date.now(), doneBy: by }); save(l); },
     async getStatus(id) { const x = load().find(r => r.id === id); return x ? { status: x.status, doneBy: x.doneBy || "", doneAt: x.doneAt || 0, ref: x.ref || "", patientName: x.patientName || "" } : null; },

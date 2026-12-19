@@ -1,11 +1,14 @@
 :root{color-scheme:light dark}
+/* (1.17.0) خط الأداة والشكل الجديد (أزرق سابا فاتح) */
+@font-face{font-family:"Alexandria";font-weight:100 900;font-style:normal;font-display:swap;src:url(fonts/alexandria-arabic.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
+@font-face{font-family:"Alexandria";font-weight:100 900;font-style:normal;font-display:swap;src:url(fonts/alexandria-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215}
 html,body{height:100%}
-body{margin:0;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;background:#0E1A26;color:#E6EEF5;display:flex;flex-direction:column;overflow:hidden}
-header{display:flex;align-items:center;gap:8px;padding:10px 16px;background:#003765;z-index:2;flex:none}
+body{margin:0;font-family:"Alexandria","Segoe UI",Tahoma,sans-serif;background:#0B1F33;color:#E6EEF5;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:8px;padding:10px 16px;background:#0074BD;color:#fff;border-bottom:2px solid #003765;z-index:2;flex:none}
 header .sp{flex:1}
 #tools{display:flex;gap:6px;direction:ltr}
-header button{all:unset;cursor:pointer;background:#ffffff1f;border-radius:8px;padding:6px 12px;font-size:14px;min-width:22px;text-align:center;user-select:none}
-header button:hover{background:#ffffff33}
+header button{all:unset;cursor:pointer;background:#ffffff2b;border-radius:8px;padding:6px 12px;font-size:14px;min-width:22px;text-align:center;user-select:none}
+header button:hover{background:#ffffff4d}
 /* (1.16.1) منطقة الصورة تتحرك يمين/يسار/فوق/تحت — الصورة ما تنقص من أي جهة لما تكبر */
 main{flex:1;min-height:0;overflow:auto;display:flex;padding:12px;box-sizing:border-box}
 #wrap{position:relative;flex:none;margin:auto;cursor:zoom-in;touch-action:none}
@@ -14,5 +17,5 @@ main{flex:1;min-height:0;overflow:auto;display:flex;padding:12px;box-sizing:bord
 #wrap img{position:absolute;top:50%;left:50%;transform-origin:center;background:#fff;border-radius:4px;user-select:none;-webkit-user-drag:none;max-width:none}
 main iframe{width:100%;height:100%;border:0;background:#fff;border-radius:6px}
 .empty{color:#9FB3C6;margin:auto}
-#hint{flex:none;text-align:center;font-size:12px;color:#9FB3C6;padding:5px 10px;background:#0B1520}
+#hint{flex:none;text-align:center;font-size:12px;color:#C8D9E6;padding:6px 10px;background:#003765}
 #hint[hidden]{display:none}
