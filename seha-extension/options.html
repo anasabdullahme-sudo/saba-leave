@@ -5,19 +5,23 @@
 <title>إعدادات الأداة</title>
 <style>
   /* (1.17.0) الشكل الجديد (أزرق سابا فاتح) */
-  @font-face { font-family: "Alexandria"; font-weight: 100 900; font-style: normal; font-display: swap; src: url(fonts/alexandria-arabic.woff2) format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-  @font-face { font-family: "Alexandria"; font-weight: 100 900; font-style: normal; font-display: swap; src: url(fonts/alexandria-latin.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212, U+2215; }
-  html { background: #F5FAFE; }
-  body { font-family: "Alexandria", system-ui, "Segoe UI", Tahoma, sans-serif; margin: 48px auto; max-width: 520px; padding: 22px; color: #003765; background: #fff; border: 2px solid #003765; border-radius: 16px; }   /* (1.15.0) تنفتح في تبويب — النافذة الصغيرة كانت ترمش */
-  h1 { font-size: 17px; font-weight: 800; margin: 0 0 8px; }
-  p { font-size: 13px; color: #3F5B78; margin: 0 0 14px; line-height: 1.8; }
+@font-face{font-family:"Tajawal";font-weight:400;font-style:normal;font-display:swap;src:url(fonts/tajawal-arabic-400.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
+@font-face{font-family:"Tajawal";font-weight:400;font-style:normal;font-display:swap;src:url(fonts/tajawal-latin-400.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215}
+@font-face{font-family:"Tajawal";font-weight:500;font-style:normal;font-display:swap;src:url(fonts/tajawal-arabic-500.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
+@font-face{font-family:"Tajawal";font-weight:500;font-style:normal;font-display:swap;src:url(fonts/tajawal-latin-500.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215}
+@font-face{font-family:"Tajawal";font-weight:700;font-style:normal;font-display:swap;src:url(fonts/tajawal-arabic-700.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
+@font-face{font-family:"Tajawal";font-weight:700;font-style:normal;font-display:swap;src:url(fonts/tajawal-latin-700.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215}
+  html { background: #F3F7FC; }
+  body { font-family: "Tajawal", system-ui, "Segoe UI", Tahoma, sans-serif; margin: 48px auto; max-width: 520px; padding: 22px; color: #0E1B2E; background: #fff; border: 1px solid #DCE4EE; border-radius: 16px; }   /* (1.15.0) تنفتح في تبويب — النافذة الصغيرة كانت ترمش */
+  h1 { font-size: 17px; font-weight: 700; margin: 0 0 8px; }
+  p { font-size: 13px; color: #51627A; margin: 0 0 14px; line-height: 1.8; }
   label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
-  input { width: 100%; box-sizing: border-box; padding: 9px 10px; font-size: 14px; border: 2px solid #003765; border-radius: 10px; direction: ltr; }
-  input:focus { outline: 3px solid #A8DDF5; outline-offset: 1px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; font-size: 14px; border: 1px solid #DCE4EE; border-radius: 10px; direction: ltr; }
+  input:focus { outline: 3px solid #CFE5FF; outline-offset: 1px; }
   .row { display: flex; gap: 8px; margin-top: 12px; }
-  button { padding: 9px 16px; font: 700 13px inherit; font-family: inherit; border-radius: 10px; border: 2px solid #003765; background: #fff; color: #003765; cursor: pointer; }
-  button.main { background: #0074BD; color: #fff; }
-  #st { margin-top: 14px; font-size: 13px; padding: 9px 11px; border-radius: 10px; background: #E3F3FC; color: #003765; line-height: 1.7; }
+  button { padding: 9px 16px; font: 700 13px inherit; font-family: inherit; border-radius: 10px; border: 1px solid #DCE4EE; background: #fff; color: #0E1B2E; cursor: pointer; }
+  button.main { background: #0A6FD6; color: #fff; }
+  #st { margin-top: 14px; font-size: 13px; padding: 9px 11px; border-radius: 10px; background: #E1EEFF; color: #0E1B2E; line-height: 1.7; }
 </style>
 </head>
 <body>

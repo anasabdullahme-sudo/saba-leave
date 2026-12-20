@@ -53,15 +53,15 @@
       host.style.cssText = "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483646";
       root = host.attachShadow({ mode: "open" });
       const CSS = `
-        .w{direction:rtl;font-family:"Alexandria","Segoe UI",Tahoma,sans-serif;display:grid;gap:6px;justify-items:end}
-        .pill{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;background:#fff;border:2px solid #003765;border-radius:999px;padding:8px 14px;box-shadow:0 10px 24px -12px rgba(0,55,101,.6);font-size:14px;font-weight:700;color:#003765}
+        .w{direction:rtl;font-family:"Tajawal","Segoe UI",Tahoma,sans-serif;display:grid;gap:6px;justify-items:end}
+        .pill{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #DCE4EE;border-radius:999px;padding:8px 14px;box-shadow:0 10px 24px -12px rgba(14,27,46,.38);font-size:14px;font-weight:700;color:#0E1B2E}
         .dot{width:10px;height:10px;border-radius:50%;flex:none}
-        .pill small{font-weight:500;color:#3F5B78;font-size:12.5px}
-        .card{background:#fff;border:2px solid #003765;border-radius:14px;padding:10px;box-shadow:0 14px 34px -12px rgba(0,55,101,.6);display:grid;gap:6px;width:224px}
-        .card b{font-size:13px;color:#3F5B78;font-weight:600;padding:0 4px}
-        .o{all:unset;cursor:pointer;text-align:right;padding:9px 12px;border-radius:10px;font-size:14.5px;font-weight:700;color:#003765;background:#E3F3FC;border:2px solid transparent}
-        .o:hover{background:#A8DDF5}.o.on{border-color:currentColor}.o[disabled]{opacity:.5;cursor:wait}
-        .n{font-size:12.5px;color:#003765;padding:2px 4px}`;
+        .pill small{font-weight:500;color:#51627A;font-size:12.5px}
+        .card{background:#fff;border:1px solid #DCE4EE;border-radius:14px;padding:10px;box-shadow:0 14px 34px -12px rgba(14,27,46,.38);display:grid;gap:6px;width:224px}
+        .card b{font-size:13px;color:#51627A;font-weight:600;padding:0 4px}
+        .o{all:unset;cursor:pointer;text-align:right;padding:9px 12px;border-radius:10px;font-size:14.5px;font-weight:700;color:#0E1B2E;background:#E1EEFF;border:2px solid transparent}
+        .o:hover{background:#CFE5FF}.o.on{border-color:currentColor}.o[disabled]{opacity:.5;cursor:wait}
+        .n{font-size:12.5px;color:#0E1B2E;padding:2px 4px}`;
       try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; root.innerHTML = '<div class="w"></div>'; }
       catch { root.innerHTML = `<style>${CSS}</style><div class="w"></div>`; }
       document.documentElement.append(host);
