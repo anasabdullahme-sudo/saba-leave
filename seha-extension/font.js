@@ -1,4 +1,4 @@
-// (1.18.0) خطوط الأداة «Tajawal» للنص و«El Messiri» للعناوين — تتحمّل من ملفات الأداة نفسها (بدون نت وبدون ما تلمس ستايل الصفحة).
+// (1.19.0) خط الأداة «IBM Plex Sans Arabic» — يتحمّل من ملفات الأداة نفسها (بدون نت وبدون ما نلمس ستايل الصفحة).
 // أي سكربت من الأداة يرسم شي في الصفحة ينادي sabaFont() مرة؛ لو ما تحمّل الخط لأي سبب تبقى خطوط الجهاز (Segoe UI) وما يتأثر الشغل.
 (() => {
   if (globalThis.sabaFont) return;
@@ -8,10 +8,9 @@
   globalThis.sabaFont = () => {
     if (started) return; started = true;
     const FILES = [
-      ["Tajawal", "tajawal-arabic-400.woff2", "400", AR], ["Tajawal", "tajawal-latin-400.woff2", "400", LA],
-      ["Tajawal", "tajawal-arabic-500.woff2", "500", AR], ["Tajawal", "tajawal-latin-500.woff2", "500", LA],
-      ["Tajawal", "tajawal-arabic-700.woff2", "700", AR], ["Tajawal", "tajawal-latin-700.woff2", "700", LA],
-      ["El Messiri", "el-messiri-arabic.woff2", "400 700", AR], ["El Messiri", "el-messiri-latin.woff2", "400 700", LA],
+      ["IBM Plex Sans Arabic", "plex-arabic-400.woff2", "400", AR], ["IBM Plex Sans Arabic", "plex-latin-400.woff2", "400", LA],
+      ["IBM Plex Sans Arabic", "plex-arabic-500.woff2", "500", AR], ["IBM Plex Sans Arabic", "plex-latin-500.woff2", "500", LA],
+      ["IBM Plex Sans Arabic", "plex-arabic-600.woff2", "600", AR], ["IBM Plex Sans Arabic", "plex-latin-600.woff2", "600", LA],
     ];
     for (const [family, file, weight, unicodeRange] of FILES) {
       try {
@@ -21,4 +20,13 @@
       } catch { /* الخط اختياري */ }
     }
   };
+  // فاتح/غامق: اختيار الجهاز (زر القمر والشمس في رأس الأداة) — شكل فقط، وما يلمس صفحة صحة أو أثير نفسها
+  const els = new Set(); let mode = "light";
+  const paint = m => { mode = m === "dark" ? "dark" : "light"; for (const e of els) e.dataset.mode = mode; };
+  globalThis.sabaMode = el => { if (el) { els.add(el); el.dataset.mode = mode; } return mode; };
+  globalThis.sabaFlip = () => { paint(mode === "dark" ? "light" : "dark"); try { chrome.storage.local.set({ sabaMode: mode }); } catch { /* الأداة تحدّثت */ } };
+  try {
+    chrome.storage.local.get("sabaMode", d => paint(d?.sabaMode));
+    chrome.storage.onChanged.addListener((c, a) => { if (a === "local" && "sabaMode" in c) paint(c.sabaMode.newValue); });
+  } catch { /* الشكل اختياري */ }
 })();

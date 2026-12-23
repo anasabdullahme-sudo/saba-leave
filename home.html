@@ -1,75 +1,47 @@
-<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>البوادي — الموظفين</title><meta name="robots" content="noindex"><meta name="theme-color" content="#152C50"><link href="https://fonts.googleapis.com/css2?family=El+Messiri:wght@500;600;700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet"><style>
-:root{--navy:#0E1B2E;--blue:#0A6FD6;--sky:#0A6FD6;--ice:#E1EEFF;--ink:#0E1B2E;--muted:#51627A;--line:#DCE4EE;--ok:#0E7A55;--red:#C4322F;--fd:"El Messiri","Tajawal",system-ui,sans-serif}   /* (20/12) الشكل «ترتيب ج بألوان أ» */
+<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>البوادي — الموظفين</title><meta name="robots" content="noindex"><meta name="theme-color" content="#FFFFFF">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="./theme.js?v=20261223a"></script><link href="./theme.css?v=20261223a" rel="stylesheet">
+<style>
+/* (23/12) صفحة البداية بشكل «ناصع» — شكل بس */
 *{margin:0;box-sizing:border-box}
-body{font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;color:var(--ink);min-height:100vh;background:radial-gradient(1200px 520px at 50% -220px,#CDEEFB 0%,rgba(205,238,251,0) 70%),linear-gradient(180deg,#F3FAFE,#F8FCFE)}
-.bar{display:flex;align-items:center;gap:12px;max-width:1100px;margin:0 auto;padding:18px 24px}
-.brand{display:flex;align-items:center;gap:10px;color:var(--navy)}.brand b{font-size:20px;font-weight:700}.brand small{display:block;font-size:12px;color:var(--muted);margin-top:-3px}
-.clk{margin-inline-start:auto;text-align:left}.clk b{font-size:26px;color:var(--navy);display:block;line-height:1}.clk span{font-size:13px;color:var(--muted)}
-main{max-width:1100px;margin:0 auto;padding:30px 24px}
-h1{font-size:30px;color:var(--navy);margin-bottom:6px}.sub{color:var(--muted);font-size:16px;margin-bottom:28px}
-.tiles{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}
-.tile{position:relative;background:#fff;border:1px solid var(--line);border-radius:26px;padding:26px 28px;box-shadow:0 1px 2px rgba(0,55,101,.05),0 18px 40px -20px rgba(0,55,101,.3);display:grid;gap:10px;min-height:250px}
-.tile.main{background:linear-gradient(160deg,#0B4A87,#003765);color:#fff;border:0}
-.ic{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;background:var(--ice);color:var(--blue)}
-.main .ic{background:rgba(255,255,255,.14);color:#fff}
-.tile h2{font-size:26px;font-weight:700}
-.tile p{font-size:15px;color:var(--muted)}.main p{color:#BFE3F7}
-.stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:auto}
-.st{border-radius:14px;padding:8px 14px;font-size:14px;font-weight:500;background:var(--ice);color:var(--navy)}
-.main .st{background:rgba(255,255,255,.12);color:#fff}.st b{font-size:20px;margin-inline-end:4px}
-.st.g b{color:#5BE0B0}.st.r{background:#FDECEC;color:#B4232A}
-.go{position:absolute;left:24px;top:26px;font-size:15px;font-weight:700;color:var(--blue)}.main .go{color:#7FD0F0}
-.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
-.mini{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px 18px;display:flex;align-items:center;gap:12px;font-weight:600;font-size:15.5px;color:var(--navy)}
-.mini .ic{width:42px;height:42px;border-radius:12px}
-.mini small{display:block;font-weight:400;font-size:12.5px;color:var(--muted)}
-.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px rgba(14,159,110,.2);display:inline-block;margin-inline-end:6px}
-@media (max-width:700px){.tiles,.row3{grid-template-columns:1fr}.tile{min-height:0}h1{font-size:24px}}
-a.tile,a.mini{text-decoration:none;color:inherit;transition:transform .15s,box-shadow .15s}
-a.tile:hover,a.mini:hover{transform:translateY(-2px);box-shadow:0 2px 4px rgba(0,55,101,.06),0 22px 44px -18px rgba(0,55,101,.38)}
-a.tile.main{color:#fff}
-.st[hidden]{display:none}
-.note{font-size:13px;color:var(--muted);margin-top:auto}
-
-/* (20/12) الشكل «ترتيب ج بألوان أ» — شكل بس */
-body{font-family:"Tajawal",system-ui,"Segoe UI",Tahoma,sans-serif;line-height:1.55;background:radial-gradient(1100px 560px at 90% -10%,#B4D6FF 0%,rgba(180,214,255,0) 62%),radial-gradient(900px 620px at 0% 106%,#B5EADF 0%,rgba(181,234,223,0) 58%),radial-gradient(760px 460px at 44% 36%,#DDE6FF 0%,rgba(221,230,255,0) 60%),#E9F0F8;background-attachment:fixed}
-.bar{max-width:none;margin:0;padding:16px max(24px,calc((100% - 1100px)/2 + 24px));background:linear-gradient(180deg,#152C50 0%,#0E1B2E 100%);border-radius:0 0 26px 26px}
-.brand{color:#fff}.brand b{font-family:var(--fd);font-weight:600}.brand small{color:rgba(255,255,255,.7);margin-top:0}
-.brand svg g{fill:#5EB0FF}.brand svg circle{fill:#fff}
-.clk b{color:#fff;font-family:var(--fd);font-weight:700;line-height:1.2}.clk span{color:rgba(255,255,255,.7)}
-h1{font-family:var(--fd);font-weight:700;line-height:1.4;color:var(--ink)}
-.tile{border:1.5px solid rgba(255,255,255,.85);border-radius:22px;background:rgba(255,255,255,.66);-webkit-backdrop-filter:blur(20px) saturate(170%);backdrop-filter:blur(20px) saturate(170%);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 10px 30px rgba(28,58,104,.10)}
-.tile.main{background:linear-gradient(180deg,#152C50 0%,#0E1B2E 100%);border:0;color:#fff;box-shadow:0 18px 40px rgba(14,27,46,.28)}
-.tile h2{font-family:var(--fd);font-weight:700}
-.main p{color:rgba(255,255,255,.8)}
-.ic{border-radius:16px}
-.main .ic{background:rgba(94,176,255,.18);color:#A9D2FF}
-a.tile:hover,a.mini:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 16px 36px rgba(28,58,104,.16)}
-a.tile.main:hover{box-shadow:0 22px 46px rgba(14,27,46,.34)}
-.go{color:#0A5FB8}.main .go{color:#A9D2FF}
-.st{border-radius:999px}
-.main .st{background:rgba(255,255,255,.1);color:#fff}
-.main .st.g b{color:#5BE0B0}
-.mini{border:1.5px solid rgba(255,255,255,.85)!important;border-radius:18px!important;background:rgba(255,255,255,.72);box-shadow:0 1px 2px rgba(28,58,104,.05),0 6px 16px rgba(28,58,104,.06)!important}
-</style></head><body>
-<div class="bar"><div class="brand"><svg width="34" height="34" viewBox="0 0 40 40"><g fill="#00A6E2"><rect x="17" y="3" width="6" height="34" rx="3"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(60 20 20)"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(-60 20 20)"/></g><circle cx="20" cy="20" r="4.2" fill="#003765"/></svg><span><b>موظفين</b><small>فرع البوادي — صفحة الموظفين</small></span></div>
-<div class="clk"><b id="clk">--</b><span id="day"></span></div></div>
+body{font:16px/1.5 "IBM Plex Sans Arabic",system-ui,"Segoe UI",Tahoma,sans-serif;color:var(--ink);background:var(--bg);min-height:100vh;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:8px}
+.wrap{max-width:1040px;margin:0 auto;padding:24px 28px 60px}
+.bar{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:600}
+.brand{display:flex;align-items:center;gap:10px}.brand svg g{fill:var(--acc)}.brand svg circle{fill:var(--bg)}
+.bar .ib{margin-inline-start:auto;margin-inline-end:-10px}
+.hello{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 24px;padding:44px 0 26px}
+h1{font-size:44px;font-weight:600;line-height:1.3}.hello p{color:var(--mut)}
+.clk{text-align:left}.clk b{display:block;font-size:44px;font-weight:300;line-height:1.3;font-variant-numeric:tabular-nums}.clk span{color:var(--mut)}
+.tiles{display:grid;grid-template-columns:1.15fr 1fr;border-block:1px solid var(--line)}
+.tile{display:block;padding:26px 0 28px}.tile+.tile{border-inline-start:1px solid var(--line);padding-inline-start:40px}.tile:first-child{padding-inline-end:40px}
+.tile h2{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:600}.tile h2 svg{color:var(--acc)}.tile h2 i{margin-inline-start:auto;color:var(--acc);font-style:normal;font-size:15px;font-weight:500}
+.tile:hover h2 i{text-decoration:underline;text-underline-offset:5px}
+.big{display:flex;align-items:baseline;gap:14px;font-size:22px;font-weight:600;margin-top:14px}.big b{font-size:104px;font-weight:300;line-height:1.05;color:var(--acc);font-variant-numeric:tabular-nums}
+.st{color:var(--mut)}.st b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}.st+.st::before{content:" · "}
+.note{color:var(--mut);padding:26px 0 0}
+.links a{display:flex;align-items:center;gap:14px;padding:18px 0;border-bottom:1px solid var(--line);font-size:17px;font-weight:500}
+.links a:hover{color:var(--acc)}.links svg{color:var(--mut);flex:none}.links small{color:var(--mut);font-size:15px;font-weight:400;margin-inline-start:auto}
+@media (max-width:760px){.wrap{padding:16px 18px 40px}.hello{padding:26px 0 18px}h1,.clk b{font-size:34px}.tiles{grid-template-columns:1fr}.tile:first-child{padding-inline-end:0}.tile+.tile{border:0;border-top:1px solid var(--line);padding-inline-start:0}.big b{font-size:78px}.links small{font-size:14px}}
+</style></head><body><div class="wrap">
+<header class="bar"><span class="brand"><svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true"><g fill="#0A63CE"><rect x="17" y="3" width="6" height="34" rx="3"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(60 20 20)"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(-60 20 20)"/></g><circle cx="20" cy="20" r="4.2" fill="#fff"/></svg>موظفين</span><button type="button" class="ib" data-flip role="switch" aria-checked="false" aria-label="الوضع الغامق" title="فاتح / غامق"><svg class="i-moon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><svg class="i-sun" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg></button></header>
 <main>
-<h1 id="hi">أهلاً</h1><div class="sub">وش تبي تفتح؟</div>
+<div class="hello"><div><h1 id="hi">أهلاً</h1><p>فرع البوادي</p></div><div class="clk"><b id="clk">--</b><span id="day"></span></div></div>
 <div class="tiles">
- <a class="tile main" href="./doctors.html"><span class="go">فتح ←</span><div class="ic"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="7" r="3.2"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path d="M16 4.5a3 3 0 0 1 0 5.8M21 20a5 5 0 0 0-3.5-4.8"/></svg></div>
-  <h2>المتواجدين الآن</h2><p>مين موجود من الأطباء حالياً، بالقسم والغرفة والتحويلة — وجدول دوامات الكل</p>
-  <div class="stats"><span class="st g"><span class="dot"></span><b id="nNow">–</b>متواجد</span><span class="st" id="soonSt"><b id="nSoon">–</b>يبدأ خلال ساعة</span><span class="st"><b id="nVac">–</b>في إجازة</span></div></a>
- <a class="tile" href="./staff.html"><span class="go">فتح ←</span><div class="ic"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg></div>
-  <h2>لوحة الإجازات</h2><p>رفع الإجازات المرضية على منصة صحة</p>
-  <div class="stats" id="lvStats" hidden><span class="st r"><b id="nPend">0</b>بالانتظار</span><span class="st"><b id="nHeld">0</b>معلّق</span></div><div class="note" id="lvNote">سجّل دخول من اللوحة عشان تشوف الأعداد</div></a>
+ <a class="tile" href="./doctors.html"><h2><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v5a4 4 0 0 0 8 0V4M10 13v2a5 5 0 0 0 10 0v-1"/><circle cx="20" cy="12" r="2"/></svg>الأطباء<i>فتح</i></h2>
+  <div class="big"><b id="nNow">–</b>متواجدين الآن</div>
+  <div><span class="st" id="soonSt"><b id="nSoon">–</b> يبدأ خلال ساعة</span><span class="st"><b id="nVac">–</b> في إجازة</span></div></a>
+ <a class="tile" href="./staff.html"><h2><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4M12 13v4M10 15h4"/></svg>الإجازات<i>فتح</i></h2>
+  <div id="lvStats" hidden><div class="big"><b id="nPend">0</b>بالانتظار</div><span class="st"><b id="nHeld">0</b> معلّق</span></div><div class="note" id="lvNote">سجّل دخول من اللوحة عشان تشوف الأعداد</div></a>
 </div>
-<div class="row3">
- <a class="mini" id="sehaLink" target="_blank" rel="noopener"><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></div><span>منصة صحة<small>فتح في تبويب جديد</small></span></a>
- <a class="mini" href="./doctors.html#table"><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 3v3M16 3v3"/></svg></div><span>جدول الدوامات<small>كل الأطباء بالأدوار أو التخصصات</small></span></a>
- <a class="mini" href="./saba-seha-extension.zip" download><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></div><span>أداة صحة<small>تحميل الإضافة لجهاز جديد</small></span></a>
-</div>
-</main><script type="module">
+<nav class="links">
+ <a href="./doctors.html#table"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>جدول الدوامات<small>كل الأطباء بالأدوار أو التخصصات</small></a>
+ <a id="sehaLink" target="_blank" rel="noopener"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M11 7H6v11h11v-5"/></svg>منصة صحة<small>فتح في تبويب جديد</small></a>
+ <a href="./saba-seha-extension.zip" download><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>أداة صحة<small>تحميل الإضافة لجهاز جديد</small></a>
+</nav>
+</main></div><script type="module">
 import { backend, SEHA_URL, relayDoctorAlerts, autoUpdate } from "./shared.js?v=20261218c";
 autoUpdate();
 const $ = s => document.querySelector(s);
@@ -90,7 +62,7 @@ let board = null, today = null;
 function tick() {
   const t = nowRiyadh();
   $("#clk").textContent = hm(t.m);
-  $("#day").textContent = `${WD[t.wd]} ${new Date().toLocaleDateString("ar-SA-u-ca-gregory", { timeZone: "Asia/Riyadh", day: "numeric", month: "long" })}`;
+  $("#day").textContent = `${WD[t.wd]} ${new Date().toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { timeZone: "Asia/Riyadh", day: "numeric", month: "long" })}`;
   $("#hi").textContent = t.m < 720 ? "صباح الخير" : "مساء الخير";
   if (!board) return;
   const vac = d => (board.vacations || []).some(v => (v.doctorId === d.id || (!v.doctorId && v.code && v.code === d.code)) && v.start <= t.iso && (!v.end || v.end >= t.iso));

@@ -16,3 +16,4 @@ $("save").onclick = () => {
 $("clear").onclick = () => chrome.storage.local.remove("sabaLinkKey", show);
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && (ch.sabaLinkSt || ch.sabaLinkKey)) show(); });
 show();
+globalThis.sabaMode?.(document.documentElement);   // (1.19.0) نفس وضع الأداة (فاتح/غامق)

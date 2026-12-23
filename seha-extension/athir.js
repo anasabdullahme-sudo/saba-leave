@@ -223,7 +223,7 @@
     let sp = li.querySelector(":scope > .saba-room");
     if ((sp?.textContent || "") === label) return;
     if (!label) { sp?.remove(); return; }
-    if (!sp) { sp = document.createElement("span"); sp.className = "saba-room"; sp.style.cssText = "display:inline-block;text-decoration:none;color:#0E1B2E;font-size:11.5px;font-weight:700;margin-inline-start:8px;background:#EAF6FC;border-radius:6px;padding:0 6px"; li.append(sp); }
+    if (!sp) { sp = document.createElement("span"); sp.className = "saba-room"; sp.style.cssText = "display:inline-block;text-decoration:none;color:#0C1A2B;font-size:11.5px;font-weight:600;margin-inline-start:8px;background:#EDF4FD;border-radius:6px;padding:0 6px"; li.append(sp); }
     sp.textContent = label;
   }
   // القائمة لما تنفتح: كل اسم عليه خط + السبب صغير جنبه
@@ -237,7 +237,7 @@
       if ((li.dataset.sabaWhy || "") === why && (!why || tag)) continue;
       paint(li, why);
       tag?.remove();
-      if (why) { const sp = document.createElement("span"); sp.className = "saba-why"; sp.textContent = "  ⛔ " + why; sp.style.cssText = "display:inline-block;text-decoration:none;color:#B4232A;font-size:11.5px;font-weight:600;margin-inline-start:8px;background:#FDECEC;border-radius:6px;padding:0 6px"; li.append(sp); }
+      if (why) { const sp = document.createElement("span"); sp.className = "saba-why"; sp.textContent = "  ⛔ " + why; sp.style.cssText = "display:inline-block;text-decoration:none;color:#B42318;font-size:11.5px;font-weight:600;margin-inline-start:8px;background:#FCEBE9;border-radius:6px;padding:0 6px"; li.append(sp); }
     }
     if (field) for (const o of field.options) { if (!/\|/.test(o.text)) continue; const why = whyOf(o.text.trim()), rm = matchAthir(o.text.trim())?.room; o.style.color = why ? "#B4232A" : ""; o.title = [why ? "⛔ " + why : "", rm ? `عيادة ${rm}` : ""].filter(Boolean).join(" · "); }
   }
@@ -250,14 +250,15 @@
     try { globalThis.sabaFont?.(); } catch {}                                       // (1.17.0) خط الأداة
     host.style.cssText = "all:initial;position:fixed;z-index:1030;display:none";   // (1.9.9) تحت نوافذ أثير (الطباعة/المعاينة)
     const root = host.attachShadow({ mode: "open" });
-    const CSS = `.b{direction:rtl;font-family:"Tajawal","Segoe UI",Tahoma,sans-serif;background:#fff;border:1px solid #DCE4EE;border-radius:12px;padding:7px 12px;box-shadow:0 8px 22px -12px rgba(0,55,101,.55);display:grid;gap:3px;min-width:220px;max-width:340px;text-align:right}
-      .r1{display:flex;gap:6px;align-items:center;font-size:13.5px;font-weight:700;color:#0E1B2E;flex-wrap:wrap}
-      .r1 span{background:#E1EEFF;border-radius:8px;padding:1px 8px}
-      .r2{font-size:12.5px;font-weight:600}.r3{font-size:12px;color:#9A5B00;background:#FFF4E5;border-radius:6px;padding:2px 6px;margin-top:2px}.green{color:#0A7A55}.red{color:#B4232A}.amber,.vac{color:#9A5B00}.gray{color:#51627A}
-      .no{font-size:12.5px;color:#51627A}
-      .cash{font-size:12.5px;font-weight:700;color:#B4232A;background:#FDECEC;border-radius:6px;padding:3px 7px;margin-top:2px}`;
+    const CSS = `.b{color-scheme:light;--bg:#FFFFFF;--table:#E7ECF1;--ink:#0C1A2B;--mut:#55657A;--mut2:#41566F;--line:#E4E9EF;--edge:#CBD4DE;--faint:#728092;--fill:#0A63CE;--fill2:#0955B2;--acc:#0A63CE;--acc2:#0A56B4;--tint:#EDF4FD;--hov:#F5F8FB;--ok:#0B7048;--okt:#E4F4EC;--dot:#12A06A;--warn:#A34A00;--wt:#FDF1E3;--red:#B42318;--rt:#FCEBE9;--dang:#B42318;--gone:#E6EBF1;--step:#B9C5D2;--paper:none}.b[data-mode=dark]{color-scheme:dark;--bg:#11171E;--table:#080B0F;--ink:#E9EFF5;--mut:#9CAAB9;--mut2:#B3C0CD;--line:#26303B;--edge:#3E4B5A;--faint:#8494A5;--fill:#1C6BD6;--fill2:#2E7BE4;--acc:#72B3FF;--acc2:#8AC1FF;--tint:#182A40;--hov:#18212B;--ok:#62CF9C;--okt:#143227;--dot:#33C28A;--warn:#F3AB6B;--wt:#33230F;--red:#FF9C92;--rt:#3B1C1A;--dang:#C73A2E;--gone:#212B35;--step:#4A596A;--paper:brightness(.92)}
+      .b{direction:rtl;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--ink);border-radius:14px;padding:11px 16px;box-shadow:0 0 0 1px var(--edge),0 16px 36px -16px rgba(8,18,32,.45);display:grid;gap:4px;min-width:230px;max-width:340px;text-align:right}
+      .r1{display:flex;gap:4px 14px;align-items:baseline;font-size:15px;font-weight:600;flex-wrap:wrap}
+      .r1 span+span{padding-inline-start:14px;border-inline-start:1px solid var(--edge)}
+      .r2{font-size:14px;font-weight:500}.r3{font-size:13px;color:var(--warn);background:var(--wt);border-radius:8px;padding:4px 9px;margin-top:3px}.green{color:var(--ok)}.red{color:var(--red)}.amber,.vac{color:var(--warn)}.gray{color:var(--mut)}
+      .no{font-size:13.5px;color:var(--mut)}
+      .cash{font-size:13.5px;font-weight:600;color:var(--red);background:var(--rt);border-radius:8px;padding:5px 10px;margin-top:3px}`;
     try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; root.innerHTML = '<div class="b"></div>'; } catch { root.innerHTML = `<style>${CSS}</style><div class="b"></div>`; }
-    box = root.querySelector(".b");
+    box = root.querySelector(".b"); globalThis.sabaMode?.(box);
     document.documentElement.append(host);
   }
   // (1.15.0) طبيب ما يقبل التأمين/الخصم الحكومي (من «تعديل طبيب» في صفحة الأطباء) → سطر أحمر آخر البطاقة. اللي يقبلون ما يطلع لهم شي
@@ -297,7 +298,7 @@
       if (!d) box.innerHTML = `<div class="no">د. ${esc(txt.split("|")[0].trim())} — مو موجود في جدول البوادي</div>`;
       else {
         const fl = board.floorNames?.[d.fl] || FLOOR_DEF[d.fl] || "الدور " + d.fl, [cls, st] = status(d);
-        box.innerHTML = `<div class="r1"><span>${esc(fl)}</span>${d.room ? `<span>عيادة ${esc(d.room)}</span>` : ""}${d.ext ? `<span>☎ ${esc(d.ext)}</span>` : ""}</div><div class="r2 ${cls}">${esc(st)}</div>${(() => { const sv = soonVac(d); return sv ? `<div class="r3">${esc(sv)}</div>` : ""; })()}${cashLine(d) ? `<div class="cash">${esc(cashLine(d))}</div>` : ""}`;
+        box.innerHTML = `<div class="r1"><span>${esc(fl)}</span>${d.room ? `<span>عيادة ${esc(d.room)}</span>` : ""}${d.ext ? `<span>تحويلة ${esc(d.ext)}</span>` : ""}</div><div class="r2 ${cls}">${esc(st)}</div>${(() => { const sv = soonVac(d); return sv ? `<div class="r3">${esc(sv)}</div>` : ""; })()}${cashLine(d) ? `<div class="cash">${esc(cashLine(d))}</div>` : ""}`;
       }
       host.style.display = "block";
     }
@@ -347,18 +348,18 @@
     try { globalThis.sabaFont?.(); } catch {}
     av.style.cssText = "all:initial;position:fixed;z-index:1030;display:none";
     const root = av.attachShadow({ mode: "open" });
-    const CSS = `.w{direction:rtl;font-family:"Tajawal","Segoe UI",Tahoma,sans-serif;text-align:right;position:relative}
+    const CSS = `.w{color-scheme:light;--bg:#FFFFFF;--table:#E7ECF1;--ink:#0C1A2B;--mut:#55657A;--mut2:#41566F;--line:#E4E9EF;--edge:#CBD4DE;--faint:#728092;--fill:#0A63CE;--fill2:#0955B2;--acc:#0A63CE;--acc2:#0A56B4;--tint:#EDF4FD;--hov:#F5F8FB;--ok:#0B7048;--okt:#E4F4EC;--dot:#12A06A;--warn:#A34A00;--wt:#FDF1E3;--red:#B42318;--rt:#FCEBE9;--dang:#B42318;--gone:#E6EBF1;--step:#B9C5D2;--paper:none}.w[data-mode=dark]{color-scheme:dark;--bg:#11171E;--table:#080B0F;--ink:#E9EFF5;--mut:#9CAAB9;--mut2:#B3C0CD;--line:#26303B;--edge:#3E4B5A;--faint:#8494A5;--fill:#1C6BD6;--fill2:#2E7BE4;--acc:#72B3FF;--acc2:#8AC1FF;--tint:#182A40;--hov:#18212B;--ok:#62CF9C;--okt:#143227;--dot:#33C28A;--warn:#F3AB6B;--wt:#33230F;--red:#FF9C92;--rt:#3B1C1A;--dang:#C73A2E;--gone:#212B35;--step:#4A596A;--paper:brightness(.92)}.w{direction:rtl;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;text-align:right;position:relative}
       .chips{display:flex;flex-wrap:nowrap;gap:4px;align-items:center;white-space:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:1px 0}
       .chips::-webkit-scrollbar{display:none}
-      .t{font-size:11.5px;font-weight:700;color:#0A5FB8;margin-inline-end:2px;flex:none}
-      .c{flex:none;font:600 11px inherit;font-family:inherit;border:1.5px solid #0E1B2E;border-radius:8px;padding:2px 9px;background:#fff;color:#0E1B2E;cursor:pointer}
-      .c:hover{background:#E1EEFF}.c.on{background:#0A6FD6;color:#fff;border-color:#0E1B2E}
-      .list{position:absolute;top:calc(100% + 5px);min-width:230px;max-width:320px;background:#fff;border:1px solid #DCE4EE;border-radius:10px;box-shadow:0 8px 20px -8px rgba(0,55,101,.55);padding:2px 9px}
-      .r{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:5px 0;border-bottom:1px solid #DCE4EE}.r:last-child{border:0}
-      .r b{font-weight:600;color:#0E1B2E}.r span{color:#51627A;white-space:nowrap}
-      .none{font-size:11.5px;color:#51627A}`;
+      .t{font-size:12.5px;font-weight:500;color:var(--mut2);margin-inline-end:3px;flex:none}
+      .c{flex:none;font:500 12.5px inherit;font-family:inherit;border:0;box-shadow:inset 0 0 0 1px var(--edge);border-radius:8px;padding:3px 10px;background:var(--bg);color:var(--ink);cursor:pointer}
+      .c:hover{background:var(--hov)}.c.on{background:var(--fill);color:#fff;box-shadow:none}
+      .list{position:absolute;top:calc(100% + 5px);min-width:240px;max-width:330px;background:var(--bg);border-radius:12px;box-shadow:0 0 0 1px var(--edge),0 16px 36px -16px rgba(8,18,32,.45);padding:4px 13px}
+      .r{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;padding:7px 0;border-bottom:1px solid var(--line)}.r:last-child{border:0}
+      .r b{font-weight:600;color:var(--ink)}.r span{color:var(--mut);white-space:nowrap}
+      .none{font-size:12.5px;color:var(--mut)}`;
     try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; root.innerHTML = '<div class="w"></div>'; } catch { root.innerHTML = `<style>${CSS}</style><div class="w"></div>`; }
-    avBox = root.querySelector(".w");
+    avBox = root.querySelector(".w"); globalThis.sabaMode?.(avBox);
     avBox.addEventListener("click", e => { const b = e.target.closest?.("[data-dep]"); if (!b) return; avOpen = avOpen === b.dataset.dep ? "" : b.dataset.dep; avSig = ""; availTick(); });
     avBox.addEventListener("wheel", e => { const c = avBox.querySelector(".chips"); if (!c || c.scrollWidth <= c.clientWidth) return; c.scrollLeft += (e.deltaY || e.deltaX); e.preventDefault(); avSig = avSig.replace(/\|L.*$/, ""); placeList(); }, { passive: false });
     document.documentElement.append(av);
@@ -394,7 +395,7 @@
       avSig = sig;
       const fl = d => board.floorNames?.[d.fl] || FLOOR_DEF[d.fl] || (d.fl ? "الدور " + d.fl : "");
       const open = groups.find(g => g.id === avOpen);
-      avBox.innerHTML = `<div class="chips"><span class="t">👨‍⚕️ المتواجدين الحين:</span>${groups.length ? groups.map(g => `<button class="c${g.id === avOpen ? " on" : ""}" data-dep="${esc(g.id)}">${esc(depLabel(g.name))}${g.id === avOpen ? " ▾" : ""}</button>`).join("") : '<span class="none">ما فيه أحد متواجد الحين</span>'}</div>`
+      avBox.innerHTML = `<div class="chips"><span class="t">المتواجدين الحين</span>${groups.length ? groups.map(g => `<button class="c${g.id === avOpen ? " on" : ""}" data-dep="${esc(g.id)}">${esc(depLabel(g.name))}${g.id === avOpen ? " ▾" : ""}</button>`).join("") : '<span class="none">ما فيه أحد متواجد الحين</span>'}</div>`
         + (open ? `<div class="list">${open.here.map(d => `<div class="r"><b>د. ${esc(short(d.name))}</b><span>${esc([fl(d), d.room ? "عيادة " + d.room : ""].filter(Boolean).join(" · "))}</span></div>`).join("")}</div>` : "");
       const c = avBox.querySelector(".chips"); if (c) c.scrollLeft = keep;
     }

@@ -8,7 +8,7 @@
   const kind = () => { try { chrome.runtime.sendMessage({ type: "SABA_TAB_KIND", url: location.href }); } catch { /* الإضافة تحدّثت */ } };
   kind(); addEventListener("hashchange", kind);
   let host = null, wrap = null;
-  const COLORS = { red: ["#E5383B", "#B4232A"], green: ["#0E9F6E", "#0A7A55"], orange: ["#E59A1A", "#9A5B00"], blue: ["#0082D4", "#0B5FA5"] };
+  const COLORS = { red: "#C73A2E", green: "#12A06A", orange: "#E08A12", blue: "#0A63CE" };
   const STICKY = new Set(["stop", "free", "resume"]);           // المهمة: تبقى 3 دقايق
   const STICKY_MS = 3 * 60000, SHORT_MS = 5000, MAX = 4;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -20,28 +20,29 @@
     host.style.cssText = "all:initial;position:fixed;left:16px;bottom:16px;z-index:2147483647";
     const root = host.attachShadow({ mode: "open" });
     const CSS = `
-      .w{display:flex;flex-direction:column-reverse;gap:8px;direction:rtl;font-family:"Tajawal","Segoe UI",Tahoma,sans-serif}
-      .a{display:flex;width:min(360px,calc(100vw - 32px));background:#fff;border:1px solid #DCE4EE;border-radius:14px;box-shadow:0 14px 34px -12px rgba(14,27,46,.38);overflow:hidden;position:relative;animation:in .25s ease-out;transition:width .2s}
+      .w{color-scheme:light;--bg:#FFFFFF;--table:#E7ECF1;--ink:#0C1A2B;--mut:#55657A;--mut2:#41566F;--line:#E4E9EF;--edge:#CBD4DE;--faint:#728092;--fill:#0A63CE;--fill2:#0955B2;--acc:#0A63CE;--acc2:#0A56B4;--tint:#EDF4FD;--hov:#F5F8FB;--ok:#0B7048;--okt:#E4F4EC;--dot:#12A06A;--warn:#A34A00;--wt:#FDF1E3;--red:#B42318;--rt:#FCEBE9;--dang:#B42318;--gone:#E6EBF1;--step:#B9C5D2;--paper:none}.w[data-mode=dark]{color-scheme:dark;--bg:#11171E;--table:#080B0F;--ink:#E9EFF5;--mut:#9CAAB9;--mut2:#B3C0CD;--line:#26303B;--edge:#3E4B5A;--faint:#8494A5;--fill:#1C6BD6;--fill2:#2E7BE4;--acc:#72B3FF;--acc2:#8AC1FF;--tint:#182A40;--hov:#18212B;--ok:#62CF9C;--okt:#143227;--dot:#33C28A;--warn:#F3AB6B;--wt:#33230F;--red:#FF9C92;--rt:#3B1C1A;--dang:#C73A2E;--gone:#212B35;--step:#4A596A;--paper:brightness(.92)}
+      .w{display:flex;flex-direction:column-reverse;gap:8px;direction:rtl;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif}
+      .a{display:flex;width:min(360px,calc(100vw - 32px));background:var(--bg);color:var(--ink);border-radius:14px;box-shadow:0 0 0 1px var(--edge),0 20px 44px -16px rgba(8,18,32,.45);overflow:hidden;position:relative;animation:in .25s ease-out;transition:width .2s}
       @keyframes in{from{transform:translateY(16px);opacity:0}}
-      .sd{width:7px;flex:none}.in{flex:1;padding:10px 14px 12px;display:grid;gap:1px;text-align:right}
-      .l{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700}
-      .l span{margin-inline-start:auto;font-weight:500;font-size:12px;color:#51627A}
-      .l button{all:unset;cursor:pointer;color:#51627A;font-size:15px;padding:0 4px}
-      .l button:hover{color:#0E1B2E}
-      .n{font-size:18px;font-weight:700;color:#0E1B2E}.m{font-size:12.5px;color:#51627A}
-      .bar{position:absolute;left:0;right:7px;bottom:0;height:3px}.bar i{display:block;height:100%;width:100%;margin-inline-start:auto;transition-property:width;transition-timing-function:linear}
+      .sd{width:5px;flex:none}.in{flex:1;min-width:0;padding:11px 15px 14px;display:grid;gap:1px;text-align:right}
+      .l{display:flex;align-items:center;gap:8px;font-size:14px}.l b{font-weight:600}
+      .red .l b{color:var(--red)}.green .l b{color:var(--ok)}.orange .l b{color:var(--warn)}.blue .l b{color:var(--acc2)}
+      .l span{margin-inline-start:auto;font-size:13px;color:var(--mut)}
+      .l button{all:unset;cursor:pointer;color:var(--mut);font-size:15px;padding:0 4px}
+      .l button:hover{color:var(--ink)}
+      .n{font-size:19px;font-weight:600}.m{font-size:13.5px;color:var(--mut)}
+      .bar{position:absolute;left:0;right:5px;bottom:0;height:3px}.bar i{display:block;height:100%;width:100%;margin-inline-start:auto;transition-property:width;transition-timing-function:linear}
       /* أكثر من تنبيه: حجم أصغر */
-      .w.many .a{width:min(290px,calc(100vw - 32px));border-radius:11px}
-      .w.many .in{padding:6px 10px 8px}
-      .w.many .l{font-size:12px}.w.many .l span{font-size:11px}
-      .w.many .n{font-size:14.5px}
-      .w.many .m{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .w.many .sd{width:5px}
+      .w.many .a{width:min(290px,calc(100vw - 32px));border-radius:12px}
+      .w.many .in{padding:7px 12px 9px}
+      .w.many .l,.w.many .l span{font-size:12.5px}
+      .w.many .n{font-size:15.5px}
+      .w.many .m{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     `;
     // ستايل بدون <style> (بعض المواقع تمنع الستايل المضاف بسياسة CSP)
     try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; root.innerHTML = '<div class="w"></div>'; }
     catch { root.innerHTML = `<style>${CSS}</style><div class="w"></div>`; }
-    wrap = root.querySelector(".w");
+    wrap = root.querySelector(".w"); globalThis.sabaMode?.(wrap);                   // في صحة وأثير: نفس وضع الأداة (فاتح/غامق)
     document.documentElement.append(host);
   }
   // مساحة التنبيهات → أداة صحة تنزاح فوقها (نفس الإضافة، نفس العالم المعزول)
@@ -62,13 +63,13 @@
     if ([...wrap.children].some(x => x.dataset.id === ev.id)) return;     // ظاهر أصلاً في هالتبويب
     const sticky = isSticky(ev);
     const life = lifeLeft || (sticky ? STICKY_MS : SHORT_MS);
-    const [c1, c2] = COLORS[ev.color] || COLORS.blue;
+    const c1 = COLORS[ev.color] || COLORS.blue;
     const time = new Date(ev.at).toLocaleTimeString("ar-SA", { timeZone: "Asia/Riyadh", hour: "numeric", minute: "2-digit" });
     const meta = [ev.info, ev.dep, ev.room ? "غرفة " + ev.room : "", ev.ext ? "تحويلة " + ev.ext : ""].filter(Boolean).join(" · ");
-    const el = document.createElement("div"); el.className = "a"; el.dataset.sticky = sticky ? "1" : "";
+    const el = document.createElement("div"); el.className = "a " + (COLORS[ev.color] ? ev.color : "blue"); el.dataset.sticky = sticky ? "1" : "";
     el.innerHTML = `<div class="sd"></div><div class="in"><div class="l"><b>${esc(ev.title)}</b><span>${time}</span><button aria-label="إغلاق" title="إغلاق">✕</button></div>
       <div class="n">د. ${esc(ev.name)}</div>${meta ? `<div class="m" title="${esc(meta)}">${esc(meta)}</div>` : ""}</div><div class="bar"><i></i></div>`;
-    el.querySelector(".sd").style.background = c1; el.querySelector(".l").style.color = c2;           // عبر CSSOM (ما تمنعه CSP)
+    el.querySelector(".sd").style.background = c1;           // عبر CSSOM (ما تمنعه CSP)
     el.querySelector(".bar").style.background = c1 + "33"; const bi = el.querySelector(".bar i"); bi.style.background = c1; bi.style.transitionDuration = life + "ms";
     el.dataset.id = ev.id || "";
     el.querySelector("button").onclick = () => { removeEl(el); dismiss(ev.id); };   // ✕ = ينقفل في كل التبويبات

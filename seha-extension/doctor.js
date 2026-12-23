@@ -4,10 +4,10 @@
   if (window.top !== window) return;
   const BASE = "https://firestore.googleapis.com/v1/projects/saba-leave-backup/databases/(default)/documents/";
   const OPTS = [
-    { k: "stop", t: "⛔ وقف استقبال", c: "#E5383B", s: "موقف الاستقبال" },
-    { k: "free", t: "✅ أستقبل حالات", c: "#0E9F6E", s: "تستقبل حالات" },
-    { k: "busy", t: "⏳ عندي انتظار", c: "#E59A1A", s: "عندك انتظار" },
-    { k: "appt", t: "📅 مواعيد فقط", c: "#0082D4", s: "مواعيد فقط" },
+    { k: "stop", t: "وقف استقبال", c: "#E5383B", s: "موقف الاستقبال" },
+    { k: "free", t: "أستقبل حالات", c: "#0E9F6E", s: "تستقبل حالات" },
+    { k: "busy", t: "عندي انتظار", c: "#E59A1A", s: "عندك انتظار" },
+    { k: "appt", t: "مواعيد فقط", c: "#0082D4", s: "مواعيد فقط" },
   ];
   const alive = () => { try { return !!chrome.runtime?.id; } catch { return false; } };
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -53,17 +53,21 @@
       host.style.cssText = "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483646";
       root = host.attachShadow({ mode: "open" });
       const CSS = `
-        .w{direction:rtl;font-family:"Tajawal","Segoe UI",Tahoma,sans-serif;display:grid;gap:6px;justify-items:end}
-        .pill{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #DCE4EE;border-radius:999px;padding:8px 14px;box-shadow:0 10px 24px -12px rgba(14,27,46,.38);font-size:14px;font-weight:700;color:#0E1B2E}
-        .dot{width:10px;height:10px;border-radius:50%;flex:none}
-        .pill small{font-weight:500;color:#51627A;font-size:12.5px}
-        .card{background:#fff;border:1px solid #DCE4EE;border-radius:14px;padding:10px;box-shadow:0 14px 34px -12px rgba(14,27,46,.38);display:grid;gap:6px;width:224px}
-        .card b{font-size:13px;color:#51627A;font-weight:600;padding:0 4px}
-        .o{all:unset;cursor:pointer;text-align:right;padding:9px 12px;border-radius:10px;font-size:14.5px;font-weight:700;color:#0E1B2E;background:#E1EEFF;border:2px solid transparent}
-        .o:hover{background:#CFE5FF}.o.on{border-color:currentColor}.o[disabled]{opacity:.5;cursor:wait}
-        .n{font-size:12.5px;color:#0E1B2E;padding:2px 4px}`;
+        .w{color-scheme:light;--bg:#FFFFFF;--table:#E7ECF1;--ink:#0C1A2B;--mut:#55657A;--mut2:#41566F;--line:#E4E9EF;--edge:#CBD4DE;--faint:#728092;--fill:#0A63CE;--fill2:#0955B2;--acc:#0A63CE;--acc2:#0A56B4;--tint:#EDF4FD;--hov:#F5F8FB;--ok:#0B7048;--okt:#E4F4EC;--dot:#12A06A;--warn:#A34A00;--wt:#FDF1E3;--red:#B42318;--rt:#FCEBE9;--dang:#B42318;--gone:#E6EBF1;--step:#B9C5D2;--paper:none}.w[data-mode=dark]{color-scheme:dark;--bg:#11171E;--table:#080B0F;--ink:#E9EFF5;--mut:#9CAAB9;--mut2:#B3C0CD;--line:#26303B;--edge:#3E4B5A;--faint:#8494A5;--fill:#1C6BD6;--fill2:#2E7BE4;--acc:#72B3FF;--acc2:#8AC1FF;--tint:#182A40;--hov:#18212B;--ok:#62CF9C;--okt:#143227;--dot:#33C28A;--warn:#F3AB6B;--wt:#33230F;--red:#FF9C92;--rt:#3B1C1A;--dang:#C73A2E;--gone:#212B35;--step:#4A596A;--paper:brightness(.92)}
+        .w{direction:rtl;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;display:grid;gap:8px;justify-items:end;color:var(--ink)}
+        .pill{all:unset;cursor:pointer;display:flex;align-items:center;gap:9px;background:var(--bg);border-radius:14px;padding:11px 16px;box-shadow:0 0 0 1px var(--edge),0 16px 34px -16px rgba(8,18,32,.45);font-size:15px;font-weight:600}
+        .pill:hover{background:var(--hov)}
+        .dot{width:9px;height:9px;border-radius:50%;flex:none}
+        .pill small{font-weight:400;color:var(--mut);font-size:14px}
+        .card{background:var(--bg);border-radius:16px;padding:12px 8px 8px;box-shadow:0 0 0 1px var(--edge),0 20px 44px -16px rgba(8,18,32,.45);display:grid;width:236px}
+        .card b{font-size:16px;font-weight:600;padding:0 12px 8px}
+        .o{all:unset;cursor:pointer;display:flex;align-items:center;gap:11px;min-height:46px;padding:0 12px;border-radius:10px;font-size:15.5px;font-weight:500}
+        .o::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c)}
+        .o:hover{background:var(--hov)}.o.on{background:var(--tint);color:var(--acc2);font-weight:600}.o[disabled]{opacity:.5;cursor:wait}
+        .n{font-size:13.5px;color:var(--mut2);padding:6px 12px}`;
       try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; root.innerHTML = '<div class="w"></div>'; }
       catch { root.innerHTML = `<style>${CSS}</style><div class="w"></div>`; }
+      globalThis.sabaMode?.(root.querySelector(".w"));
       document.documentElement.append(host);
     }
     const st = OPTS.find(o => o.k === cur) || OPTS[1];
@@ -71,7 +75,7 @@
     w.innerHTML = (open ? `<div class="card"><b>د. ${esc(me.name)}</b>${OPTS.map(o => `<button class="o${o.k === cur ? " on" : ""}" data-k="${o.k}" ${sending ? "disabled" : ""}>${o.t}</button>`).join("")}${note ? `<div class="n">${esc(note)}</div>` : ""}</div>` : "")
       + `<button class="pill"><span class="dot"></span>${open ? "إغلاق" : `حالتي <small>${esc(st.s)}</small>`}</button>`;
     w.querySelector(".dot").style.background = st.c;
-    w.querySelectorAll(".o").forEach(b => { b.style.color = OPTS.find(o => o.k === b.dataset.k).c; b.onclick = () => send(b.dataset.k); });
+    w.querySelectorAll(".o").forEach(b => { b.style.setProperty("--c", OPTS.find(o => o.k === b.dataset.k).c); b.onclick = () => send(b.dataset.k); });
     w.querySelector(".pill").onclick = () => { open = !open; note = ""; render(); if (open) refresh(); };
   }
 

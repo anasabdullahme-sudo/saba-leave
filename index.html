@@ -3,330 +3,171 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cut">
-<meta name="theme-color" content="#152C50">
+<meta name="theme-color" content="#FFFFFF">
 <title>موظفين | رفع الإجازات</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=El+Messiri:wght@500;600;700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="./theme.js?v=20261223a"></script><link href="./theme.css?v=20261223a" rel="stylesheet">
 <link rel="preconnect" href="https://www.gstatic.com">
 <style>
-:root{
-  /* (20/12) الشكل «ترتيب ج بألوان أ»: قائمة طولية كحلية، بطاقات زجاجية فاتحة، أزرق #0A6FD6، خط Tajawal والعناوين El Messiri */
-  --navy:#0E1B2E; --blue:#0A6FD6; --sky:#0A6FD6; --sky-2:#CFE5FF; --ice:#E1EEFF; --ice-2:#F3F7FC;
-  --ink:#0E1B2E; --muted:#51627A; --line:#DCE4EE; --white:#fff; --red:#C4322F; --amber:#A66A0C; --ok:#0E7A55;
-  --shadow:0 10px 30px rgba(28,58,104,.10); --listw:clamp(330px,27vw,400px); --railw:78px;
-  --glass:rgba(255,255,255,.6); --gline:rgba(255,255,255,.85); --gsh:inset 0 1px 0 rgba(255,255,255,.9),0 10px 30px rgba(28,58,104,.10);
-  --soft:0 1px 2px rgba(28,58,104,.05),0 6px 16px rgba(28,58,104,.06); --hair:rgba(14,27,46,.09);
-  --pri:linear-gradient(180deg,#1570DC 0%,#0A57B5 100%); --rail:linear-gradient(180deg,#152C50 0%,#0E1B2E 100%);
-  --fd:"El Messiri","Tajawal",system-ui,sans-serif; --fb:"Tajawal",system-ui,"Segoe UI",Tahoma,sans-serif;
-  --r-lg:22px; --r-md:14px; --r-sm:10px;
-}
+/* (23/12) صفحة المراجع بشكل «ناصع» — شكل وترتيب بس، القراءة والإرسال نفسها ما تغيّرت */
 *{box-sizing:border-box;margin:0}
-html,body{min-height:100%}
-body{
-  font-family:"IBM Plex Sans Arabic",system-ui,sans-serif; color:var(--ink); -webkit-font-smoothing:antialiased;
-  background:
-    radial-gradient(1100px 520px at 50% -180px, #CDEEFB 0%, rgba(205,238,251,0) 70%),
-    linear-gradient(180deg,#F3FAFE 0%,#FFFFFF 60%);
-  background-attachment:fixed;
-}
-button,input{font:inherit;color:inherit}
-button{cursor:pointer;border:0;background:none}
-:focus-visible{outline:3px solid var(--sky);outline-offset:2px;border-radius:8px}
-
-/* ---------- header ---------- */
-.top{max-width:1120px;margin:0 auto;padding:18px 20px;display:flex;align-items:center;justify-content:space-between}
-.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--navy)}
-.brand b{font-size:22px;font-weight:700;letter-spacing:-.2px}
-.brand small{display:block;font-size:12px;color:var(--muted);font-weight:500;margin-top:-2px}
-.help{font-size:14px;color:var(--muted)}
-.demo-pill{font-size:12px;background:#FFF4D6;color:#7A5A00;padding:4px 10px;border-radius:99px}
-
-main{max-width:1120px;margin:0 auto;padding:12px 20px 64px}
-.screen{display:none}
-.screen.on{display:block;animation:in .35s ease}
-@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-
-/* ---------- home ---------- */
-.hero{text-align:center;padding:48px 0 36px}
-.hero h1{font-size:clamp(32px,6vw,56px);line-height:1.15;font-weight:700;color:var(--navy);letter-spacing:-.5px;max-width:15ch;margin:0 auto}
-.hero p{margin:18px auto 0;max-width:46ch;font-size:clamp(16px,2.2vw,19px);line-height:1.75;color:var(--muted)}
-.choices{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:40px}
-.choice{
-  position:relative;text-align:right;background:var(--white);border:1px solid var(--line);border-radius:var(--r-lg);
-  padding:26px 24px 24px;min-height:210px;display:flex;flex-direction:column;justify-content:space-between;
-  transition:border-color .2s,transform .2s,box-shadow .2s;
-}
-.choice:hover{border-color:var(--sky);transform:translateY(-3px);box-shadow:var(--shadow)}
-.choice .ic{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;background:var(--ice);color:var(--blue)}
-.choice h2{font-size:22px;font-weight:700;color:var(--navy);margin-top:22px}
-.choice p{font-size:15px;color:var(--muted);line-height:1.6;margin-top:6px}
-.choice .go{position:absolute;left:22px;top:26px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--ice-2);color:var(--blue);transition:background .2s,color .2s}
-.choice:hover .go{background:var(--blue);color:#fff}
-.how{display:flex;justify-content:center;gap:28px;flex-wrap:wrap;margin-top:44px;color:var(--muted);font-size:14px}
-.how span{display:flex;align-items:center;gap:8px}
-.how i{font-style:normal;width:24px;height:24px;border-radius:50%;background:var(--white);border:1px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--blue)}
-
-/* ---------- flow shell ---------- */
-.flow{max-width:620px;margin:8px auto 0}
-.flow-head{display:flex;align-items:center;gap:12px;margin-bottom:22px}
-.back{width:42px;height:42px;border-radius:50%;background:var(--white);border:1px solid var(--line);display:grid;place-items:center;color:var(--navy);flex:none}
-.flow-head h1{font-size:24px;font-weight:700;color:var(--navy)}
-.flow-head p{font-size:14px;color:var(--muted)}
-.steps{display:flex;gap:6px;margin-bottom:22px}
-.steps div{flex:1;height:5px;border-radius:9px;background:var(--line);overflow:hidden}
-.steps div.on{background:linear-gradient(90deg,var(--sky),var(--blue))}
-
-.card{background:var(--white);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow)}
-
-/* ---------- capture ---------- */
-.drop{padding:34px 24px;text-align:center}
-.drop .frame{
-  width:150px;height:190px;margin:0 auto 22px;border-radius:18px;position:relative;
-  background:linear-gradient(180deg,var(--ice-2),var(--ice));border:2px dashed var(--sky-2);display:grid;place-items:center;color:var(--sky)
-}
-.drop h2{font-size:22px;color:var(--navy);font-weight:700}
-.drop p{color:var(--muted);margin-top:6px;line-height:1.7}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:56px;padding:0 26px;border-radius:16px;font-weight:600;font-size:17px;transition:filter .15s,transform .1s}
-.btn:active{transform:scale(.98)}
-.btn-primary{background:linear-gradient(180deg,#1495E4,var(--blue));color:#fff;box-shadow:0 8px 20px -8px rgba(0,130,212,.6)}
-.btn-primary:hover{filter:brightness(1.06)}
-.btn-primary[disabled]{filter:grayscale(.6) opacity(.6);cursor:not-allowed}
-.btn-ghost{background:var(--ice-2);color:var(--blue);border:1px solid var(--line)}
-.drop .actions{display:grid;gap:10px;margin-top:24px}
-.tips{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:22px;font-size:13px;color:var(--muted)}
-.tips span{display:flex;align-items:center;gap:6px}
-
-/* ---------- scan + review ---------- */
-.shot{position:relative;border-radius:18px;overflow:hidden;background:#0b2b47;margin:14px 14px 0;max-height:300px}
-.shot img{display:block;width:100%;max-height:300px;object-fit:contain;background:#0b2b47}
-.scan{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .3s}
-.scanning .scan{opacity:1}
-.scan::before{content:"";position:absolute;left:0;right:0;height:38%;top:-38%;
-  background:linear-gradient(180deg,rgba(0,166,226,0) 0%,rgba(0,166,226,.28) 85%,rgba(127,208,240,.95) 100%);
-  animation:sweep 1.6s cubic-bezier(.45,.05,.55,.95) infinite}
-.scan::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(0,55,101,.25),rgba(0,55,101,.25))}
-@keyframes sweep{to{top:100%}}
-@media (prefers-reduced-motion:reduce){.scan::before{animation:none;top:30%}}
-.shot .retake{position:absolute;bottom:10px;left:10px;background:rgba(255,255,255,.92);color:var(--navy);font-size:14px;font-weight:600;padding:8px 14px;border-radius:99px;display:flex;gap:6px;align-items:center}
-.scan-card{margin:12px 18px 0;padding:12px 14px;border-radius:14px;background:#EAF6FC;border:1.5px solid #9FD8F2;display:grid;gap:7px}
-.scan-card .sc-t{font-weight:700;color:#003765;font-size:15.5px}
-.scan-card .sc-r{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:#2B5677}
-.scan-card .sc-r b{font-variant-numeric:tabular-nums;background:#fff;border-radius:99px;padding:1px 10px;color:#0082D4}
-.scan-card .sc-bar{height:6px;border-radius:99px;background:#fff;overflow:hidden}.scan-card .sc-bar i{display:block;height:100%;width:5%;background:#00A6E2;transition:width .4s}
-.scan-card[hidden],.status[hidden]{display:none}
-/* بعد ما يخلص المسح: أخضر = انقرت، برتقالي = ناقص/ما انقرت */
-.scan-card.done{background:#E8F7EF;border-color:#8FD8B5}.scan-card.done .sc-t{color:#0A6B47}.scan-card.done .sc-r{color:#1F6E4D}
-.scan-card.done .sc-r b{background:var(--ok);color:#fff}.scan-card.done .sc-bar i{width:100%!important;background:var(--ok)}
-.scan-card.warn{background:#FFF4E5;border-color:#F3C178}.scan-card.warn .sc-t,.scan-card.warn .sc-r{color:#8A4B00}
-.scan-card.warn .sc-r b{background:#E9A23B;color:#fff}.scan-card.warn .sc-bar i{width:100%!important;background:#E9A23B}
-.scan-card.done .sc-r span,.scan-card.warn .sc-r span{line-height:1.6;padding-left:8px}
-.loading .f{position:relative}.loading .f::after{content:"يتعبّى تلقائياً…";position:absolute;inset-inline-start:14px;bottom:13px;font-size:13px;color:#7FA3BD;pointer-events:none}
-.status{display:flex;align-items:center;gap:10px;padding:14px 18px 0;font-size:15px;color:var(--muted);min-height:38px}
-.status .dot{width:10px;height:10px;border-radius:50%;background:var(--sky);box-shadow:0 0 0 0 rgba(0,166,226,.6);animation:pulse 1.4s infinite}
-.status.ok .dot{background:var(--ok);animation:none}
-.status.warn .dot{background:#E9A23B;animation:none}
-@keyframes pulse{70%{box-shadow:0 0 0 10px rgba(0,166,226,0)}100%{box-shadow:0 0 0 0 rgba(0,166,226,0)}}
-.upbar{height:3px;background:var(--ice);margin:12px 18px 0;border-radius:3px;overflow:hidden}
-.upbar i{display:block;height:100%;width:0;background:var(--sky);transition:width .2s}
-
-form{padding:18px}
-.group{margin-top:6px}
-.group-title{font-size:14px;font-weight:600;color:var(--blue);margin:16px 2px 10px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.f{display:block;margin-bottom:12px;position:relative}
-.f span{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:500;color:var(--ink);margin-bottom:6px}
-.f .lb{font-style:normal}.f .lb b{color:var(--red);font-weight:600}
-.f span em{font-style:normal;font-size:11.5px;font-weight:600;color:var(--sky);background:var(--ice);padding:2px 8px;border-radius:99px;opacity:0;transition:opacity .3s}
-.f.ai span em{opacity:1}
-.f input{width:100%;height:52px;border:1.5px solid var(--line);border-radius:var(--r-md);padding:0 14px;font-size:16.5px;background:var(--white);transition:border-color .15s,box-shadow .15s,background .6s}
-.f input:focus{outline:none;border-color:var(--sky);box-shadow:0 0 0 4px rgba(0,166,226,.15)}
+body{font:16px/1.55 "IBM Plex Sans Arabic",system-ui,"Segoe UI",Tahoma,sans-serif;color:var(--ink);background:var(--bg);min-height:100vh;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+input::placeholder{color:var(--faint);opacity:1}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:8px}
+[hidden]{display:none!important}
+a{color:var(--acc)}
+.top,.hero,.flow,#sHome>:not(.pic){width:min(100%,600px);margin-inline:auto}
+.top{display:flex;align-items:center;gap:12px;padding:14px 24px 10px;position:relative;z-index:2}
+.brand{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:600;color:var(--ink);text-decoration:none}
+.brand svg g{fill:var(--acc)}.brand svg circle{fill:var(--bg)}
+.top .ib{margin-inline-start:auto;box-shadow:inset 0 0 0 1px var(--edge);background:var(--bg)}
+.demo-pill{padding:2px 10px;border-radius:8px;background:var(--wt);color:var(--warn);font-size:13px}
+.screen{display:none}.screen.on{display:block}
+main{padding-bottom:48px}
+/* ---------- الرئيسية ---------- */
+body:has(#sHome.on){--topbg:var(--table)}
+body:has(#sHome.on)::before{content:"";position:absolute;inset:0 0 auto;height:calc(68px + clamp(150px,33vh,300px));background:var(--table);z-index:-1}
+body{position:relative;z-index:0}
+body:has(#sHome.on) .top .ib{box-shadow:none}
+body:has(#sHome.on) .brand svg circle{fill:var(--table)}
+.pic{height:clamp(150px,33vh,300px);position:relative;overflow:hidden;width:290px;margin:0 auto}
+.pic svg{position:absolute;top:14px;left:24px;width:242px;height:auto;background:#fff;filter:var(--paper);box-shadow:0 1px 2px rgba(12,26,43,.12),0 22px 44px -10px rgba(12,26,43,.3)}
+.pic i{position:absolute;width:22px;height:22px;border:4px solid var(--acc);border-radius:7px 0 0 0;border-width:4px 0 0 4px;left:0;top:0}
+.pic i:nth-of-type(2){left:auto;right:0;transform:scaleX(-1)}.pic i:nth-of-type(3){top:auto;bottom:20px;transform:scaleY(-1)}.pic i:nth-of-type(4){left:auto;right:0;top:auto;bottom:20px;transform:scale(-1)}
+.hero{padding:22px 24px 0}
+.hero h1{font-size:clamp(28px,8vw,36px);font-weight:600;line-height:1.35;text-wrap:balance}
+.hero p{margin-top:8px;color:var(--mut)}
+.choices{padding:6px 24px 0}
+.choice{display:flex;align-items:center;gap:16px;width:100%;padding:15px 0;border-bottom:1px solid var(--line);text-align:start}
+.choice:hover h2{color:var(--acc)}
+.choice .ic{color:var(--acc);display:grid;flex:none}.choice h2{font-size:18.5px;font-weight:600;line-height:1.45}.choice p{font-size:14.5px;color:var(--mut)}
+.choice .go{margin-inline-start:auto;color:var(--faint);display:grid}
+.track-link{display:flex;align-items:center;gap:10px;min-height:56px;padding:14px 24px 0;color:var(--acc);font-weight:500}
+/* ---------- صفحات الخطوات ---------- */
+.flow{padding:10px 24px 0}
+.flow-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}
+.back{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;margin-inline-start:-12px;color:var(--ink)}.back:hover{background:var(--hov)}
+.flow-head h1{font-size:29px;font-weight:600;line-height:1.4}.flow-head p{color:var(--mut)}
+.steps{display:flex;gap:7px;margin-bottom:22px}.steps div{flex:1;height:3px;border-radius:2px;background:var(--line)}.steps div.on{background:var(--acc)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 22px;border-radius:12px;font-size:16.5px;font-weight:500;box-shadow:inset 0 0 0 1px var(--edge);color:var(--ink);text-decoration:none}
+.btn:hover{background:var(--hov)}
+.btn-primary{background:var(--fill);color:#fff;box-shadow:none;font-weight:600}.btn-primary:hover{background:var(--fill2)}.btn[disabled]{opacity:.6;cursor:not-allowed}
+.drop{text-align:center}
+.drop .frame{position:relative;height:clamp(170px,30vh,260px);border-radius:18px;background:var(--table);display:grid;place-items:center;color:var(--faint);margin-bottom:22px}
+.drop .frame svg{width:58px;height:58px}
+.drop .frame i{position:absolute;width:24px;height:24px;border:solid var(--acc);border-width:4px 0 0 4px;border-radius:7px 0 0 0;left:calc(50% - 86px);top:20px}
+.drop .frame i:nth-of-type(2){left:calc(50% + 62px);transform:scaleX(-1)}.drop .frame i:nth-of-type(3){top:auto;bottom:20px;transform:scaleY(-1)}.drop .frame i:nth-of-type(4){left:calc(50% + 62px);top:auto;bottom:20px;transform:scale(-1)}
+.drop h2{font-size:22px;font-weight:600}.drop p{color:var(--mut);margin-top:4px}
+.drop .actions{display:grid;gap:10px;margin-top:22px}.drop .actions .btn{min-height:56px;font-size:17.5px}
+.tips{display:flex;justify-content:center;flex-wrap:wrap;margin-top:18px;font-size:14.5px;color:var(--mut)}.tips span+span::before{content:"·";margin:0 9px}
+/* ---------- القراءة والمراجعة ---------- */
+.shot{position:relative;border-radius:16px;overflow:hidden;background:var(--table);max-height:300px}
+.shot img{display:block;width:100%;max-height:300px;object-fit:contain;filter:var(--paper)}
+.scan{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .3s;overflow:hidden}.scanning .scan{opacity:1}
+.scan::before{content:"";position:absolute;inset:0;border-bottom:3px solid var(--acc);background:linear-gradient(transparent 55%,color-mix(in srgb,var(--acc) 26%,transparent));transform:translateY(-100%);animation:sweep 1.7s ease-in-out infinite}
+@keyframes sweep{to{transform:none}}
+.shot .retake{position:absolute;bottom:10px;left:10px;min-height:42px;padding:0 14px;border-radius:10px;background:var(--bg);display:flex;gap:8px;align-items:center;font-size:15px;font-weight:500}
+.upbar{height:3px;margin-top:10px;border-radius:2px;background:var(--line);overflow:hidden}.upbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.status{display:flex;align-items:center;gap:10px;padding-top:12px;color:var(--mut)}
+.status .dot{width:9px;height:9px;border-radius:50%;background:var(--acc);flex:none;animation:pulse 1.3s infinite}.status.ok .dot{background:var(--dot);animation:none}.status.warn .dot{background:#E08A12;animation:none}
+@keyframes pulse{50%{opacity:.35}}
+.scan-card{margin-top:12px;padding:14px 16px;border-radius:14px;background:var(--tint);display:grid;gap:7px}
+.scan-card .sc-t{font-weight:600}.scan-card .sc-r{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14.5px;color:var(--mut2);line-height:1.6}
+.scan-card .sc-r b{font-size:19px;font-weight:300;color:var(--acc);font-variant-numeric:tabular-nums}
+.scan-card .sc-bar{height:4px;border-radius:2px;background:var(--bg);overflow:hidden}.scan-card .sc-bar i{display:block;height:100%;width:5%;background:var(--acc);transition:width .4s}
+.scan-card.done{background:var(--okt)}.scan-card.done :is(.sc-t,.sc-r,.sc-r b){color:var(--ok)}.scan-card.done .sc-bar i{width:100%!important;background:var(--dot)}
+.scan-card.warn{background:var(--wt)}.scan-card.warn :is(.sc-t,.sc-r,.sc-r b){color:var(--warn)}.scan-card.warn .sc-bar i{width:100%!important;background:#E08A12}
+.note{display:none;margin-top:12px;padding:12px 16px;border-radius:12px;background:var(--wt);color:var(--warn);font-size:15px;line-height:1.7}.note.on{display:block}
+.note .ctx{margin-top:8px;padding-top:8px;border-top:1px solid currentColor;font-size:14px}
+.note .undo{color:var(--acc);font-weight:600;text-decoration:underline;text-underline-offset:4px}
+#aiErr{direction:ltr;text-align:left;font-size:11px;color:var(--mut);padding-top:4px;word-break:break-all}
+form{padding-top:14px}
+.group-title{font-size:19px;font-weight:600;margin:14px 0 10px}
+.group-title.need{padding:11px 14px;border-radius:12px;background:var(--rt);color:var(--red);font-size:16px;line-height:1.6}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.f{display:block;margin-bottom:14px;position:relative}
+.f>span{display:flex;justify-content:space-between;align-items:center;font-size:14.5px;color:var(--mut);margin-bottom:5px;line-height:1.5}
+.f .lb{font-style:normal}.f .lb b{color:var(--red);font-weight:500}
+.f span em{font-style:normal;font-size:12.5px;color:var(--acc2);opacity:0;transition:opacity .3s}.f.ai span em{opacity:1}
+.f input{width:100%;height:52px;border:0;box-shadow:inset 0 0 0 1px var(--edge);border-radius:12px;padding:0 14px;font-size:17px;font-weight:500;background:var(--bg);outline:0}
+.f input:focus{box-shadow:inset 0 0 0 2px var(--acc)}
 .f input.ltr{direction:ltr;text-align:right}
-.f.ai input{background:#F1FAFE}
-.f.lock input{background:#EEF3F7;color:#3D5A73;cursor:not-allowed;pointer-events:none}
-.f.lock span em{opacity:1;background:#E6EDF3;color:#3D5A73}
-.f.bad input{border-color:var(--red);box-shadow:0 0 0 4px rgba(229,56,59,.1)}
-.f input[data-date]{padding-left:54px}
-.f .dp{left:8px;top:35px}
-.loading .f .dp{visibility:hidden}
-.dp{position:absolute;display:grid;place-items:center;width:36px;height:36px;border-radius:9px;color:var(--blue);background:var(--ice-2,#F5FBFE);pointer-events:auto}
-.dp:hover,.dp:focus-within{background:var(--ice,#EAF6FC)}
-.dp-native{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0;margin:0;font-size:16px}
-.dp-native::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:auto;height:auto;margin:0;padding:0;cursor:pointer}
-.dp[hidden]{display:none}
-.cal{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:7px}
-.calTg{display:inline-flex;border:1.5px solid var(--line,#DCEBF4);border-radius:99px;overflow:hidden}
-.calTg button{all:unset;cursor:pointer;font-size:13px;font-weight:600;padding:5px 14px;color:var(--muted,#5B7690)}
-.calTg button[aria-pressed="true"]{background:var(--blue,#0082D4);color:#fff}
-.calTg button:focus-visible{outline:3px solid #00A6E2;outline-offset:-3px}
-.calOther{font-size:13px;color:var(--muted,#5B7690);direction:rtl}
-.f .err{display:none;font-size:13px;color:var(--red);margin-top:5px}
-.f.bad .err{display:block}
+.f.ai input{background:var(--tint);box-shadow:none}.f.ai input:focus{box-shadow:inset 0 0 0 2px var(--acc)}
+.f.lock input{background:var(--hov);box-shadow:none;color:var(--mut);cursor:not-allowed;pointer-events:none}.f.lock span em{opacity:1;color:var(--mut)}
+.f.bad input{box-shadow:inset 0 0 0 2px var(--red)}
+.f .err{display:none;font-size:14px;color:var(--red);margin-top:5px}.f.bad .err{display:block}
 /* (14/12) إجازة مرافق: التقرير فيه بيانات المريض بس → خانات المرافق الفاضية حمراء وواضحة */
-.f.need input{border:2px solid var(--red);background:#FFF5F5;box-shadow:0 0 0 4px rgba(229,56,59,.12)}
-.f.need .lb{color:var(--red);font-weight:700}
-.f.need::after{content:"✍️ اكتبها بنفسك — مو موجودة في التقرير";display:block;font-size:13px;font-weight:600;color:var(--red);margin-top:5px}
-.group-title.need{background:#FDECEC;color:#B4232A;border:1.5px solid #F5B5B5;border-radius:12px;padding:10px 12px;font-weight:700;line-height:1.6}
-.loading .f input{color:transparent;background:linear-gradient(90deg,#F1F7FB 25%,#E3F1F9 50%,#F1F7FB 75%);background-size:200% 100%;animation:shim 1.2s infinite;pointer-events:none}
-@keyframes shim{to{background-position:-200% 0}}
-.submit{margin-top:10px;width:100%}
-.submit.big{height:58px;font-size:18px}
-.dc{margin-top:16px;border:2px solid #EF9F27;background:#FFF7E6;border-radius:16px;padding:14px}
-.dc-t{font-weight:700;color:#633806;font-size:16px}
-.dc-r{display:flex;align-items:center;gap:8px;margin:12px 0 6px}
-.dc-d{flex:1;min-width:0;background:#fff;border:1px solid #F5C97A;border-radius:12px;padding:8px 4px;text-align:center;display:flex;flex-direction:column}
-.dc-d b{font-size:20px;color:#412402;direction:ltr}.dc-d small{font-size:12.5px;color:#854F0B}
-.dc-ar{color:#854F0B;font-size:20px}.dc-n{text-align:center;font-weight:700;color:#633806}
-.dc-h{font-size:13.5px;color:#854F0B;margin-top:8px;line-height:1.6}
-.fxerr{color:var(--red);font-size:13.5px;margin-top:8px}
-/* «تعديل» داخل المربع الأصفر: المراجع يكتب التاريخ الصحيح (بالتقويم أو بالكتابة) ويرسل بزر خاص */
-.dc-t{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.dc-e{all:unset;cursor:pointer;flex:none;font-size:14px;font-weight:700;color:#8A4B00;background:#fff;border:1.5px solid #EF9F27;border-radius:10px;padding:5px 12px}
-.dc-l{display:block;margin-top:12px;font-size:14px;font-weight:600;color:#633806}
-.dc-in{position:relative;margin-top:6px}
-.dc-in input,.dc-l>input{width:100%;height:48px;margin-top:6px;border:1.5px solid #F5C97A;border-radius:12px;padding:0 12px;font:inherit;font-size:16.5px;background:#fff;color:var(--ink)}
-.dc-in input{margin-top:0;padding-left:54px;direction:ltr;text-align:right}
-.dc-in .dp{left:6px;top:6px}
-.stp{display:flex;align-items:center;gap:10px;margin-top:6px}
-.stp button{all:unset;cursor:pointer;width:46px;height:46px;border-radius:12px;background:#fff;border:1.5px solid #F5C97A;display:grid;place-items:center;font-size:24px;font-weight:700;color:#8A4B00}
-.stp b{min-width:70px;text-align:center;font-size:20px;color:#412402}
-.dc-end{margin-top:8px;font-size:14px;color:#854F0B}
-.fixsend{background:#E07B12!important;color:#fff!important;box-shadow:0 8px 20px rgba(224,123,18,.25)!important}
-.submit[hidden]{display:none!important}
+.f.need input{box-shadow:inset 0 0 0 2px var(--red);background:var(--rt)}.f.need .lb{color:var(--red);font-weight:600}
+.f.need::after{content:"اكتبها بنفسك، مو موجودة في التقرير";display:block;font-size:14px;color:var(--red);margin-top:5px}
+.f input[data-date]{padding-left:52px}
+.dp{position:absolute;left:7px;top:34px;display:grid;place-items:center;width:38px;height:38px;border-radius:9px;color:var(--acc)}
+.dp:hover,.dp:focus-within{background:var(--hov)}
+.dp-native{position:absolute;inset:0;width:100%!important;height:100%!important;opacity:0;cursor:pointer;border:0;padding:0!important;margin:0;font-size:16px}
+.dp-native::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:auto;height:auto;margin:0;padding:0;cursor:pointer}
 .f input[type=time]{-webkit-appearance:none;appearance:none;display:flex;align-items:center;text-align:right;direction:ltr}
-.fine{font-size:13px;color:var(--muted);text-align:center;margin-top:12px;line-height:1.7}
-.note{margin:14px 18px 0;padding:12px 14px;border-radius:12px;background:#FFF7E8;color:#7A5200;font-size:14px;line-height:1.6;display:none}
-.note.on{display:block}
-
-/* ---------- success ---------- */
-.done{padding:44px 26px;text-align:center}
-.done .tick{width:84px;height:84px;margin:0 auto;border-radius:50%;display:grid;place-items:center;background:linear-gradient(180deg,var(--sky),var(--blue));color:#fff;box-shadow:0 14px 30px -10px rgba(0,130,212,.6)}
-.done h2{font-size:26px;color:var(--navy);margin-top:22px}
-.done p{color:var(--muted);line-height:1.8;margin-top:8px}
-.ref{margin:22px auto 0;display:inline-flex;align-items:center;gap:12px;padding:12px 18px;border-radius:14px;background:var(--ice);color:var(--navy);font-size:22px;font-weight:700;direction:ltr;letter-spacing:1px}
-.ref button{font-size:13px;color:var(--blue);font-weight:600;letter-spacing:0}
-
-.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(30px);opacity:0;background:var(--navy);color:#fff;padding:12px 18px;border-radius:12px;font-size:14.5px;transition:.25s;z-index:20;max-width:90vw}
+.loading .f .dp{visibility:hidden}
+.loading .f input{color:transparent;box-shadow:none;background:linear-gradient(90deg,var(--hov) 25%,var(--line) 50%,var(--hov) 75%);background-size:200% 100%;animation:shim 1.3s infinite;pointer-events:none}
+.loading .f input::placeholder{color:transparent}
+.loading .f::after{content:"يتعبّى تلقائياً…";position:absolute;inset-inline-start:14px;bottom:14px;font-size:14px;color:var(--mut);pointer-events:none}
+@keyframes shim{to{background-position:-200% 0}}
+.cal{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:7px}
+.calTg{display:inline-flex;box-shadow:inset 0 0 0 1px var(--edge);border-radius:9px;overflow:hidden}
+.calTg button{min-height:38px;font-size:14px;font-weight:500;padding:0 16px;color:var(--mut)}.calTg button[aria-pressed=true]{background:var(--fill);color:#fff}
+.calOther{font-size:14px;color:var(--mut)}
+.submit{width:100%;margin-top:10px}.submit.big{min-height:58px;font-size:18.5px}
+.fine{font-size:13.5px;color:var(--mut);text-align:center;margin-top:12px;line-height:1.7}
+#fxShot{margin-top:10px;max-height:220px;border-radius:12px;filter:var(--paper)}
+.fxb{display:flex;gap:8px;flex-wrap:wrap}.fxb .btn{flex:1}
+/* تأكيد التاريخ قبل الإرسال */
+.dc{margin:14px 0 6px;padding:16px;border-radius:16px;background:var(--wt);color:var(--warn)}
+.dc-t{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600;font-size:16.5px}
+.dc-e{flex:none;min-height:40px;padding:0 16px;border-radius:10px;font-weight:600;box-shadow:inset 0 0 0 1.5px currentColor}
+.dc-r{display:flex;align-items:center;gap:10px;margin:14px 0 8px}
+.dc-d{flex:1;min-width:0;padding:9px 6px;border-radius:12px;background:var(--bg);text-align:center;display:flex;flex-direction:column}
+.dc-d b{font-size:20px;font-weight:600;color:var(--ink);direction:ltr;font-variant-numeric:tabular-nums}.dc-d small{font-size:13.5px;color:var(--mut)}
+.dc-n{text-align:center;font-weight:600}.dc-h{font-size:14.5px;margin-top:8px;line-height:1.7}
+.dc-l{display:block;margin-top:14px;font-weight:500}.dc-in{position:relative}
+.dc-in input,.dc-l>input{width:100%;height:50px;margin-top:6px;border:0;border-radius:12px;padding:0 14px;font-size:17px;background:var(--bg);color:var(--ink);outline:0}
+.dc-in input:focus,.dc-l>input:focus{box-shadow:inset 0 0 0 2px var(--warn)}
+.dc-in input{padding-left:54px;direction:ltr;text-align:right}.dc-in .dp{left:6px;top:12px}
+.stp{display:flex;align-items:center;gap:12px;margin-top:6px}.stp button{width:48px;height:48px;border-radius:12px;background:var(--bg);font-size:25px;color:var(--ink)}.stp b{min-width:74px;text-align:center;font-size:20px;color:var(--ink);font-weight:600}
+.dc-end{margin-top:8px;font-size:14.5px}.fxerr{color:var(--red);font-size:14.5px;margin-top:8px}
+.fixsend{background:var(--warn);color:var(--bg)}.fixsend:hover{background:var(--warn);filter:brightness(1.08)}
+/* ---------- وصلنا طلبك ---------- */
+.done h2{font-size:clamp(34px,11vw,44px);font-weight:600;line-height:1.3;margin-top:18px}.done p{color:var(--mut);margin-top:6px}
+.done .who{color:var(--mut);font-size:17px;margin-top:4px}
+.ref{margin:26px 0 8px;padding:18px 20px;border-radius:16px;background:var(--tint);display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ref small{display:block;font-size:14.5px;color:var(--mut2)}.ref #refTxt{display:block;font-size:32px;font-weight:500;line-height:1.35;direction:ltr;text-align:right}
+.ref button{width:50px;height:50px;border-radius:12px;background:var(--bg);color:var(--acc);display:grid;place-items:center;flex:none}
+.path{list-style:none;padding:0;margin:28px 0 0}
+.path li{position:relative;display:grid;grid-template-columns:26px 1fr auto;gap:14px;align-items:start;padding-bottom:26px;color:var(--mut)}
+.path li:last-child{padding-bottom:0}
+.path li:not(:last-child)::after{content:"";position:absolute;right:12px;top:26px;bottom:0;width:2px;background:var(--line)}
+.path li.ok::after{background:var(--acc)}
+.path i{width:26px;height:26px;border-radius:50%;border:2px solid var(--step);display:grid;place-items:center}.path .ok i{border:0;background:var(--fill);color:#fff}.path .now i{border:7px solid var(--acc)}
+.path b{font-size:17.5px;font-weight:400}.path :is(.ok,.now) b{font-weight:600;color:var(--ink)}.path small{font-size:14.5px;padding-top:2px}
+.rate{margin-top:32px;padding-top:22px;border-top:1px solid var(--line)}.rate p{margin:0 0 12px;font-size:19px;font-weight:600;color:var(--ink)}
+.rate-btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:58px;border-radius:12px;background:var(--fill);color:#fff;font-size:18px;font-weight:600;text-decoration:none}.rate-btn:hover{background:var(--fill2)}
+.more2{display:flex;justify-content:center;gap:30px;margin-top:8px}.more2 button{min-height:48px;color:var(--acc);font-weight:500}
+.tick{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:var(--fill);color:#fff}.tick svg{width:32px;height:32px}.tick.bad{background:var(--rt);color:var(--red)}
+#fxForm .done h2{font-size:30px}
+/* ---------- تابع طلبك ---------- */
+.tr-item{padding:18px 0;border-bottom:1px solid var(--line);display:grid;gap:6px}
+.tr-item .st{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px}.tr-item .st::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor;flex:none}
+.st.ok{color:var(--ok)}.st.wait{color:var(--acc2)}.st.fix{color:var(--warn)}
+.tr-item .meta{color:var(--mut);font-size:15px;line-height:1.75}.tr-item .meta .ltr{direction:ltr;display:inline-block}
+.tr-item .act{display:grid;gap:8px;margin-top:6px}.rate-line{font-weight:600;margin-top:4px}
+.tr-empty{margin-top:16px;padding:14px 16px;border-radius:14px;background:var(--wt);color:var(--warn);line-height:1.8;font-size:15px}
+.toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,30px);opacity:0;pointer-events:none;background:var(--ink);color:var(--bg);padding:13px 20px;border-radius:12px;font-size:15.5px;transition:.25s;z-index:20;width:max-content;max-width:90vw}
 .toast.on{opacity:1;transform:translateX(-50%)}
-
-@media (max-width:820px){
-  .choices{grid-template-columns:1fr;gap:12px;margin-top:30px}
-  .choice{min-height:0;flex-direction:row;align-items:center;gap:16px;justify-content:flex-start;padding:18px}
-  .choice h2{margin-top:0;font-size:19px}
-  .choice p{font-size:14px}
-  .choice .go{position:static;margin-inline-start:auto;flex:none}
-  .hero{padding:28px 0 8px}
-  .how{gap:14px;margin-top:30px}
-}
-@media (max-width:480px){
-  .grid2{grid-template-columns:1fr;gap:0}
-  .top{padding:14px 16px} main{padding:8px 16px 48px}
-  .help{display:none}
-}
-.track-link{display:flex;align-items:center;justify-content:center;gap:8px;margin:18px auto 0;padding:14px 18px;border-radius:16px;background:var(--white);border:1px dashed var(--line);color:var(--navy);font-size:15px;width:100%;max-width:620px;cursor:pointer}
-.track-link b{color:var(--blue)}
-.tr-item{border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-top:12px;display:grid;gap:6px}
-.tr-item .st{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px}
-.tr-item .st.ok{color:#0E9F6E}.tr-item .st.wait{color:#B07400}.tr-item .st.fix{color:#5B3CC4}
-.tr-item .meta{color:var(--muted);font-size:13.5px;line-height:1.7}
-.tr-item .meta .ltr{direction:ltr;display:inline-block}
-.tr-item .act{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
-.tr-item .act a,.wa-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border-radius:12px;font-weight:600;font-size:15px;text-decoration:none}
-.wa-btn{background:#25D366;color:#fff;height:52px;width:100%;max-width:340px;font-size:16px;margin-top:10px}
-/* (19/12) زر التقييم */
-.rate{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
-.rate p{margin:0 0 10px;font-weight:700;font-size:16.5px;color:var(--ink)}
-.rate-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:52px;width:100%;max-width:340px;padding:0 16px;border-radius:12px;font-weight:700;font-size:16px;text-decoration:none;background:#FBBC04;color:#0B2B47}
-.tr-item .rate-line{font-weight:700;color:var(--ink);font-size:14.5px;margin-top:2px}
-.tr-empty{margin-top:14px;padding:14px;border-radius:14px;background:#FFF7E8;color:#7A5200;line-height:1.7;font-size:14.5px}
-#bootErr{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:50;background:#fff;border:1px solid #F3C98B;border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,55,101,.18);color:#7A5200;font-size:14px;line-height:1.7;max-width:520px;margin:0 auto}
-#bootErr b{color:#003765;font-size:15px}
-#bootErr button{display:block;width:100%;margin-top:10px;border:0;border-radius:12px;padding:12px;background:#00A6E2;color:#fff;font:inherit;font-weight:700;cursor:pointer}
-/* ================= (20/12) الشكل «ترتيب ج بألوان أ» — شكل وترتيب بس، الشغل نفسه ما تغيّر ================= */
-body{font-family:var(--fb);line-height:1.6;color:var(--ink);background:radial-gradient(560px 400px at 104% 30%,#B4D6FF 0%,rgba(180,214,255,0) 66%),radial-gradient(520px 440px at -14% 70%,#B5EADF 0%,rgba(181,234,223,0) 62%),radial-gradient(420px 300px at 60% 104%,#DDE6FF 0%,rgba(221,230,255,0) 64%),#E9F0F8;background-attachment:fixed}
-button,input,select,textarea{font-family:inherit}
-:focus-visible{outline:3px solid rgba(10,111,214,.45);outline-offset:2px}
-/* الرأس الكحلي */
-.top{max-width:none;margin:0;padding:18px max(22px,calc((100% - 680px)/2 + 22px));background:var(--rail);color:#fff;border-radius:0 0 26px 26px}
-body:has(#sHome.on) .top{background:#152C50;border-radius:0}
-.brand{color:#fff}.brand b{font-family:var(--fd);font-size:18px;font-weight:600;letter-spacing:0}.brand small{color:rgba(255,255,255,.7);margin-top:0}
-.brand svg{width:30px;height:30px}.brand svg g{fill:#5EB0FF}.brand svg circle{fill:#fff}
-.help{color:rgba(255,255,255,.72);font-size:13px}
-.demo-pill{background:#FFF1D6;color:#8A5A06}
-main{max-width:none;padding:0 0 56px}
-#sHome>:not(.hero){width:calc(100% - 36px);max-width:640px;margin-inline:auto}
-.flow{width:calc(100% - 36px);max-width:640px;margin:22px auto 0}
-/* الرئيسية: عنوان على الكحلي والبطاقات طالعة عليه */
-.hero{text-align:start;margin:0 0 -44px;padding:14px max(22px,calc((100% - 680px)/2 + 22px)) 70px;background:linear-gradient(180deg,#152C50 0%,#0E1B2E 100%);border-radius:0 0 30px 30px}
-.hero h1{color:#fff;font-family:var(--fd);font-weight:700;font-size:clamp(30px,5vw,40px);line-height:1.45;letter-spacing:0;max-width:17ch;margin:0}
-.hero h1::after{content:"";display:block;width:54px;height:3px;border-radius:2px;background:#5EB0FF;margin:12px 0}
-.hero p{color:rgba(255,255,255,.82);margin:0;max-width:44ch;font-size:15px;line-height:1.8}
-.choices{display:flex;flex-direction:column;gap:12px;margin-top:0;position:relative}
-.choice{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr) 24px;align-items:center;justify-content:normal;gap:0 14px;min-height:0;padding:14px 16px;border-radius:18px;border:1.5px solid var(--gline);background:rgba(255,255,255,.8);box-shadow:var(--gsh);text-align:start;transition:box-shadow .15s,background .15s}
-.choice:hover{border-color:#fff;background:#fff;transform:none;box-shadow:var(--gsh)}
-.choice>span:nth-child(2){display:flex;flex-direction:column;min-width:0}
-.choice .ic{width:48px;height:48px;border-radius:50%;background:var(--ice);color:var(--blue)}
-.choice h2{font-size:17px;font-weight:700;color:var(--ink);margin:0;line-height:1.5}
-.choice p{font-size:13px;color:var(--muted);margin:0;line-height:1.5}
-.choice .go{position:static;width:24px;height:24px;background:none;color:var(--blue)}
-.choice:hover .go{background:none;color:var(--blue)}
-.choice:first-child{background:#fff;border-color:var(--blue);box-shadow:0 14px 28px rgba(10,111,214,.18)}
-.choice:first-child:hover{border-color:var(--blue)}
-.choice:first-child .ic{background:var(--pri);color:#fff;box-shadow:0 8px 16px rgba(10,111,214,.3)}
-.choice:first-child h2::after{content:"الأكثر طلباً";display:inline-block;vertical-align:middle;margin-inline-start:8px;padding:0 8px;border-radius:999px;background:var(--ice);color:#0A5FB8;font-size:11px;font-weight:500;line-height:1.8}
-.how{display:flex;justify-content:space-between;flex-wrap:nowrap;gap:6px;margin-top:20px;padding:0 6px;color:var(--ink);font-size:13px;font-weight:400}
-.how span{flex:1;flex-direction:column;gap:2px;text-align:center;line-height:1.5}
-.how i{width:auto;height:auto;border:0;border-radius:0;background:none;font-family:var(--fd);font-size:24px;font-weight:700;color:var(--blue);line-height:1.2}
-.track-link{display:flex;align-items:center;justify-content:flex-start;gap:12px;margin:18px auto 0;padding:13px 16px;border-radius:18px;border:1.5px solid var(--gline);background:rgba(255,255,255,.8);box-shadow:var(--gsh);color:var(--ink);max-width:640px;min-height:0;font-weight:400;text-align:start}
-.track-link .tk-ic{width:40px;height:40px;border-radius:50%;background:rgba(14,27,46,.06);color:var(--blue);display:grid;place-items:center;flex:none}
-.track-link .tk-t{display:flex;flex-direction:column;line-height:1.5;margin-inline-end:auto}
-.track-link b{color:var(--ink);font-size:16px;font-weight:700}
-.track-link small{font-size:13px;color:var(--muted)}
-.track-link>svg{color:var(--blue);flex:none}
-/* صفحات الخطوات */
-.back{border:1px solid var(--gline);border-radius:50%;width:44px;height:44px;background:rgba(255,255,255,.85);box-shadow:var(--soft);color:var(--ink)}
-.flow-head h1{font-family:var(--fd);font-weight:700;line-height:1.5;color:var(--ink)}
-.flow-head p{color:var(--muted)}
-.steps div{height:6px;border-radius:3px;background:rgba(14,27,46,.1)}
-.steps div.on{background:var(--blue)}
-.card{border:1.5px solid var(--gline);background:rgba(255,255,255,.85);box-shadow:var(--gsh)}
-.drop .frame{border:1.5px dashed rgba(10,111,214,.45);border-radius:18px;background:var(--ice);color:var(--blue)}
-.drop h2{font-family:var(--fd);font-weight:700;color:var(--ink)}
-.btn{border:0;border-radius:16px;font-weight:700}
-.btn-primary{background:var(--pri);color:#fff;box-shadow:0 8px 18px rgba(10,111,214,.28),inset 0 1px 0 rgba(255,255,255,.3)}
-.btn-ghost{background:#fff;color:var(--ink);border:1px solid rgba(14,27,46,.12);box-shadow:0 1px 2px rgba(28,58,104,.06);font-weight:500}
-.shot{border-radius:16px;border:0}
-.shot .retake{border:0;border-radius:999px;background:rgba(255,255,255,.94);color:var(--ink)}
-.scan-card{border:1px solid #BFD9F7;border-radius:16px;background:var(--ice)}
-.scan-card .sc-t{color:var(--ink)}.scan-card .sc-r{color:var(--muted)}.scan-card .sc-r b{color:var(--blue)}.scan-card .sc-bar i{background:var(--blue)}
-.scan-card.done{border-color:#BFE9D7}.scan-card.warn{border-color:#F3C178}
-.group-title{color:var(--muted);font-weight:700;font-size:14px}
-.f span{font-weight:500;color:var(--ink)}
-.f span em{color:#0A5FB8}
-.f input{border:1px solid var(--line)}
-.f input:focus{border-color:var(--blue);box-shadow:0 0 0 4px rgba(10,111,214,.14)}
-.f.ai input{background:var(--ice-2)}
-.f.lock input{background:#EEF2F7;border-color:var(--line);color:var(--muted)}
-.f.lock span em{color:var(--muted)}
-.dp{border-radius:8px;background:var(--ice)}
-.dp:hover,.dp:focus-within{background:var(--sky-2)}
-.calTg{border:1px solid var(--line);border-radius:999px}
-.loading .f::after{color:var(--muted)}
-.done .tick{background:var(--pri);border:0;box-shadow:0 14px 30px rgba(10,111,214,.3)}
-.done h2{font-family:var(--fd);font-weight:700;color:var(--ink)}
-.ref{border:0;border-radius:16px;background:var(--ice);color:var(--ink)}
-.toast{border-radius:14px;background:var(--ink)}
-.tr-item{border:1.5px solid var(--gline);border-radius:18px;background:rgba(255,255,255,.88);box-shadow:var(--soft)}
-.tr-item .st.ok{color:#0E7A55}
-.rate{border-top:1px dashed var(--line)}
-.rate-btn{border:0;border-radius:14px}
-#bootErr{border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)}
-#bootErr button{background:var(--blue);border:0}
-@media (max-width:480px){
-  .top{padding:14px 18px}
-  .hero{padding-inline:18px}
-  #sHome>:not(.hero),.flow{width:calc(100% - 32px)}
-}
-@media (prefers-reduced-motion:reduce){.screen.on{animation:none}.choice{transition:none}}
+#bootErr{position:fixed;inset:auto 14px max(14px,env(safe-area-inset-bottom));z-index:50;max-width:520px;margin:0 auto;padding:18px;border-radius:16px;background:var(--bg);color:var(--mut2);box-shadow:var(--pop),0 0 0 1px var(--line)}
+#bootErr b{font-weight:600;color:var(--ink);font-size:17px}#bootErr button{display:block;width:100%;min-height:50px;margin-top:12px;border-radius:12px;background:var(--fill);color:#fff;font-weight:600}
+@media (max-width:480px){.grid2:not(:has([type=time])){grid-template-columns:1fr}}
+@media (max-width:360px){.top,.hero,.choices,.flow,.track-link{padding-inline:18px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.scan::before{transform:none}}
 </style>
 </head>
 <body>
@@ -339,27 +180,23 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
 <script nomodule>window.__sabaBootFail("متصفحك قديم", "حدّث نظام الجوال، أو افتح الرابط من متصفح Chrome أو Safari.");</script>
 <header class="top">
   <a class="brand" href="./" aria-label="موظفين">
-    <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><g fill="#5EB0FF"><rect x="17" y="3" width="6" height="34" rx="3"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(60 20 20)"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(-60 20 20)"/></g><circle cx="20" cy="20" r="4.2" fill="#003765"/></svg>
-    <span><b>موظفين</b><small>بوابة رفع الإجازات</small></span>
+    <svg width="29" height="29" viewBox="0 0 40 40" aria-hidden="true"><g fill="#0A63CE"><rect x="17" y="3" width="6" height="34" rx="3"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(60 20 20)"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(-60 20 20)"/></g><circle cx="20" cy="20" r="4.2" fill="#fff"/></svg>
+    موظفين
   </a>
   <span id="demoPill" class="demo-pill" hidden>وضع تجريبي</span>
-  <span class="help">للاستفسار: استقبال الفرع</span>
+  <button type="button" class="ib" data-flip role="switch" aria-checked="false" aria-label="الوضع الغامق" title="فاتح / غامق"><svg class="i-moon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><svg class="i-sun" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg></button>
 </header>
 
 <main>
   <!-- ============ الرئيسية ============ -->
   <section class="screen on" id="sHome">
+    <div class="pic" aria-hidden="true"><svg viewBox="0 0 242 330" font-family="IBM Plex Sans Arabic,sans-serif"><g transform="translate(198 20) scale(.5)" fill="#0A63CE"><rect x="17" y="3" width="6" height="34" rx="3"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(60 20 20)"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(-60 20 20)"/><circle cx="20" cy="20" r="4.2" fill="#fff"/></g><rect x="120" y="24" width="72" height="6" rx="3" fill="#0C1A2B"/><rect x="142" y="34" width="50" height="4" rx="2" fill="#C3CDD8"/><path d="M24 50h194" stroke="#0A63CE" stroke-width="1.6"/><text x="218" y="73" direction="rtl" font-size="12.5" font-weight="600" fill="#0C1A2B">تقرير إجازة مرضية</text><text x="24" y="72" direction="ltr" font-size="8.5" fill="#55657A">Sick Leave Report</text><path d="M24 82h194" stroke="#CBD4DE"/><text x="218" y="96" text-anchor="start" direction="rtl" font-size="8.5" fill="#55657A">اسم المريض</text><rect x="79" y="90" width="62" height="6" rx="3" fill="#D5DDE6"/><path d="M24 103h194" stroke="#E4E9EF"/><text x="218" y="116" text-anchor="start" direction="rtl" font-size="8.5" fill="#55657A">رقم الهوية</text><rect x="85" y="110" width="50" height="6" rx="3" fill="#D5DDE6"/><path d="M24 123h194" stroke="#E4E9EF"/><text x="218" y="136" text-anchor="start" direction="rtl" font-size="8.5" fill="#55657A">تاريخ الميلاد</text><rect x="88" y="130" width="44" height="6" rx="3" fill="#D5DDE6"/><path d="M24 143h194" stroke="#E4E9EF"/><text x="218" y="156" text-anchor="start" direction="rtl" font-size="8.5" fill="#55657A">بداية الإجازة</text><rect x="88" y="150" width="44" height="6" rx="3" fill="#D5DDE6"/><path d="M24 163h194" stroke="#E4E9EF"/><text x="218" y="176" text-anchor="start" direction="rtl" font-size="8.5" fill="#55657A">نهاية الإجازة</text><rect x="88" y="170" width="44" height="6" rx="3" fill="#D5DDE6"/><path d="M24 183h194" stroke="#E4E9EF"/><text x="218" y="196" text-anchor="start" direction="rtl" font-size="8.5" fill="#55657A">الطبيب المعالج</text><rect x="81" y="190" width="58" height="6" rx="3" fill="#D5DDE6"/><path d="M24 203h194" stroke="#E4E9EF"/><rect x="92" y="218" width="126" height="5" rx="2.5" fill="#D5DDE6"/><rect x="128" y="230" width="90" height="5" rx="2.5" fill="#D5DDE6"/><g fill="none" stroke="#2C62B8"><circle cx="56" cy="262" r="27" stroke-width="2"/><circle cx="56" cy="262" r="21"/><path d="M158 268c8-12 12-12 14-2s8-14 12-6 6 6 10-4" stroke-width="1.6" stroke-linecap="round"/></g></svg><i></i><i></i><i></i><i></i></div>
     <div class="hero">
       <h1>ارفع إجازتك لمنصة صحة بصورة واحدة</h1>
-      <p>صوّر التقرير الطبي، ونقرأ بياناتك منه تلقائياً، وفريق الموظفين يرفعها لك على منصة صحة.</p>
+      <p>صوّر التقرير، نقرأ بياناتك منه، وفريق العيادة يرفعها لك.</p>
     </div>
     <div class="choices" id="choices"></div>
-    <div class="how" aria-label="الخطوات">
-      <span><i>1</i>اختر نوع الطلب</span>
-      <span><i>2</i>صوّر التقرير</span>
-      <span><i>3</i>راجع بياناتك وأرسل</span>
-    </div>
-    <button class="track-link" id="btnTrack" type="button"><span class="tk-ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><span class="tk-t"><b>حالة طلبي</b><small>أرسلت طلب قبل؟ تابع حالته من هنا</small></span><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+    <button class="track-link" id="btnTrack" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>أرسلت طلب قبل؟ شوف حالته</button>
   </section>
 
   <!-- ============ تابع طلبك ============ -->
@@ -369,7 +206,7 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
         <button class="back" data-back aria-label="رجوع"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
         <div><h1>تابع طلبك</h1><p>اكتب رقم هويتك والجوال اللي أرسلت فيه الطلب</p></div>
       </div>
-      <div class="card" style="padding:18px">
+      <div>
         <form id="trForm" novalidate autocomplete="off">
           <label class="f"><span><i class="lb">رقم الهوية / الإقامة</i></span><input name="tid" class="ltr" inputmode="numeric" maxlength="10"><div class="err">رقم الهوية 10 أرقام ويبدأ بـ 1 أو 2</div></label>
           <label class="f"><span><i class="lb">رقم الجوال</i></span><input name="tphone" class="ltr" inputmode="tel" maxlength="14" placeholder="05xxxxxxxx"><div class="err">اكتب رقم جوال سعودي صحيح يبدأ بـ 05</div></label>
@@ -388,15 +225,15 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
         <div><h1 class="ttl"></h1><p>صوّر التقرير الطبي أو اختر صورته</p></div>
       </div>
       <div class="steps"><div class="on"></div><div class="on"></div><div></div></div>
-      <div class="card drop">
-        <div class="frame"><svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></div>
+      <div class="drop">
+        <div class="frame"><svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><i></i><i></i><i></i><i></i></div>
         <h2>صوّر التقرير كامل</h2>
         <p>خلّ الورقة كاملة داخل الصورة، والكتابة واضحة.</p>
         <div class="actions">
           <button class="btn btn-primary" id="btnCam"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>افتح الكاميرا</button>
-          <button class="btn btn-ghost" id="btnPick">اختر من الصور</button>
+          <button class="btn" id="btnPick">اختر من الصور</button>
         </div>
-        <div class="tips"><span>☀︎ إضاءة جيدة</span><span>▭ سطح مستوٍ</span><span>✕ بدون انعكاس فلاش</span></div>
+        <div class="tips"><span>إضاءة جيدة</span><span>سطح مستوي</span><span>بدون فلاش</span></div>
         <input type="file" id="inCam" accept="image/*" capture="environment" hidden>
         <input type="file" id="inPick" accept="image/*,application/pdf" hidden>
       </div>
@@ -411,7 +248,7 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
         <div><h1 class="ttl"></h1><p>راجع البيانات وعدّل أي خانة قبل الإرسال</p></div>
       </div>
       <div class="steps"><div class="on"></div><div class="on"></div><div class="on"></div></div>
-      <div class="card">
+      <div>
         <div class="shot scanning" id="shot">
           <img id="shotImg" alt="صورة التقرير">
           <div class="scan"></div>
@@ -419,7 +256,7 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
         </div>
         <div class="upbar"><i id="upbar"></i></div>
         <div class="status" id="status"><span class="dot"></span><span id="statusTxt">نقرأ بياناتك من الصورة…</span></div>
-        <div class="scan-card" id="scanCard" hidden><div class="sc-t">⏳ لا تكتب شي — نعبّي بياناتك من الصورة تلقائياً</div><div class="sc-r"><span id="scanStep">نقرأ الصورة…</span><b id="scanSec">0</b></div><div class="sc-bar"><i id="scanBar"></i></div></div>
+        <div class="scan-card" id="scanCard" hidden><div class="sc-t">لا تكتب شي — نعبّي بياناتك من الصورة تلقائياً</div><div class="sc-r"><span id="scanStep">نقرأ الصورة…</span><b id="scanSec">0</b></div><div class="sc-bar"><i id="scanBar"></i></div></div>
         <div class="note" id="note"></div>
         <form id="form" class="loading" novalidate autocomplete="off"></form>
       </div>
@@ -429,13 +266,14 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
   <!-- ============ تم ============ -->
   <section class="screen" id="sDone">
     <div class="flow">
-      <div class="card done">
-        <div class="tick"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
-        <h2>وصل طلبك</h2>
-        <p>طلبك الحين عند فريق الموظفين، ويتم رفعه على منصة صحة في أقرب وقت.<br>احتفظ برقم الطلب للمتابعة مع الاستقبال.</p>
-        <div class="ref"><span id="refTxt"></span><button id="btnCopyRef">نسخ</button></div>
+      <div class="done">
+        <h2>وصلنا طلبك</h2>
+        <div class="who" id="doneWho"></div>
+        <div class="ref"><div><small>رقم الطلب</small><span id="refTxt"></span></div><button id="btnCopyRef" aria-label="نسخ رقم الطلب"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5V5.5A2.5 2.5 0 0 1 5.5 3h8A1.5 1.5 0 0 1 15 4.5V5"/></svg></button></div>
+        <p>احتفظ برقم الطلب للمتابعة مع الاستقبال.</p>
+        <ol class="path" id="donePath"><li class="ok"><i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></i><b>وصلنا طلبك</b><small id="doneAt"></small></li><li class="now"><i></i><b>الموظف يراجعه ويرفعه</b><small>الحين</small></li><li><i></i><b>توصلك في تطبيق صحتي</b><small>بعد اعتماد الطبيب</small></li></ol>
         <div id="doneWa"></div>
-        <div style="margin-top:18px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn btn-ghost" id="btnDoneTrack">تابع طلبك</button><button class="btn btn-ghost" id="btnNew">طلب جديد</button></div>
+        <div class="more2"><button id="btnDoneTrack">تابع طلبك</button><button id="btnNew">أرسل طلب ثاني</button></div>
       </div>
     </div>
   </section>
@@ -446,9 +284,9 @@ window.__sabaBootFail = function (ttl, msg) { clearTimeout(window.__sabaBoot); v
       <div class="flow-head">
         <div><h1>تعديل طلبك</h1><p id="fxSub">عدّل الخانات المطلوبة وأرسل</p></div>
       </div>
-      <div class="card">
+      <div>
         <div class="note" id="fxNote"></div>
-        <form id="fxForm" novalidate autocomplete="off" style="padding:18px"></form>
+        <form id="fxForm" novalidate autocomplete="off"></form>
       </div>
     </div>
   </section>
@@ -460,14 +298,14 @@ import { TYPES, typeName, DEMO, backend, matchDoctor, doctorById, compressImage,
 
 const $ = s => document.querySelector(s);
 const ICONS = {
-  sick: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4M12 12v6M9 15h6"/></svg>',
-  companion: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="7.5" r="3.2"/><circle cx="16.5" cy="9" r="2.6"/><path d="M2.5 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5M14.5 14.6c.6-.2 1.3-.3 2-.3 2.5 0 4.4 1.8 4.9 4.7"/></svg>',
-  attendance: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 14.5l2 2 4-4"/></svg>',
+  sick: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4M12 12v6M9 15h6"/></svg>',
+  companion: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="7.5" r="3.2"/><circle cx="16.5" cy="9" r="2.6"/><path d="M2.5 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5M14.5 14.6c.6-.2 1.3-.3 2-.3 2.5 0 4.4 1.8 4.9 4.7"/></svg>',
+  attendance: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 14.5l2 2 4-4"/></svg>',
 };
 const DESC = {
-  sick: "إجازة مرضية صادرة لك من طبيب العيادة",
-  companion: "إجازة لمرافق مريض (أب، أم، ابن…)",
-  attendance: "إثبات حضورك للعيادة في تاريخ الزيارة",
+  sick: "صادرة لك من طبيب العيادة",
+  companion: "لمرافق مريض: أب، أم، ابن…",
+  attendance: "إثبات زيارتك للعيادة",
 };
 const ARROW = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>';
 
@@ -521,13 +359,13 @@ const fixId = new URLSearchParams(location.search).get("fix");
 if (fixId && /^[A-Za-z0-9]{20}$/.test(fixId)) openFixPage(fixId);
 function fxEnd(title, msg, ok) {
   $("#fxNote").classList.remove("on");
-  $("#fxForm").innerHTML = `<div class="done" style="text-align:center;padding:10px 0 4px">
-    <div class="tick" style="${ok ? "" : "background:#FDECEC;color:#E5383B"}">${ok ? '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg>'}</div>
+  $("#fxForm").innerHTML = `<div class="done">
+    <div class="tick${ok ? "" : " bad"}">${ok ? '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg>'}</div>
     <h2>${title}</h2><p>${msg}</p></div>`;
 }
 async function openFixPage(id) {
   reset("sFix");
-  $("#fxForm").innerHTML = '<p style="text-align:center;color:var(--muted);padding:20px 0">جاري تحميل طلبك…</p>';
+  $("#fxForm").innerHTML = '<p style="color:var(--mut);padding:20px 0">جاري تحميل طلبك…</p>';
   await apiReady;
   let f = null; try { f = await api.getFix?.(id); } catch (e) { console.warn(e); }
   if (!f) return fxEnd("الرابط غير صحيح", "تأكد إنك فتحت الرابط كامل من رسالة الواتساب، أو كلّم استقبال الفرع.");
@@ -540,7 +378,7 @@ async function openFixPage(id) {
   const ctx = f.ctx && typeof f.ctx === "object" ? Object.entries(f.ctx).filter(([k, v]) => CTX[k] && v && !(f.fields || []).includes(k)) : [];
   $("#fxNote").innerHTML = (switched ? `<b>طلبك صار «${typeName(ftype)}» بدل «${typeName(f.type)}».</b> بياناتك موجودة عندنا، كمّل الناقص بس.<br>` : "")
     + `<b>${switched ? "المطلوب منك:" : "فريق الموظفين يحتاج تصحيح:"}</b> ${(f.fields || []).map(fixLabel).join("، ")}${f.note ? `<br>${clean(f.note)}` : ""}`
-    + (ctx.length ? `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #E8C98A;font-size:13.5px">${ctx.map(([k, v]) => `${CTX[k]}: <b>${clean(v)}</b>`).join("<br>")}</div>` : "");
+    + (ctx.length ? `<div class="ctx">${ctx.map(([k, v]) => `${CTX[k]}: <b>${clean(v)}</b>`).join("<br>")}</div>` : "");
   $("#fxNote").classList.add("on");
   const date = { mode: "numeric", ph: "اكتب أو اختر من التقويم", max: 10, date: true, ltr: true, err: "اكتب التاريخ بالشكل 25/10/2026 أو اختره من التقويم" };
   const idO = { req: true, mode: "numeric", max: 10, ltr: true, err: "رقم الهوية 10 أرقام ويبدأ بـ 1 أو 2" };
@@ -555,8 +393,8 @@ async function openFixPage(id) {
   const wantPhoto = (f.fields || []).includes("photo");
   let h = keys.map(k => F(k, OPT[k][0], OPT[k][1])).join("");
   if (wantPhoto) h += `<div class="f" data-k="photo"><span><i class="lb">صورة التقرير من جديد <b>*</b></i></span>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-ghost" id="fxCam">افتح الكاميرا</button><button type="button" class="btn btn-ghost" id="fxPick">اختر من الصور</button></div>
-      <img id="fxShot" alt="" style="display:none;margin-top:10px;max-height:220px;border-radius:12px;border:1px solid var(--line)">
+      <div class="fxb"><button type="button" class="btn" id="fxCam">افتح الكاميرا</button><button type="button" class="btn" id="fxPick">اختر من الصور</button></div>
+      <img id="fxShot" alt="" style="display:none">
       <input type="file" id="fxInCam" accept="image/*" capture="environment" hidden><input type="file" id="fxInPick" accept="image/*,application/pdf" hidden>
       <div class="err">صوّر التقرير كامل وواضح</div></div>`;
   h += `<label class="f"><span><i class="lb">ملاحظة لفريق الموظفين (اختياري)</i></span><input name="note" maxlength="250"></label>
@@ -732,7 +570,7 @@ async function onPhoto(file) {
   if (!useAI) { startUpload(); $("#form [name]")?.focus({ preventScroll: true }); return; }
   const upLater = setTimeout(startUpload, 9000);                     // القراءة طوّلت؟ نبدأ الرفع ما ننتظر
   const card = $("#scanCard"), tScan = performance.now();
-  card.hidden = false; card.className = "scan-card"; card.querySelector(".sc-t").textContent = "⏳ لا تكتب شي — نعبّي بياناتك من الصورة تلقائياً";
+  card.hidden = false; card.className = "scan-card"; card.querySelector(".sc-t").textContent = "لا تكتب شي — نعبّي بياناتك من الصورة تلقائياً";
   $("#scanStep").textContent = "نقرأ الصورة…"; $("#scanSec").textContent = "0"; $("#scanBar").style.width = "5%";
   const tick = setInterval(() => {
     const t = (performance.now() - tScan) / 1000;
@@ -781,7 +619,7 @@ async function onPhoto(file) {
     }
     fillFromAI(state.ai);
     if (switched) {
-      $("#note").innerHTML = `حوّلنا طلبك إلى «<b>${typeName(state.type)}</b>» لأن التقرير كذا. <button type="button" id="undoType" style="all:unset;cursor:pointer;color:#0082D4;font-weight:700;text-decoration:underline">لا، اختياري «${typeName(switched)}» صحيح</button>`;
+      $("#note").innerHTML = `حوّلنا طلبك إلى «<b>${typeName(state.type)}</b>» لأن التقرير كذا. <button type="button" id="undoType" class="undo">لا، اختياري «${typeName(switched)}» صحيح</button>`;
       $("#note").classList.add("on");
       $("#undoType").onclick = () => { setType(switched); renderForm(); resolveAiDates(state.ai, state.type); fillFromAI(state.ai); markCompanion(); $("#note").classList.remove("on"); };
     }
@@ -789,7 +627,7 @@ async function onPhoto(file) {
     state.notLeave = r?.document_kind === "other" || r?.quality === "not_document" || !leaveTitleOk(r?.doc_title);   // العنوان فوق لازم «إجازة مرضية» (أو مشهد)
     if (state.notLeave) {
       $("#note").innerHTML = `<b>هذي مو ورقة إجازة</b> (مثل وصفة العلاج أو التحاليل). صوّر <b>تقرير الإجازة المرضية</b> (أو المشهد) اللي عليه ختم الطبيب، من زر «إعادة التصوير».`;
-      $("#note").style.cssText = "background:#FDECEC;color:#B4232A"; $("#note").classList.add("on");
+      $("#note").style.cssText = "background:var(--rt);color:var(--red)"; $("#note").classList.add("on");
       setStatus("هذي مو ورقة إجازة — صوّر التقرير الصحيح", "warn");
       card.hidden = true; $("#status").hidden = false;
       return;
@@ -823,7 +661,7 @@ async function onPhoto(file) {
     const why = String(e?.code || "") + " " + String(e?.message || e || "").slice(0, 220);
     // (26/11) سبب الفشل ينحفظ مع الطلب — البوت يراقبه وينبّه لو القراءة وقفت
     state.scanInfo = ("✗ " + ((performance.now() - tScan) / 1000).toFixed(1) + "ث " + why.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim()).slice(0, 120);
-    let d = $("#aiErr"); if (!d) { d = document.createElement("div"); d.id = "aiErr"; d.style.cssText = "direction:ltr;text-align:left;font-size:11px;color:#8a9bb0;padding:4px 18px 0;word-break:break-all"; $("#status").after(d); }
+    let d = $("#aiErr"); if (!d) { d = document.createElement("div"); d.id = "aiErr"; $("#status").after(d); }
     d.textContent = why.trim();
   } finally {
     if (state.blob === myBlob) setLoading(false);
@@ -847,14 +685,14 @@ function updCompTitle() {
   const t = $("#compTitle"); if (!t) return;
   const need = !!$("#form .f.need");
   t.classList.toggle("need", need);
-  t.textContent = need ? "⚠️ الصورة فيها بيانات المريض بس — اكتب بيانات المرافق (صاحب الإجازة) بنفسك في الخانات الحمراء" : "بيانات المرافق (صاحب الإجازة)";
+  t.textContent = need ? "الصورة فيها بيانات المريض بس — اكتب بيانات المرافق (صاحب الإجازة) بنفسك في الخانات الحمراء" : "بيانات المرافق (صاحب الإجازة)";
 }
 function scanDone(kind) {
   const c = $("#scanCard"); c.hidden = false; c.className = "scan-card " + (kind === "ok" || kind === "comp" ? "done" : "warn");
-  const [t, s, b] = kind === "ok" ? ["✅ تم أخذ بياناتك من الصورة", "راجع الخانات تحت، وعدّل أي شي غلط، وبعدين اضغط «إرسال»", "✓"]
-    : kind === "comp" ? ["✅ تم سحب بيانات المريض من الصورة", "الرجاء إدخال بيانات المرافق في الخانات الحمراء تحت 👇", "✓"]
-    : kind === "part" ? ["⚠️ ما قدرنا نقرا الصورة كاملة", "عبّي الخانات الفاضية بنفسك، وراجع الباقي قبل الإرسال", "!"]
-    : ["⚠️ ما قدرنا نقرا الصورة", "عبّي بياناتك بنفسك كما هي في التقرير، وراجعها قبل الإرسال", "!"];
+  const [t, s, b] = kind === "ok" ? ["تم أخذ بياناتك من الصورة", "راجع الخانات تحت، وعدّل أي شي غلط، وبعدين اضغط «إرسال»", "✓"]
+    : kind === "comp" ? ["تم سحب بيانات المريض من الصورة", "الرجاء إدخال بيانات المرافق في الخانات الحمراء تحت", "✓"]
+    : kind === "part" ? ["ما قدرنا نقرا الصورة كاملة", "عبّي الخانات الفاضية بنفسك، وراجع الباقي قبل الإرسال", "!"]
+    : ["ما قدرنا نقرا الصورة", "عبّي بياناتك بنفسك كما هي في التقرير، وراجعها قبل الإرسال", "!"];
   c.querySelector(".sc-t").textContent = t; $("#scanStep").textContent = s; $("#scanSec").textContent = b; $("#scanBar").style.width = "100%";
 }
 function setLoading(on) { $("#form").classList.toggle("loading", on); $("#shot").classList.toggle("scanning", on); }
@@ -940,8 +778,8 @@ function showDateCheck() {
   const n = Math.round((tb - ta) / 864e5) + 1, en = fv("entryTime"), ex = fv("exitTime");
   const cell = (lbl, d, t) => `<div class="dc-d"><small>${lbl}</small><b>${d}</b><small>${dayTxt(t)}</small></div>`;
   const lk = datesLocked();
-  box.innerHTML = `<div class="dc"><div class="dc-t"><span>⚠ تأكد من ${att ? "تاريخ الحضور" : "تاريخ إجازتك"}</span>${lk ? '<button type="button" class="dc-e" id="dcEdit">✎ تعديل</button>' : ""}</div>
-    <div class="dc-r">${att ? cell("يوم الحضور", a, ta) : n === 1 ? cell("يوم الإجازة", a, ta) : cell("من", a, ta) + `<span class="dc-ar">←</span>` + cell("إلى", b, tb)}</div>
+  box.innerHTML = `<div class="dc"><div class="dc-t"><span>تأكد من ${att ? "تاريخ الحضور" : "تاريخ إجازتك"}</span>${lk ? '<button type="button" class="dc-e" id="dcEdit">تعديل</button>' : ""}</div>
+    <div class="dc-r">${att ? cell("يوم الحضور", a, ta) : n === 1 ? cell("يوم الإجازة", a, ta) : cell("من", a, ta) + cell("إلى", b, tb)}</div>
     ${att ? (en || ex ? `<div class="dc-n">من ${t12(en) || "؟"} إلى ${t12(ex) || "؟"}</div>` : "") : `<div class="dc-n">${nDays(n)}</div>`}
     <div class="dc-h">${lk ? "لو التاريخ ما يطابق اللي في التقرير، اضغط «تعديل» واكتب الصحيح." : "لو التاريخ غلط، عدّله من الخانات فوق."}</div></div>`;
 }
@@ -949,7 +787,7 @@ function openDateEdit() {
   const att = state.type === "attendance", a = att ? fv("visitDate") : fv("leaveStart"), b = att ? a : (fv("leaveEnd") || a);
   const n0 = Math.max(1, Math.round((dmyMs(b) - dmyMs(a)) / 864e5) + 1 || 1);
   state.editDate = true; state.editOrig = { a, b, t: fv("entryTime") };
-  $("#dateCheck").innerHTML = `<div class="dc"><div class="dc-t"><span>✎ اكتب التاريخ الصحيح من التقرير</span><button type="button" class="dc-e" id="dcCancel">إلغاء</button></div>
+  $("#dateCheck").innerHTML = `<div class="dc"><div class="dc-t"><span>اكتب التاريخ الصحيح من التقرير</span><button type="button" class="dc-e" id="dcCancel">إلغاء</button></div>
     <div class="dc-l">${att ? "يوم الحضور" : "يوم بداية الإجازة"}<div class="dc-in"><input id="edD1" inputmode="numeric" maxlength="10" placeholder="اكتب أو اختر من التقويم" value="${a}"></div></div>
     ${att ? `<label class="dc-l">وقت الدخول<input id="edT" type="time" value="${state.editOrig.t}"></label>`
       : `<div class="dc-l">عدد أيام الإجازة<div class="stp"><button type="button" data-st="1" aria-label="زيادة">+</button><b id="edN" data-n="${n0}">${nDays(n0)}</b><button type="button" data-st="-1" aria-label="نقص">−</button></div></div><div class="dc-end" id="edEnd"></div>`}
@@ -994,7 +832,7 @@ function lockDates() {
     const c = i.cloneNode(true); c.readOnly = true; c.tabIndex = -1; c.removeAttribute("required");   // نسخة بدون التقويم والكتابة
     i.replaceWith(c);
     const f = c.closest(".f"); f.classList.add("lock"); f.classList.remove("bad");
-    const em = f.querySelector("span em"); if (em) em.textContent = "🔒 من التقرير";
+    const em = f.querySelector("span em"); if (em) em.textContent = "من التقرير";
     f.querySelector(".dp")?.remove();                                                   // زر التقويم
   }
 }
@@ -1085,7 +923,8 @@ $("#form").addEventListener("submit", async e => {
     // لو قواعد قاعدة البيانات لسا ما تحدّثت (ما تعرف dateFlag) → نرسل بدونه بدل ما يفشل الطلب
     await withRetry(() => create(true).catch(e => { if ((flag || state.scanInfo || fx || state.type === "attendance") && e?.code === "permission-denied") return create(false); throw e; }));
     clearTimeout(slow);
-    $("#refTxt").textContent = ref;
+    $("#refTxt").textContent = ref; $("#doneWho").textContent = `${clean(fd.patientName)} · ${typeName(state.type)}`;
+    $("#doneAt").textContent = new Date().toLocaleTimeString("ar-SA-u-nu-latn", { timeZone: "Asia/Riyadh", hour: "numeric", minute: "2-digit" });
     rememberMe(latinDigits(fd.idNumber), normPhone(fd.phone));
     setDone(false); reset("sDone"); showDoneRate();
   } catch (err) {
@@ -1105,7 +944,7 @@ const WA_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentCo
 let botWaP = null;
 // (19/12) أنس: بدون استفسارات واتساب من صفحة المراجع — انشال زر «استفسر واتساب» من «وصل طلبك» ومن «حالة طلبي» (البوت يرسل طلب التعديل بس). وما عاد نقرأ رقم البوت (قراءة أقل لكل مراجع).
 const botWa = async () => "";
-const RATE_URL = "https://g.page/r/Cej5BJ0-5tIVEBM/review", RATE_TXT = "الإجازة علينا… والنجوم عليك ⭐😉";
+const RATE_URL = "https://g.page/r/Cej5BJ0-5tIVEBM/review", RATE_TXT = "الإجازة علينا… والنجوم عليك", STAR_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 2.8 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.6l-5.8 3.1 1.1-6.5L2.6 9.6l6.5-.9z"/></svg>';
 const waLink = (wa, ref) => `https://wa.me/${wa}?text=${encodeURIComponent(`السلام عليكم، أبي أستفسر عن إجازتي\nرقم الطلب: ${ref}`)}`;
 const LS_ME = "saba_me";
 const rememberMe = (id, phone) => { try { localStorage.setItem(LS_ME, JSON.stringify({ id, phone })); } catch {} };
@@ -1145,14 +984,14 @@ $("#trForm").addEventListener("submit", async e => {
     $("#trRes").innerHTML = list.map(x => {
       const dates = x.type === "attendance" ? (x.visitDate || x.leaveStart) : [x.leaveStart, x.leaveEnd].filter(Boolean).join(" ← ");
       let st, cls, extra = "";
-      if (x.state === "done") { st = "✅ تم الرفع على منصة صحة"; cls = "ok"; extra = `تقدر تشوفها من تطبيق <b>صحتي</b> ← الإجازات المرضية. إذا ما ظهرت لك للحين، تكون بانتظار اعتماد الطبيب.`; }
-      else if (x.state === "held" && x.fix) { st = "✏️ يحتاج تعديل بسيط منك"; cls = "fix"; extra = "فريق الموظفين يحتاج تصحيح بعض البيانات قبل الرفع."; }
-      else if (x.state === "held") { st = "⏳ قيد المراجعة"; cls = "wait"; extra = "فريق الموظفين يراجع طلبك."; }
-      else { st = "⏳ بالانتظار"; cls = "wait"; extra = "وصلنا طلبك، وبيرفعه فريق الموظفين على منصة صحة."; }
+      if (x.state === "done") { st = "تم الرفع على منصة صحة"; cls = "ok"; extra = `تقدر تشوفها من تطبيق <b>صحتي</b> ← الإجازات المرضية. إذا ما ظهرت لك للحين، تكون بانتظار اعتماد الطبيب.`; }
+      else if (x.state === "held" && x.fix) { st = "يحتاج تعديل بسيط منك"; cls = "fix"; extra = "فريق الموظفين يحتاج تصحيح بعض البيانات قبل الرفع."; }
+      else if (x.state === "held") { st = "قيد المراجعة"; cls = "wait"; extra = "فريق الموظفين يراجع طلبك."; }
+      else { st = "بالانتظار"; cls = "wait"; extra = "وصلنا طلبك، وبيرفعه فريق الموظفين على منصة صحة."; }
       const rate = x.state === "done" && !rated; if (rate) rated = true;
       const acts = [
-        rate ? `<a href="${RATE_URL}" target="_blank" rel="noopener" style="background:#FBBC04;color:#0B2B47;font-weight:700">⭐ قيّمنا على قوقل</a>` : "",
-        x.state === "held" && x.fix ? `<a class="btn-primary" style="background:var(--blue);color:#fff" href="./?fix=${encodeURIComponent(x.fix)}">عدّل طلبك الحين</a>` : "",
+        rate ? `<a href="${RATE_URL}" target="_blank" rel="noopener" class="rate-btn">${STAR_ICON}قيّمنا على قوقل</a>` : "",
+        x.state === "held" && x.fix ? `<a class="btn btn-primary" href="./?fix=${encodeURIComponent(x.fix)}">عدّل طلبك الحين</a>` : "",
         wa && x.ref ? `<a href="${waLink(wa, x.ref)}" target="_blank" rel="noopener" style="background:#25D366;color:#fff">${WA_ICON} استفسر واتساب</a>` : "",
       ].join("");
       return `<div class="tr-item"><div class="st ${cls}">${st}</div>
@@ -1168,13 +1007,13 @@ $("#trForm").addEventListener("submit", async e => {
 if (new URLSearchParams(location.search).has("track")) openTrack(true);
 
 // (19/12) زر التقييم (طلب أنس): رابط واحد لكل الفروع — يطلع في «وصل طلبك» وفي «حالة طلبي» لما تنرفع الإجازة. (زر «استفسر واتساب» انشال)
-function showDoneRate() { $("#doneWa").innerHTML = `<div class="rate"><p>${RATE_TXT}</p><a class="rate-btn" href="${RATE_URL}" target="_blank" rel="noopener">⭐ قيّمنا على قوقل</a></div>`; }
+function showDoneRate() { $("#doneWa").innerHTML = `<div class="rate"><p>${RATE_TXT}</p><a class="rate-btn" href="${RATE_URL}" target="_blank" rel="noopener">${STAR_ICON}قيّمنا على قوقل</a></div>`; }
 const DONE_TXT = { h: $("#sDone h2").textContent, p: $("#sDone p").innerHTML };
 function setDone(dup) {
   $("#doneWa").innerHTML = "";
   $("#sDone h2").textContent = dup ? "طلبك وصلنا من قبل" : DONE_TXT.h;
   $("#sDone p").innerHTML = dup ? "نفس هذا الطلب (نفس الهوية وتواريخ الإجازة) أرسلته قبل، وهو عند فريق الموظفين.<br>ما تحتاج ترسله مرة ثانية. إذا عندك استفسار كلّم استقبال الفرع." : DONE_TXT.p;
-  $("#sDone .ref").style.display = dup ? "none" : "";
+  for (const q of [".ref", ".path", ".who"]) $("#sDone " + q).style.display = dup ? "none" : "";
 }
 function showDuplicate() { setDone(true); reset("sDone"); }
 $("#btnNew").onclick = () => { state.type = null; state.blob = null; setDone(false); reset("sHome"); };

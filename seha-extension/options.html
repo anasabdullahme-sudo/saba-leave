@@ -4,28 +4,29 @@
 <meta charset="utf-8">
 <title>إعدادات الأداة</title>
 <style>
-  /* (1.17.0) الشكل الجديد (أزرق سابا فاتح) */
-@font-face{font-family:"Tajawal";font-weight:400;font-style:normal;font-display:swap;src:url(fonts/tajawal-arabic-400.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
-@font-face{font-family:"Tajawal";font-weight:400;font-style:normal;font-display:swap;src:url(fonts/tajawal-latin-400.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215}
-@font-face{font-family:"Tajawal";font-weight:500;font-style:normal;font-display:swap;src:url(fonts/tajawal-arabic-500.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
-@font-face{font-family:"Tajawal";font-weight:500;font-style:normal;font-display:swap;src:url(fonts/tajawal-latin-500.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215}
-@font-face{font-family:"Tajawal";font-weight:700;font-style:normal;font-display:swap;src:url(fonts/tajawal-arabic-700.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
-@font-face{font-family:"Tajawal";font-weight:700;font-style:normal;font-display:swap;src:url(fonts/tajawal-latin-700.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215}
-  html { background: #F3F7FC; }
-  body { font-family: "Tajawal", system-ui, "Segoe UI", Tahoma, sans-serif; margin: 48px auto; max-width: 520px; padding: 22px; color: #0E1B2E; background: #fff; border: 1px solid #DCE4EE; border-radius: 16px; }   /* (1.15.0) تنفتح في تبويب — النافذة الصغيرة كانت ترمش */
-  h1 { font-size: 17px; font-weight: 700; margin: 0 0 8px; }
-  p { font-size: 13px; color: #51627A; margin: 0 0 14px; line-height: 1.8; }
-  label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
-  input { width: 100%; box-sizing: border-box; padding: 9px 10px; font-size: 14px; border: 1px solid #DCE4EE; border-radius: 10px; direction: ltr; }
-  input:focus { outline: 3px solid #CFE5FF; outline-offset: 1px; }
-  .row { display: flex; gap: 8px; margin-top: 12px; }
-  button { padding: 9px 16px; font: 700 13px inherit; font-family: inherit; border-radius: 10px; border: 1px solid #DCE4EE; background: #fff; color: #0E1B2E; cursor: pointer; }
-  button.main { background: #0A6FD6; color: #fff; }
-  #st { margin-top: 14px; font-size: 13px; padding: 9px 11px; border-radius: 10px; background: #E1EEFF; color: #0E1B2E; line-height: 1.7; }
+/* (1.19.0) الشكل «ناصع» */
+@font-face{font-family:"IBM Plex Sans Arabic";font-weight:400;font-style:normal;font-display:swap;src:url(fonts/plex-arabic-400.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
+@font-face{font-family:"IBM Plex Sans Arabic";font-weight:400;font-style:normal;font-display:swap;src:url(fonts/plex-latin-400.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215}
+@font-face{font-family:"IBM Plex Sans Arabic";font-weight:500;font-style:normal;font-display:swap;src:url(fonts/plex-arabic-500.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
+@font-face{font-family:"IBM Plex Sans Arabic";font-weight:500;font-style:normal;font-display:swap;src:url(fonts/plex-latin-500.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215}
+@font-face{font-family:"IBM Plex Sans Arabic";font-weight:600;font-style:normal;font-display:swap;src:url(fonts/plex-arabic-600.woff2) format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
+@font-face{font-family:"IBM Plex Sans Arabic";font-weight:600;font-style:normal;font-display:swap;src:url(fonts/plex-latin-600.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215}
+  html{color-scheme:light;--bg:#FFFFFF;--table:#E7ECF1;--ink:#0C1A2B;--mut:#55657A;--mut2:#41566F;--line:#E4E9EF;--edge:#CBD4DE;--faint:#728092;--fill:#0A63CE;--fill2:#0955B2;--acc:#0A63CE;--acc2:#0A56B4;--tint:#EDF4FD;--hov:#F5F8FB;--ok:#0B7048;--okt:#E4F4EC;--dot:#12A06A;--warn:#A34A00;--wt:#FDF1E3;--red:#B42318;--rt:#FCEBE9;--dang:#B42318;--gone:#E6EBF1;--step:#B9C5D2;--paper:none;background:var(--bg)} html[data-mode=dark]{color-scheme:dark;--bg:#11171E;--table:#080B0F;--ink:#E9EFF5;--mut:#9CAAB9;--mut2:#B3C0CD;--line:#26303B;--edge:#3E4B5A;--faint:#8494A5;--fill:#1C6BD6;--fill2:#2E7BE4;--acc:#72B3FF;--acc2:#8AC1FF;--tint:#182A40;--hov:#18212B;--ok:#62CF9C;--okt:#143227;--dot:#33C28A;--warn:#F3AB6B;--wt:#33230F;--red:#FF9C92;--rt:#3B1C1A;--dang:#C73A2E;--gone:#212B35;--step:#4A596A;--paper:brightness(.92)}
+  body { font-family: "IBM Plex Sans Arabic", system-ui, "Segoe UI", Tahoma, sans-serif; margin: 64px auto; max-width: 520px; padding: 0 22px; color: var(--ink); }   /* (1.15.0) تنفتح في تبويب — النافذة الصغيرة كانت ترمش */
+  h1 { font-size: 26px; font-weight: 600; line-height: 1.45; margin: 0 0 10px; }
+  p { font-size: 15px; color: var(--mut); margin: 0 0 22px; line-height: 1.8; }
+  label { display: block; font-size: 15px; font-weight: 500; margin-bottom: 6px; }
+  input { width: 100%; box-sizing: border-box; height: 50px; padding: 0 14px; font: inherit; border: 0; box-shadow: inset 0 0 0 1px var(--edge); border-radius: 12px; background: var(--bg); color: var(--ink); direction: ltr; outline: 0; }
+  input:focus { box-shadow: inset 0 0 0 2px var(--acc); }
+  .row { display: flex; gap: 8px; margin-top: 14px; }
+  button { height: 48px; padding: 0 20px; font: 500 15px inherit; font-family: inherit; border-radius: 12px; border: 0; box-shadow: inset 0 0 0 1px var(--edge); background: none; color: var(--ink); cursor: pointer; }
+  button:hover { background: var(--hov); }
+  button.main { background: var(--fill); color: #fff; box-shadow: none; font-weight: 600; }
+  #st { margin-top: 18px; font-size: 15px; padding: 12px 16px; border-radius: 12px; background: var(--tint); line-height: 1.7; }
 </style>
 </head>
 <body>
-  <h1>🏠 خط صحة مع البوت (كمبيوتر البيت فقط)</h1>
+  <h1>خط صحة مع البوت (كمبيوتر البيت فقط)</h1>
   <p>حط هنا نفس كلمة السر اللي في Railway باسم <b>SEHA_LINK_KEY</b>. الجهاز اللي فيه الكلمة يستقبل طلبات «تأكد من الإجازة في صحة» من البوت مباشرة بدون Firebase.<br>
      خلي تبويب صحة مفتوح ومسجّل دخول. أجهزة العيادة ما تحتاج شي هنا.</p>
   <label for="k">كلمة السر</label>
@@ -35,6 +36,7 @@
     <button id="clear">مسح (إيقاف على هالجهاز)</button>
   </div>
   <div id="st">…</div>
+  <script src="font.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

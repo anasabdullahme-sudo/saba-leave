@@ -1,0 +1,16 @@
+/* (23/12) الشكل «ناصع»: كل الألوان هنا بالوضعين. html[data-mode] يحطه theme.js قبل ما ترسم الصفحة */
+:root,[data-mode=light]{color-scheme:light;
+  --bg:#FFFFFF;--table:#E7ECF1;--ink:#0C1A2B;--mut:#55657A;--mut2:#41566F;--line:#E4E9EF;--edge:#CBD4DE;--faint:#728092;
+  --fill:#0A63CE;--fill2:#0955B2;--acc:#0A63CE;--acc2:#0A56B4;--tint:#EDF4FD;--hov:#F5F8FB;
+  --ok:#0B7048;--okt:#E4F4EC;--dot:#12A06A;--warn:#A34A00;--wt:#FDF1E3;--red:#B42318;--rt:#FCEBE9;--dang:#B42318;
+  --past:#BCD6F5;--gone:#E6EBF1;--fut:#9DB4CE;--step:#B9C5D2;--paper:none;--ov:rgba(12,26,43,.42);--pop:0 24px 60px -18px rgba(12,26,43,.35)}
+[data-mode=dark]{color-scheme:dark;
+  --bg:#11171E;--table:#080B0F;--ink:#E9EFF5;--mut:#9CAAB9;--mut2:#B3C0CD;--line:#26303B;--edge:#3E4B5A;--faint:#8494A5;
+  --fill:#1C6BD6;--fill2:#2E7BE4;--acc:#72B3FF;--acc2:#8AC1FF;--tint:#182A40;--hov:#18212B;
+  --ok:#62CF9C;--okt:#143227;--dot:#33C28A;--warn:#F3AB6B;--wt:#33230F;--red:#FF9C92;--rt:#3B1C1A;--dang:#C73A2E;
+  --past:#2A4A70;--gone:#212B35;--fut:#566E88;--step:#4A596A;--paper:brightness(.92);--ov:rgba(0,0,0,.6);--pop:0 24px 60px -12px rgba(0,0,0,.7)}
+/* أسماء قديمة يستخدمها الكود اللي يرسم داخل الصفحات */
+:root{--navy:var(--ink);--blue:var(--acc);--sky:var(--acc);--sky-2:var(--edge);--ice:var(--tint);--ice-2:var(--tint);--muted:var(--mut);--white:var(--bg);--amber:var(--warn);--hair:var(--line);--fg:var(--ink)}
+.ib{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--ink);background:none;border:0;padding:0;cursor:pointer}
+.ib:hover{background:var(--hov)}
+[data-mode=light] .i-sun,html:not([data-mode]) .i-sun,[data-mode=dark] .i-moon{display:none!important}

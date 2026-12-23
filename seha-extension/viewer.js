@@ -71,3 +71,4 @@ chrome.storage.local.get(["sabaReqImg", "sabaReq"], ({ sabaReqImg: x, sabaReq: r
   });
   addEventListener("resize", () => { if (im.naturalWidth) layout(); });
 });
+globalThis.sabaMode?.(document.documentElement);   // (1.19.0) نفس وضع الأداة (فاتح/غامق)

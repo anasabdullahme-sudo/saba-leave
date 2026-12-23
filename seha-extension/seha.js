@@ -675,110 +675,119 @@
   try { new ResizeObserver(() => alertArea && dodge()).observe(host); } catch {}
   root.innerHTML = `
   <style>
-    /* (1.18.0) الشكل «ترتيب ج بألوان أ»: رأس كحلي، بطاقات بيضاء ناعمة، أزرق #0A6FD6، خط Tajawal والعناوين El Messiri (من ملفات الأداة) */
+    /* (1.19.0) الشكل «ناصع»: أبيض وخطوط رفيعة وأزرق #0A63CE، وزر القمر/الشمس يقلب الأداة غامق (تحفظه في هالجهاز). خط IBM Plex Sans Arabic من ملفات الأداة */
     :host{all:initial}
     [hidden]{display:none!important}                          /* الفوتر الفاضي ما يطلع كشريط أبيض تحت قائمة الطلبات */
-    *{box-sizing:border-box;font-family:"Tajawal","Segoe UI",Tahoma,sans-serif}
-    .p{direction:rtl;width:360px;max-height:calc(100vh - 130px);display:flex;flex-direction:column;background:linear-gradient(180deg,#E6F0FB 0%,#EEF4FA 40%,#E9F5F3 100%);color:#0E1B2E;border:1px solid rgba(255,255,255,.9);border-radius:22px;box-shadow:0 24px 60px -18px rgba(14,27,46,.55),0 2px 6px rgba(14,27,46,.12);overflow:hidden}
-    .h{display:flex;align-items:center;gap:9px;padding:12px 14px;background:linear-gradient(180deg,#152C50 0%,#0E1B2E 100%);color:#fff;border-bottom:0;cursor:grab;user-select:none;touch-action:none}
+    *{box-sizing:border-box;font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif}
+    .k0{color-scheme:light;--bg:#FFFFFF;--table:#E7ECF1;--ink:#0C1A2B;--mut:#55657A;--mut2:#41566F;--line:#E4E9EF;--edge:#CBD4DE;--faint:#728092;--fill:#0A63CE;--fill2:#0955B2;--acc:#0A63CE;--acc2:#0A56B4;--tint:#EDF4FD;--hov:#F5F8FB;--ok:#0B7048;--okt:#E4F4EC;--dot:#12A06A;--warn:#A34A00;--wt:#FDF1E3;--red:#B42318;--rt:#FCEBE9;--dang:#B42318;--gone:#E6EBF1;--step:#B9C5D2;--paper:none}
+    .k0[data-mode=dark]{color-scheme:dark;--bg:#11171E;--table:#080B0F;--ink:#E9EFF5;--mut:#9CAAB9;--mut2:#B3C0CD;--line:#26303B;--edge:#3E4B5A;--faint:#8494A5;--fill:#1C6BD6;--fill2:#2E7BE4;--acc:#72B3FF;--acc2:#8AC1FF;--tint:#182A40;--hov:#18212B;--ok:#62CF9C;--okt:#143227;--dot:#33C28A;--warn:#F3AB6B;--wt:#33230F;--red:#FF9C92;--rt:#3B1C1A;--dang:#C73A2E;--gone:#212B35;--step:#4A596A;--paper:brightness(.92)}
+    .p{direction:rtl;width:360px;max-height:calc(100vh - 130px);display:flex;flex-direction:column;background:var(--bg);color:var(--ink);border-radius:16px;box-shadow:0 0 0 1px var(--edge),0 26px 60px -18px rgba(8,18,32,.5);overflow:hidden;line-height:1.5}
+    .h{display:flex;align-items:center;gap:8px;min-height:58px;padding:7px 8px 7px 6px;border-bottom:1px solid var(--line);cursor:grab;user-select:none;touch-action:none}
     .h.drag{cursor:grabbing}
-    .h .grip{opacity:.5;font-size:13px;letter-spacing:-2px}
-    .h .logo{flex:none;display:block}
-    .h b{font-family:"El Messiri","Tajawal","Segoe UI",sans-serif;font-size:16px;font-weight:600;flex:1 0 auto;display:flex;flex-direction:column;line-height:1.35;white-space:nowrap}
-    .h b *{font-family:inherit}
-    .h .ver{font-family:"Tajawal","Segoe UI",sans-serif;font-size:11px;font-weight:400;color:rgba(255,255,255,.68)}
-    .h .hacc{flex:0 1 auto;min-width:0;max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;border:1px solid rgba(94,176,255,.6);color:#DCEBFF;border-radius:999px;font-size:12px;font-weight:500;padding:3px 10px}
-    .p.min .ver,.p.min .hacc{display:none}
-    .h button{all:unset;cursor:pointer;color:#fff;font-size:18px;line-height:1;padding:0 6px}
-    .b{padding:12px;overflow:auto;display:grid;gap:10px}
-    .ft{display:grid;gap:8px;padding:10px 12px 12px;border-top:1px solid rgba(14,27,46,.08);background:rgba(255,255,255,.55)}
-    #nextBox{display:grid;gap:6px}
-    .nxl{display:grid;gap:6px}
+    .h .grip{color:var(--faint);display:grid;margin-inline-end:-4px}
+    .h .logo{flex:none;display:block}.h .logo g{fill:var(--acc)}.h .logo circle{fill:var(--bg)}
+    .h b{font-size:15.5px;font-weight:600;flex:1 0 auto;display:flex;flex-direction:column;line-height:1.35;white-space:nowrap}
+    .h .ver{font-size:12.5px;font-weight:400;color:var(--mut)}
+    .h .hacc{flex:0 1 auto;min-width:0;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ok);font-size:13px;font-weight:500}
+    .p.min .ver,.p.min .hacc,.p.min #flip{display:none}
+    .h button{all:unset;cursor:pointer;flex:none;width:32px;height:38px;border-radius:9px;display:grid;place-items:center;color:var(--ink);font-size:19px;line-height:1}
+    .h button:hover{background:var(--hov)}.h button:focus-visible{outline:2px solid var(--acc)}
+    .k0:not([data-mode=dark]) .i-sun,.k0[data-mode=dark] .i-moon{display:none}
+    .b{padding:14px 18px 10px;overflow:auto;display:grid;gap:10px;scrollbar-width:thin}
+    .ft{display:grid;gap:4px;padding:4px 18px 10px}
+    #nextBox{display:grid;margin-top:6px}
+    .nxl{display:grid}
     @media (max-height:899px){.nxl .qi:nth-child(n+2){display:none}}
     @media (max-height:759px){#nextBox{display:none}}
-    .qi.nx{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-height:42px;padding:5px 14px;cursor:default}
-    .qi.nx:hover{border-color:transparent}
-    .qi.nx b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+    .qi.nx{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-height:42px;padding:5px 0;cursor:default}
+    .qi.nx:hover{background:none}
+    .qi.nx b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .qi.nx .lkb{margin:0}
     .min .ft{display:none}
-    .links{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px}
-    .lnk{all:unset;cursor:pointer;color:#0A5FB8;font-weight:500}
-    .lnk:hover{text-decoration:underline}
-    .card .lnk{font-size:13px}
-    .fxbox{border:1px solid rgba(14,27,46,.1);background:#fff;border-radius:16px;padding:12px;display:grid;gap:8px;box-shadow:0 6px 16px rgba(28,58,104,.08)}
+    .links{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 12px;font-size:14px}
+    .lnk{all:unset;cursor:pointer;color:var(--acc);font-weight:500;min-height:30px;display:inline-flex;align-items:center}
+    .lnk:hover{text-decoration:underline;text-underline-offset:4px}.lnk:focus-visible{outline:2px solid var(--acc);border-radius:5px}
+    .acc .lnk{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+    .fxbox{border-radius:14px;padding:14px;display:grid;gap:9px;background:var(--hov)}
     .fxbox .chips{display:flex;flex-wrap:wrap;gap:6px}
-    .fxbox label{display:inline-flex;align-items:center;gap:4px;font-size:13px;border:1px solid #DCE4EE;background:#fff;border-radius:999px;padding:4px 10px;cursor:pointer}
-    .fxbox textarea{border-style:solid;border-color:#DCE4EE;min-height:38px}
+    .fxbox label{display:inline-flex;align-items:center;gap:6px;min-height:34px;font-size:13.5px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--edge);border-radius:9px;padding:0 10px;cursor:pointer}
+    .fxbox label:has(input:checked){background:var(--tint);color:var(--acc2);box-shadow:inset 0 0 0 1.5px var(--acc)}
+    .fxbox textarea{border:0;box-shadow:inset 0 0 0 1px var(--edge);min-height:42px}
+    input[type=checkbox],input[type=radio]{accent-color:var(--fill);width:17px;height:17px;margin:0}
     details.data summary{display:none}                       /* البيانات ظاهرة دايماً داخل البطاقة */
-    .card{background:#fff;border:1px solid rgba(255,255,255,.95);border-radius:18px;padding:14px 16px 10px;display:grid;gap:8px;box-shadow:0 10px 26px rgba(28,58,104,.12)}
+    .card{display:grid;gap:8px}
     .ch{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
     .chn{min-width:0}
-    .chip{flex:none;background:#E1EEFF;color:#0A5FB8;border-radius:999px;font-size:12px;font-weight:700;padding:4px 11px;white-space:nowrap}
+    .chip{flex:none;background:var(--tint);color:var(--acc2);border-radius:8px;font-size:13px;font-weight:500;padding:3px 9px;white-space:nowrap;margin-top:4px}
     .card.withimg{display:flex;gap:10px;align-items:flex-start}
-    .thumb{all:unset;display:none!important;cursor:pointer;flex:none;width:52px;height:68px;border:1px solid #DCE4EE;border-radius:8px;overflow:hidden;background:#E1EEFF;position:relative;display:grid;place-items:center}
-    .thumb img{width:100%;height:100%;object-fit:cover}
-    .thumb .pdf{font-weight:700;color:#B4232A;font-size:13px}
-    .thumb i{position:absolute;bottom:2px;left:2px;font-style:normal;font-size:12px;background:#fff;border-radius:6px;padding:0 3px}
-    .nm{font-family:"El Messiri","Tajawal","Segoe UI",sans-serif;font-weight:700;font-size:19px;line-height:1.45;overflow-wrap:anywhere;display:flex;align-items:center;gap:6px}
-    .nm span{font-family:inherit}
-    .nm .s{flex:none;width:7px;height:7px;border-radius:50%;background:#C5CEDA}.nm .s.ok{background:#1DB67C}.nm .s.check{background:#E0A020}
-    .nm .cp,.meta .cp{flex:none;width:22px;height:22px}
-    .meta{font-size:12.5px;color:#51627A;margin-top:1px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}
+    .thumb{all:unset;display:none!important}
+    .nm{font-weight:600;font-size:22px;line-height:1.45;overflow-wrap:anywhere;display:flex;align-items:center;gap:6px}
+    .nm .s{flex:none;width:8px;height:8px;border-radius:50%;background:var(--step)}.nm .s.ok{background:var(--dot)}.nm .s.check{background:#E08A12}
+    .nm .cp,.meta .cp{flex:none;width:26px;height:26px}
+    .meta{font-size:14px;color:var(--mut);display:flex;flex-wrap:wrap;align-items:center;gap:0 5px}
     .meta .ltr{direction:ltr}
-    .acc{font-size:13px;font-weight:500;padding:7px 11px;border-radius:12px;line-height:1.7}
-    .acc.ok{background:#E1EEFF;color:#0A5FB8}
-    .acc.wrong{background:#FDECEC;color:#B4232A;font-weight:700}
-    .acc.picker,.acc.unknown{background:#E1EEFF;color:#0E1B2E}
+    .acc{font-size:14px;font-weight:500;padding:9px 13px;border-radius:12px;line-height:1.7;background:var(--tint);color:var(--ink)}
+    .acc.ok{color:var(--acc2)}
+    .acc.wrong{background:var(--rt);color:var(--red);font-weight:600}
+    .acc.wrong.w{background:var(--wt);color:var(--warn)}
     .row{display:flex;gap:8px}
-    .btn{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 0;min-width:0;text-align:center;height:44px;line-height:44px;border-radius:13px;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .pri{background:linear-gradient(180deg,#1570DC 0%,#0A57B5 100%);color:#fff;box-shadow:0 8px 16px rgba(10,111,214,.28),inset 0 1px 0 rgba(255,255,255,.3)}
-    .sec{background:#fff;color:#0E1B2E;font-weight:500;box-shadow:inset 0 0 0 1px rgba(14,27,46,.12),0 1px 2px rgba(28,58,104,.06)}
-    .ok2{background:rgba(29,182,124,.14);color:#0E6E4D;box-shadow:inset 0 0 0 1px rgba(14,122,85,.25)}
-    #done{height:46px;line-height:46px;font-size:15.5px;font-weight:700}
-    .btn.fx{background:#fff;color:#0E1B2E;font-weight:500;box-shadow:inset 0 0 0 1px rgba(14,27,46,.12),0 1px 2px rgba(28,58,104,.06)}
-    .fxbox .btn.fx{background:linear-gradient(180deg,#1570DC 0%,#0A57B5 100%);color:#fff;font-weight:700;box-shadow:0 8px 16px rgba(10,111,214,.28)}
-    .gate{font-size:13.5px;font-weight:500;line-height:1.7;padding:9px 12px;border-radius:12px;background:#FEF3C7;color:#78350F}
-    .btn:focus-visible{outline:3px solid rgba(10,111,214,.45);outline-offset:2px}
-    .tg{display:flex;align-items:center;gap:8px;font-size:12.5px;color:#51627A}
-    .fl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
-    .f{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"s k cp" "v v cp";align-items:center;gap:0 5px;font-size:13px;padding:6px 0 5px;border-bottom:1px solid rgba(14,27,46,.08)}
+    .btn{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 0;min-width:0;text-align:center;height:46px;line-height:46px;border-radius:12px;font-weight:500;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);box-shadow:inset 0 0 0 1px var(--edge)}
+    .btn:hover{background:var(--hov)}
+    .pri,.fxbox .btn.fx{background:var(--fill);color:#fff;font-weight:600;box-shadow:none}.pri:hover,.fxbox .btn.fx:hover{background:var(--fill2)}
+    .pri.w{background:var(--warn);color:var(--bg)}.pri.w:hover{background:var(--warn);filter:brightness(1.08)}
+    .ok2{background:var(--okt);color:var(--ok);box-shadow:none}.ok2:hover{background:var(--okt);filter:brightness(.97)}
+    #done{height:50px;line-height:50px;font-size:17px;font-weight:600}
+    .gate{font-size:14px;font-weight:500;line-height:1.7;padding:9px 13px;border-radius:12px;background:var(--wt);color:var(--warn)}
+    .btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+    .tg{display:flex;align-items:center;gap:8px;min-height:34px;color:var(--ink);cursor:pointer}
+    .fl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;border-top:1px solid var(--line)}
+    .f{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"s k k" "v v cp";align-items:center;gap:0 6px;padding:7px 0 5px;border-bottom:1px solid var(--line)}
     .f.wide{grid-column:1/-1}
-    .f .k{grid-area:k;color:#51627A;font-size:12px}
-    .f .v{grid-area:v;font-weight:700;font-size:15px;overflow-wrap:anywhere;line-height:1.45}                       /* (1.15.0) الاسم الطويل (الطبيب) يطلع كامل على سطرين */
+    .f .k{grid-area:k;color:var(--mut);font-size:13px}
+    .f .v{grid-area:v;font-weight:600;font-size:16px;overflow-wrap:anywhere;line-height:1.45;font-variant-numeric:tabular-nums}                       /* (1.15.0) الاسم الطويل (الطبيب) يطلع كامل على سطرين */
     .f .v.ltr{direction:ltr;text-align:right}
-    .f .s{grid-area:s;width:7px;height:7px;border-radius:50%;background:#C5CEDA}
-    .f .s.ok{background:#1DB67C}.f .s.check{background:#E0A020}
-    .cp{all:unset;grid-area:cp;cursor:pointer;width:24px;height:24px;border-radius:8px;display:grid;place-items:center;color:#51627A;background:#EEF3F9;opacity:.7}
-    .cp:hover,.cp:focus-visible{background:#CFE5FF;color:#0E1B2E;opacity:1}
-    .rep{display:flex;align-items:center;justify-content:center;gap:8px;height:44px;line-height:1}
-    .rep svg{flex:none;color:#0A6FD6}
-    .empty{font-size:14px;color:#51627A;line-height:1.8}
-    textarea{width:100%;min-height:44px;border:1px dashed #0A6FD6;border-radius:12px;padding:8px;font-size:13px;resize:none;direction:rtl}
-    input.psl{all:unset;box-sizing:border-box;width:100%;height:40px;border:1px solid #DCE4EE;border-radius:12px;background:#fff;padding:0 10px;direction:ltr;text-align:right;font-size:14px;font-family:inherit}
-    input.psl:focus{border-color:#0A6FD6}
-    .lbl{font-size:13px;color:#51627A;margin-bottom:4px}
+    .f .s{grid-area:s;width:7px;height:7px;border-radius:50%;background:var(--step)}
+    .f .s.ok{background:var(--dot)}.f .s.check{background:#E08A12}
+    .cp{all:unset;grid-area:cp;cursor:pointer;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--faint)}
+    .cp:hover,.cp:focus-visible{background:var(--hov);color:var(--acc)}
+    .rep{display:flex;align-items:center;justify-content:center;gap:9px;line-height:1}
+    .rep svg{flex:none;color:var(--acc)}
+    .empty{font-size:14.5px;color:var(--mut);line-height:1.8;padding:12px 0}
+    textarea{width:100%;min-height:46px;border:1px dashed var(--acc);border-radius:11px;padding:9px 11px;font-size:14px;resize:none;direction:rtl;background:var(--bg);color:var(--ink);outline:0}
+    textarea::placeholder{color:var(--mut)}
+    input.psl{all:unset;box-sizing:border-box;width:100%;height:42px;box-shadow:inset 0 0 0 1px var(--edge);border-radius:11px;padding:0 11px;direction:ltr;text-align:right;font-size:14px}
+    input.psl:focus{box-shadow:inset 0 0 0 2px var(--acc)}
+    .lbl{font-size:13.5px;color:var(--mut);margin-bottom:4px}
     .min .b{display:none}
-    .p.min{width:auto;border-radius:999px}
-    .p.min .h{padding:8px 14px;border-bottom:0}
-    .h .cnt{background:#fff;color:#0E1B2E;border-radius:999px;font-family:"Tajawal","Segoe UI",sans-serif;font-size:12px;font-weight:700;padding:1px 8px;margin-inline-start:6px}
-    .qh{font-weight:700;font-size:13.5px;color:#51627A}
-    .ql{display:grid;gap:8px;max-height:46vh;overflow:auto;padding:2px}
-    .qi{all:unset;cursor:pointer;display:grid;gap:2px;background:#fff;border:1.5px solid transparent;border-radius:14px;padding:9px 14px;font-size:14.5px;line-height:1.55;box-shadow:0 1px 2px rgba(28,58,104,.05),0 6px 14px rgba(28,58,104,.06)}
-    .qi:hover{border-color:#0A6FD6}
-    .qi span{font-size:12.5px;color:#51627A}
-    .qi.here{border-color:rgba(10,111,214,.4)}
-    .qi.lk{opacity:.78;background:rgba(255,255,255,.6);border:1.5px dashed rgba(14,27,46,.2);box-shadow:none}
-    .lkb{font-style:normal;font-size:11.5px;font-weight:500;color:#3C4B63;background:rgba(14,27,46,.08);border-radius:999px;padding:2px 8px;margin-inline-start:4px}
-    .tiny{font-size:12px;color:#51627A}
-    details summary{cursor:pointer;font-size:13px;color:#0A5FB8}
-    .note{font-size:12.5px;color:#8A5A12;background:#FFF7EA;border-radius:10px;padding:6px 9px}
+    .p.min{width:auto;border-radius:14px}
+    .p.min .h{min-height:46px;padding:4px 6px;border-bottom:0}
+    .h .cnt{background:var(--tint);color:var(--acc2);border-radius:9px;font-size:13px;font-weight:600;padding:1px 7px;margin-inline-start:6px}
+    .qh{font-weight:500;font-size:13.5px;color:var(--mut)}
+    .ql{display:grid;max-height:46vh;overflow:auto;scrollbar-width:thin;margin:0 -18px}
+    .qi{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:0;padding:10px 18px;font-size:15.5px;line-height:1.55;border-top:1px solid var(--line)}
+    .qi b{font-weight:600}
+    .qi:hover,.qi:focus-visible{background:var(--hov)}
+    .qi span{font-size:13.5px;color:var(--mut)}
+    .qi.here{background:var(--tint)}
+    .qi.lk{cursor:default}.qi.lk b{color:var(--mut)}
+    .lkb{display:inline-block;font-style:normal;font-size:12.5px;font-weight:500;line-height:1.5;color:var(--mut2);background:var(--gone);border-radius:6px;padding:1px 7px;margin-inline-start:4px}
+    .lkb.b2{background:var(--tint);color:var(--acc2)}.qi.here .lkb.b2{background:var(--bg)}.lkb.w{background:var(--wt);color:var(--warn)}.lkb.r{background:var(--rt);color:var(--red)}
+    .tiny{font-size:13px;color:var(--mut)}
+    .tiny.w{text-align:center;padding:9px 12px;color:var(--warn);background:var(--wt);border-radius:11px}
+    details summary{cursor:pointer;font-size:14px;color:var(--acc);padding:4px 0}
+    .note{font-size:13.5px;line-height:1.65;color:var(--mut2);background:var(--tint);border-radius:11px;padding:9px 13px}
+    .note.w{background:var(--wt);color:var(--warn);font-weight:500}
+    #t{position:absolute;top:66px;left:12px;right:12px;z-index:3;background:var(--ink);color:var(--bg);padding:11px 14px;border-radius:11px;font-size:14px;line-height:1.6;direction:rtl;box-shadow:0 10px 24px -10px rgba(0,0,0,.5)}
   </style>
-  <div class="p" id="p">
-    <div class="h" id="hd" title="اسحب لتحريك اللوحة — اضغط للتصغير"><span class="grip">⋮⋮</span><svg class="logo" width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="#5EB0FF"><rect x="17" y="3" width="6" height="34" rx="3"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(60 20 20)"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(-60 20 20)"/></g><circle cx="20" cy="20" r="4.2" fill="#fff"/></svg><b><span>موظفين ← صحة<span class="cnt" id="cnt" hidden></span></span><small class="ver" id="ver"></small></b><span class="hacc" id="hAcc" hidden></span><button id="min" title="تصغير">–</button></div>
+  <div class="p k0" id="p">
+    <div class="h" id="hd" title="اسحب لتحريك اللوحة — اضغط للتصغير"><span class="grip"><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 6v.01M9 12v.01M9 18v.01M15 6v.01M15 12v.01M15 18v.01"/></svg></span><svg class="logo" width="25" height="25" viewBox="0 0 40 40" aria-hidden="true"><g><rect x="17" y="3" width="6" height="34" rx="3"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(60 20 20)"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(-60 20 20)"/></g><circle cx="20" cy="20" r="4.2"/></svg><b><span>موظفين ← صحة<span class="cnt" id="cnt" hidden></span></span><small class="ver" id="ver"></small></b><span class="hacc" id="hAcc" hidden></span><button id="flip" title="فاتح / غامق" aria-label="الوضع الغامق"><svg class="i-moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><svg class="i-sun" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg></button><button id="min" title="تصغير">–</button></div>
     <div class="b" id="body"></div>
     <div class="ft" id="foot" hidden></div>
   </div>`;
   try { root.querySelector("#ver").textContent = "الإصدار " + chrome.runtime.getManifest().version; } catch {}
+  if (TOP) { const p0 = root.querySelector("#p"), fb = root.querySelector("#flip"); globalThis.sabaMode?.(p0);                     // (1.19.0) فاتح/غامق
+    for (const ev of ["pointerdown", "pointerup", "dblclick"]) fb.addEventListener(ev, e => e.stopPropagation());                   // ما يصغّر اللوحة ولا يسحبها
+    fb.onclick = () => globalThis.sabaFlip?.(); }
   const $ = s => root.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const COPY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
@@ -900,7 +909,7 @@
   const dupHtml = () => {
     if (!dupInfo || Date.now() - dupInfo.at > 30 * 60000) return "";
     const t = dupInfo.doneAt ? new Date(dupInfo.doneAt).toLocaleTimeString("ar-SA", { hour: "numeric", minute: "2-digit" }) : "";
-    return `<div class="acc wrong" style="font-weight:700;background:#FDECEC;color:#9B1C1C;border-color:#F5B5B5">⚠ ${dupInfo.name ? "«" + esc(dupInfo.name) + "» " : "هذا الطلب "}تم رفعه مسبقاً${dupInfo.by ? " — رفعه " + esc(dupInfo.by) : ""}${t ? " الساعة " + esc(t) : ""}<br><span style="font-weight:500">لا ترفعه مرة ثانية في صحة. لو رفعته الحين بالغلط، احذف المكرر من صحة.</span> <button class="lnk" id="dupOk">فهمت</button></div>`;
+    return `<div class="acc wrong">⚠ ${dupInfo.name ? "«" + esc(dupInfo.name) + "» " : "هذا الطلب "}تم رفعه مسبقاً${dupInfo.by ? " — رفعه " + esc(dupInfo.by) : ""}${t ? " الساعة " + esc(t) : ""}<br><span style="font-weight:500">لا ترفعه مرة ثانية في صحة. لو رفعته الحين بالغلط، احذف المكرر من صحة.</span> <button class="lnk" id="dupOk">فهمت</button></div>`;
   };
   function render() {
     if (!TOP) return;
@@ -914,10 +923,10 @@
       const free = pend.filter(q => !q.lockedBy && !q.dateLock);
       const hh = queueAt ? new Date(queueAt).toLocaleTimeString("ar-SA", { hour: "2-digit", minute: "2-digit" }) : "";
       const sameId = q => q.idNumber && queue.some(o => o.id !== q.id && o.idNumber === q.idNumber && !isHidden(o.id));
-      b.innerHTML = `${dupHtml()}${queueStale() && queueAt ? (wantAt && Date.now() - wantAt < 2500 ? `<div class="note" style="background:#EAF6FC;color:#0B4A87">⏳ يحدّث القائمة…</div>` : `<div class="note" style="background:#FFF4E5;color:#8A4B00;font-weight:600">⏳ القائمة مو محدّثة (آخر تحديث ${hh}) — الأداة تتأكد من كل طلب قبل ما تفتحه</div>`) : ""}${gateOk() ? `<div class="note" style="background:#EAF6FC;color:#0B4A87">⏸ متوقفة — ما تعبّي ولا تبدّل العيادة لين تختار طلب</div>` : `<div class="gate">${GATE_TXT}</div>`}
+      b.innerHTML = `${dupHtml()}${queueStale() && queueAt ? (wantAt && Date.now() - wantAt < 2500 ? `<div class="note">⏳ يحدّث القائمة…</div>` : `<div class="note w">⏳ القائمة مو محدّثة (آخر تحديث ${hh}) — الأداة تتأكد من كل طلب قبل ما تفتحه</div>`) : ""}${gateOk() ? `<div class="note">⏸ متوقفة — ما تعبّي ولا تبدّل العيادة لين تختار طلب</div>` : `<div class="gate">${GATE_TXT}</div>`}
         ${free.length ? `<button class="btn pri" id="nextReq" style="flex:none">▶ الطلب التالي: ${esc(free[0].patientName || "")}</button>` : ""}
         <div class="qh">الطلبات اللي تنتظر الرفع (${pend.length})</div>
-        <div class="ql">${pend.map(q => `<button class="qi ${q.lockedBy ? "lk" : here(q) ? "here" : ""}" data-id="${esc(q.id)}"><b>${esc(q.patientName || "—")}${q.lockedBy ? ` <i class="lkb">🔒 عند ${esc(q.lockedBy)}</i>` : ""}${sameId(q) ? ` <i class="lkb" style="background:#EEE9FF;color:#5B3CC4">🔁 نفس المراجع — طلب ثاني</i>` : ""}${q.dateLock ? ` <i class="lkb" style="background:#FFE8CC;color:#8A4B00">🔒 تعديل تاريخ — أكّده في اللوحة</i>` : q.dateFlag ? ` <i class="lkb" style="background:#FDECEC;color:#9B1C1C">${/🙋/.test(q.dateFlag) ? "🙋 تعديل تاريخ" : "⚠ تاريخ"}</i>` : ""}</b><span>${esc(TYPE_AR[q.type] || q.type)} · ${esc(q.account?.key || q.branch || "")}${here(q) ? " · حسابك الحالي" : ""}</span></button>`).join("")
+        <div class="ql">${pend.map(q => `<button class="qi ${q.lockedBy ? "lk" : here(q) ? "here" : ""}" data-id="${esc(q.id)}"><b>${esc(q.patientName || "—")}${q.lockedBy ? ` <i class="lkb">مفتوح عند ${esc(q.lockedBy)}</i>` : ""}${sameId(q) ? ` <i class="lkb b2">نفس المراجع — طلب ثاني</i>` : ""}${q.dateLock ? ` <i class="lkb w">تعديل تاريخ — أكّده في اللوحة</i>` : q.dateFlag ? ` <i class="lkb r">${/🙋/.test(q.dateFlag) ? "🙋 تعديل تاريخ" : "⚠ تاريخ"}</i>` : ""}</b><span>${esc(TYPE_AR[q.type] || q.type)} · ${esc(q.account?.key || q.branch || "")}${here(q) ? " · حسابك الحالي" : ""}</span></button>`).join("")
           || `<div class="empty">${queueAt && !queueStale() ? "ما فيه طلبات تنتظر ✓" : queueAt ? "ما فيه طلبات (حسب آخر قائمة وصلت)" : "افتح لوحة الموظفين عشان تظهر الطلبات هنا، أو اضغط زر صحة من الطلب."}</div>`}</div>
         ${queueStale() && !queueAt ? "" : queueStale() ? "" : hh ? `<div class="tiny">آخر تحديث من لوحة الموظفين: ${hh}</div>` : ""}
         <details><summary>لصق طلب يدوي</summary><textarea id="paste" placeholder="الصق هنا (Ctrl+V)"></textarea></details>`;
@@ -933,7 +942,7 @@
     const acc = accountState(req);
     const accTxt = !req.account ? "فرع بدون حساب صحة محدد — تأكد من الحساب يدوياً"
       : acc.state === "ok" ? `✓ أنت في الحساب الصحيح: ${esc(req.account.key)}`
-      : acc.state === "wrong" ? `⚠ أنت في حساب ثاني — الطلب لـ <b>${esc(accLabel(req.account))}</b> <button class="btn sec" id="swAcc" style="height:32px;line-height:28px;font-size:12px;margin-top:6px;display:block">بدّل الحساب</button>`
+      : acc.state === "wrong" ? `⚠ أنت في حساب ثاني — الطلب لـ <b>${esc(accLabel(req.account))}</b> <button class="btn sec" id="swAcc" style="height:38px;line-height:38px;font-size:14px;margin-top:6px;display:block">بدّل الحساب</button>`
       : acc.state === "picker" ? `اختر الحساب المحدد: <b>${esc(req.account.group)}</b> ← ${esc(req.account.role)}`
       : `الحساب المطلوب: <b>${esc(req.account.group)}</b> ← ${esc(req.account.role)}`;
     setHeadAcc(req.account && acc.state === "ok" ? req.account.key : "");
@@ -959,14 +968,14 @@
       </div>
       ${reqImg?.id === req.id ? `<button class="thumb" id="viewImg" title="افتح صورة التقرير">${reqImg.pdf ? '<span class="pdf">PDF</span>' : '<img alt="">'}<i>🔍</i></button><button class="btn sec rep" id="viewImg2">${DOC_IC}<span>صورة التقرير — كبّرها</span></button>` : `<div class="tiny">صورة التقرير تطلع هنا لما تكون لوحة الموظفين مفتوحة</div>`}
       ${alertHtml}
-      ${req.dateLock ? `<div class="acc wrong" style="font-weight:600;background:#FFF4E5;color:#8A4B00;border-color:#F3C178">🔒 <b>المراجع قال التاريخ غلط</b>${req.dateFix ? ` — كتب: <span class="ltr">${esc(req.dateFix)}</span>` : ""}<br><span style="font-weight:500">ما تقدر تعبّي لين تأكّد التاريخ من صورة التقرير في لوحة الموظفين.</span></div>` : ""}
-      ${req.dateFlag && !req.dateLock ? `<div class="acc wrong" style="font-weight:600;background:#FDECEC;color:#9B1C1C;border-color:#F5B5B5">${/🙋/.test(req.dateFlag) ? "🙋 <b>المراجع يقول التاريخ غلط</b>" : "⚠ <b>انتبه للتاريخ</b>"}<br><span style="font-weight:500">${esc(req.dateFlag.replace(/^🙋 المراجع يقول التاريخ غلط( — )?/, ""))}</span><br><span style="font-weight:400;font-size:12px">تأكد من التاريخ من صورة التقرير قبل الرفع</span></div>` : ""}
+      ${req.dateLock ? `<div class="acc wrong w">🔒 <b>المراجع قال التاريخ غلط</b>${req.dateFix ? ` — كتب: <span class="ltr">${esc(req.dateFix)}</span>` : ""}<br><span style="font-weight:500">ما تقدر تعبّي لين تأكّد التاريخ من صورة التقرير في لوحة الموظفين.</span></div>` : ""}
+      ${req.dateFlag && !req.dateLock ? `<div class="acc wrong">${/🙋/.test(req.dateFlag) ? "🙋 <b>المراجع يقول التاريخ غلط</b>" : "⚠ <b>انتبه للتاريخ</b>"}<br><span style="font-weight:500">${esc(req.dateFlag.replace(/^🙋 المراجع يقول التاريخ غلط( — )?/, ""))}</span><br><span style="font-weight:400;font-size:12px">تأكد من التاريخ من صورة التقرير قبل الرفع</span></div>` : ""}
       ${acc.state === "ok" ? "" : `<div class="acc ${acc.state}">${accTxt}</div>`}
-      <div class="row">${req.dateLock ? `<button class="btn pri" id="toBoard" style="background:#E07B12">افتح الطلب للتأكيد</button>` : `<button class="btn pri" id="fill">تعبئة الخانات</button>${fixOpen ? "" : `<button class="btn fx" id="fxOpen" title="البوت يرسل للمريض واتساب يعدّل الناقص">✎ طلب تعديل</button>`}`}</div>
-      <div class="links"><label class="tg" style="font-size:12px"><input type="checkbox" id="auto" ${auto ? "checked" : ""}> تعبئة تلقائية</label><button class="lnk" id="closeReq" title="ترجع لقائمة الطلبات بدون رفع">إغلاق الطلب</button><button class="lnk" id="diag">تقرير فني</button></div>
+      <div class="row">${req.dateLock ? `<button class="btn pri w" id="toBoard">افتح الطلب للتأكيد</button>` : `<button class="btn pri" id="fill">تعبئة الخانات</button>${fixOpen ? "" : `<button class="btn fx" id="fxOpen" title="البوت يرسل للمريض واتساب يعدّل الناقص">طلب تعديل</button>`}`}</div>
+      <div class="links"><label class="tg"><input type="checkbox" id="auto" ${auto ? "checked" : ""}> تعبئة تلقائية</label><button class="lnk" id="closeReq" title="ترجع لقائمة الطلبات بدون رفع">إغلاق الطلب</button><button class="lnk" id="diag">تقرير فني</button></div>
       ${fixOpen ? `<div class="fxbox" id="fxbox"><b style="font-size:13px">نوع الطلب الصحيح</b>
           <div class="chips" id="fxTypes">${["sick", "companion", "attendance"].map(t => `<label><input type="radio" name="fxt" value="${t}" ${t === fxType ? "checked" : ""}>${TYPE_AR[t]}</label>`).join("")}</div>
-          ${fxType !== req.type ? `<div class="tiny" style="color:#5B3CC4">بيتحوّل إلى «${TYPE_AR[fxType]}» بعد ما يكمّل المريض البيانات</div>` : ""}
+          ${fxType !== req.type ? `<div class="tiny" style="color:var(--acc2)">بيتحوّل إلى «${TYPE_AR[fxType]}» بعد ما يكمّل المريض البيانات</div>` : ""}
           <b style="font-size:13px">وش الغلط أو الناقص؟ (البوت يرسل للمريض واتساب)</b>
           <div class="chips">${fxFields.map(f => `<label><input type="checkbox" value="${f.k}" ${need.includes(f.k) || fxChecked.includes(f.k) ? "checked" : ""}>${f.ar}</label>`).join("")}</div>
           <textarea id="fxNote" maxlength="200" placeholder="ملاحظة للمريض (اختياري)">${esc(fxNoteVal)}</textarea>
@@ -975,7 +984,7 @@
       <div id="pasteWrap" hidden><div class="lbl">الصق الطلب هنا (Ctrl+V)</div><textarea id="paste"></textarea></div>`;
     const foot = $("#foot"); foot.hidden = false;
     markFilled();
-    foot.innerHTML = `${canDone() ? `<button class="btn ok2" id="done" style="flex:none" title="يحدّث الطلب في لوحة الموظفين">تم الرفع</button>` : `<div class="tiny" id="noDone" style="text-align:center;padding:6px 4px;color:#8A4B00;background:#FFF4E5;border-radius:8px">زر «تم الرفع» يطلع أول ما تتعبى خانة ${req?.type === "attendance" ? "تاريخ الدخول" : "بداية الإجازة"} في نموذج صحة</div>`}<div id="nextBox" hidden></div>`;
+    foot.innerHTML = `${canDone() ? `<button class="btn ok2" id="done" style="flex:none" title="يحدّث الطلب في لوحة الموظفين">تم الرفع</button>` : `<div class="tiny w" id="noDone">زر «تم الرفع» يطلع أول ما تتعبى خانة ${req?.type === "attendance" ? "تاريخ الدخول" : "بداية الإجازة"} في نموذج صحة</div>`}<div id="nextBox" hidden></div>`;
     renderNext();
     $("#data").ontoggle = e => { showFields = e.target.open; chrome.storage.local.set({ sabaShowFields: showFields }); };
     bindDup();
@@ -1056,7 +1065,7 @@
     root.querySelectorAll(".cp").forEach(btn => btn.onclick = async () => {
       const v = String(req[btn.dataset.k] || "");
       try { await navigator.clipboard.writeText(v); } catch { const t = document.createElement("textarea"); t.value = v; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
-      btn.style.color = "#0E9F6E"; setTimeout(() => btn.style.color = "", 900);
+      btn.style.color = "var(--ok)"; setTimeout(() => btn.style.color = "", 900);
     });
     bindPaste();
     if (acc.state === "picker") highlightPicker(req);
@@ -1079,7 +1088,7 @@
   let tt;
   function toastLocal(msg) {
     if (!TOP) return;
-    let t = $("#t"); if (!t) { t = document.createElement("div"); t.id = "t"; t.style.cssText = "position:absolute;top:50px;left:12px;right:12px;z-index:3;background:#0E1B2E;color:#fff;padding:9px 12px;border-radius:12px;font-size:13.5px;line-height:1.6;direction:rtl;box-shadow:0 10px 24px -10px rgba(0,0,0,.5)"; $("#p").parentNode.append(t); }   // (1.15.1) فوق داخل اللوحة — تحت كانت تغطي زر الوصول
+    let t = $("#t"); if (!t) { t = document.createElement("div"); t.id = "t"; t.className = "k0"; globalThis.sabaMode?.(t); $("#p").parentNode.append(t); }   // (1.15.1) فوق داخل اللوحة — تحت كانت تغطي زر الوصول
     t.textContent = msg; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, Math.max(2600, msg.length * 70));
   }
   // سحب اللوحة من رأسها لأي مكان (وتنحفظ)، والضغط بدون سحب = تصغير/تكبير
