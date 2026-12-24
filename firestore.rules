@@ -140,18 +140,6 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
-    // (24/12) صفحة «الخدمات والأسعار»: مستند واحد prices/main فيه مفتاح فك ملف الأسعار (k) + الشيتات المرفوعة (u).
-    // القراءة للموظف المسجّل بس. المستند ينشأ من الكونسول، والموقع يعدّل الشيتات فقط (المفتاح ما يتغيّر من الموقع) وما يحذف
-    match /prices/{id} {
-      allow get: if isStaff();
-      allow update: if isStaff() && id == 'main'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['u', 'rev', 'at'])
-        && request.resource.data.u is string && request.resource.data.u.size() < 900000
-        && request.resource.data.rev is int
-        && request.resource.data.at == request.time;
-      allow list, create, delete: if false;
-    }
-
     // قائمة الموظفين — تُضاف من الكونسول فقط
     match /staff/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;

@@ -3,3 +3,4 @@ bot/store/
 *.xlsx
 tools/direct/node_modules
 prices-data.json
+prices-lab.json

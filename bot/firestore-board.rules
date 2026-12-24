@@ -28,6 +28,26 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
+    // (24/12) صفحة «الخدمات والأسعار»:
+    //   prices/main   — مفتاح ملف الأسعار الكامل (k) + الشيتات المرفوعة (u): لحساب أنس فقط (الاستقبال).
+    //   prices/lab    — مفتاح ملف المختبر (k): لحساب أنس فقط (المختبر ياخذه من رابطه الخاص، مو من هنا).
+    //   prices/labpub — نسخة صفوف التحاليل من الشيتات، مشفّرة بمفتاح المختبر: تنقرأ بدون دخول (ما تنفك إلا بمفتاح الرابط).
+    // main و lab ينشأون من الكونسول؛ الموقع (بحساب أنس) يعدّل الشيتات في main ويكتب labpub فقط، وما يحذف
+    match /prices/{id} {
+      allow get: if isAdmin() || id == 'labpub';
+      allow update: if isAdmin() && id == 'main'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['u', 'rev', 'at'])
+        && request.resource.data.u is string && request.resource.data.u.size() < 900000
+        && request.resource.data.rev is int
+        && request.resource.data.at == request.time;
+      allow create, update: if isAdmin() && id == 'labpub'
+        && request.resource.data.keys().hasOnly(['u', 'rev', 'at'])
+        && request.resource.data.u is string && request.resource.data.u.size() < 900000
+        && request.resource.data.rev is int
+        && request.resource.data.at == request.time;
+      allow list, delete: if false;
+    }
+
     // أي شي ثاني: ممنوع
     match /{document=**} { allow read, write: if false; }
   }

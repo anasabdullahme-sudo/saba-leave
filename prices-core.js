@@ -72,9 +72,18 @@ export function buildIndex(data, today = new Date()) {
     (it.al || []).forEach(a => addTok(iv, a, i, 1));
     addTok(iv, it.kw, i, 0.6);
   });
+  const days = +(data.cfg?.nw) || 0, t0 = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const fresh = nw => { if (!days || !nw) return false; const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(nw); if (!m) return false; const age = (t0 - Date.UTC(+m[1], +m[2] - 1, +m[3])) / 864e5; return age >= 0 && age < days; };
+  for (const it of items) { delete it._new; delete it._newk; if (fresh(it.nw)) { it._new = it.nw; it._newk = "new"; } }
   const byItem = new Map();
   offers.forEach((o, k) => {
     o._k = k;
+    delete o._new;
+    if (fresh(o.nw)) {
+      const uniq = new Set(o.items);
+      if (uniq.size === 1) { const it = items[o.items[0]]; if (it && !(it._new > o.nw)) { it._new = o.nw; it._newk = o.nwk || "new"; } }   // عرض على تحليل واحد: الجديد يطلع على صف التحليل نفسه
+      else o._new = o.nw;
+    }
     addTok(ov, o.name, k, 1); addTok(ov, o.ar, k, 1); addTok(ov, o.code, k, 1.2); addTok(ov, o.kw, k, 0.6);
     for (const i of o.items) {
       const it = items[i];
@@ -311,6 +320,12 @@ export function topOffers(idx, opts = {}) {
  * يرجّع [{ key:"pin"|"lab"|"er"|"rad"|"dental"|"clinic", items:[item] } | { key:"offers", offers:[offer] }]
  * opts.rows = عدد الصفوف في كل مجموعة خانة (المثبّتة تطلع كلها).
  */
+/** الجديد خلال آخر cfg.nw يوم (لو البيانات مفعّلة فيها): { items:[بند], offers:[بكج] } — الأحدث أولاً. كل عنصر عليه _new (تاريخ) والبند عليه _newk ("new"|"price"|"back"). */
+export function whatsNew(idx) {
+  const by = (a, b) => (a._new < b._new ? 1 : a._new > b._new ? -1 : 0) || (b.u || 0) - (a.u || 0);
+  return { items: idx.items.filter(it => it._new && it.st !== "unused").sort((a, b) => by(a, b) || a._i - b._i), offers: idx.offers.filter(o => o._new).sort((a, b) => by(a, b) || a._k - b._k) };
+}
+
 export function frontGroups(idx, opts = {}) {
   const { rows = 6 } = opts, cfg = idx.data.cfg || {};
   const pins = (cfg.pins || []).map(c => idx.items.find(it => it.code === c && it.st !== "unused")).filter(Boolean);
@@ -318,6 +333,7 @@ export function frontGroups(idx, opts = {}) {
   const order = cfg.front || ["pin", "er", "lab", "rad", "dental", "clinic", "offers"], out = [];
   for (const key of order) {
     if (key === "pin") { if (pins.length) out.push({ key, items: pins }); continue; }
+    if (key === "new") { const n = whatsNew(idx); if (n.items.length || n.offers.length) out.push({ key, items: n.items, offers: n.offers }); continue; }
     if (key === "offers") { const offers = topOffers(idx, { multi: true, limit: rows }); if (offers.length) out.push({ key, offers }); continue; }
     const items = idx.items.filter(it => it.u && it.st !== "unused" && it.tab === key && !skip.has(it._i)).sort((a, b) => b.u - a.u || a._i - b._i).slice(0, rows);
     if (items.length) out.push({ key, items });
@@ -651,7 +667,7 @@ export function makeUpload(parsed, plan, opts = {}) {
   const now = opts.now || new Date();
   return {
     id: "u" + now.getTime().toString(36) + Math.random().toString(36).slice(2, 6), file: parsed.file || "", at: now.toISOString(), from: opts.from || null, to: opts.to || null,
-    rows: plan.rows.map(r => { const x = { k: r.k, code: r.code, ar: r.ar, en: r.en, p: r.p, t: r.t }; if (r.lp != null) x.lp = r.lp; if (r.note) x.note = r.note; if (r.sheet) x.sheet = r.sheet; if (r.tests?.length) x.tests = r.tests; if (r.oid) x.oid = r.oid; return x; }),
+    rows: plan.rows.map(r => { const x = { k: r.k, code: r.code, ar: r.ar, en: r.en, p: r.p, t: r.t }; if (r.lp != null) x.lp = r.lp; if (r.note) x.note = r.note; if (r.sheet) x.sheet = r.sheet; if (r.tests?.length) x.tests = r.tests; if (r.oid) x.oid = r.oid; if (r.status && r.status !== "same") x.st = r.status; return x; }),
   };
 }
 
@@ -669,6 +685,7 @@ export function mergeUploads(uploads, up, today = new Date()) {
 /** حالة سجل الرفع اليوم: "active" ساري — "expired" انتهى تاريخه (عروضه موقوفة) — "scheduled" ما بدأ تاريخه. */
 export function uploadState(u, today = new Date()) { const iso = localISO(today); return u.from && u.from > iso ? "scheduled" : u.to && u.to < iso ? "expired" : "active"; }
 
+const dayOf = at => { const d = new Date(at); return isNaN(d) ? "" : localISO(d); };
 const kindByCode = c => /^LA/.test(c) ? "lab" : /^YD/.test(c) ? "dental" : /^(SK|MA)/.test(c) ? "derm" : "other";
 
 /**
@@ -679,6 +696,8 @@ const kindByCode = c => /^LA/.test(c) ? "lab" : /^YD/.test(c) ? "dental" : /^(SK
  */
 export function applyUploads(data, uploads, today = new Date()) {
   const iso = localISO(today);
+  const only = data.cfg?.only;                                    // عرض قسم واحد (المختبر: "LA"): صفوف الشيتات اللي كودها مو من القسم ما تدخل
+  if (only) uploads = (uploads || []).map(u => ({ ...u, rows: u.rows.filter(r => r.code && normCode(r.code).startsWith(only)) })).filter(u => u.rows.length);
   const items = data.items.map(it => ({ ...it })), offers = data.offers.map(o => ({ ...o }));
   const byId = new Map(offers.map(o => [String(o.id), o])), itemIx = new Map();
   items.forEach((it, i) => { const c = normCode(it.code); if (!itemIx.has(c)) itemIx.set(c, i); });
@@ -688,7 +707,8 @@ export function applyUploads(data, uploads, today = new Date()) {
     if (u.from && u.from > iso) continue;
     for (const r of u.rows) {
       if (eff.get(r.k) !== u) continue;
-      const tag = o => { o.sh = u.id; o.src = u.file; if (r.note) o.note = r.note; if (r.sheet) o.grp = r.sheet; if (u.from) o.from = u.from; };
+      const since = r.st ? dayOf(u.at) : "";                      // صف جديد/تغيّر سعره/رجع: «جديد» من يوم الرفع (cfg.nw يحدد كم يوم يبقى الوسم)
+      const tag = o => { o.sh = u.id; o.src = u.file; if (r.note) o.note = r.note; if (r.sheet) o.grp = r.sheet; if (u.from) o.from = u.from; if (since) { o.nw = since; o.nwk = r.st; } };
       const targets = r.t === "offer" ? (r.oid || []).map(id => byId.get(String(id))).filter(Boolean) : [];
       if (targets.length) { for (const o of targets) { o.p = r.p; if (r.lp != null && r.lp > r.p) o.lp = r.lp; if (!o.code && r.code) { o.code = r.code; o.nc = 1; } if (!o.ar && r.ar) o.ar = r.ar; o.kw = [o.kw, r.en, r.ar, r.code].filter(Boolean).join(" "); if (u.to) o.exp = u.to; tag(o); } continue; }
       const i = r.code ? itemIx.get(r.code) : undefined, it = i != null ? items[i] : null;

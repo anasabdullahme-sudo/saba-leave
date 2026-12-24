@@ -2,6 +2,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <script src="./theme.js?v=20261223a"></script><link href="./theme.css?v=20261223a" rel="stylesheet">
+<script>try{if(/[#&]lab=/.test(location.hash)||localStorage.getItem("sabaPricesView")==="lab")document.documentElement.classList.add("lab")}catch(e){}</script>
 <style>
 /* (23/12) الخدمات والأسعار — نفس شكل «ناصع» */
 *{margin:0;box-sizing:border-box}
@@ -22,6 +23,10 @@ button,input{font:inherit;color:inherit;background:none;border:0;padding:0}butto
 .me>a:hover{background:var(--hov)}.me>:focus-visible{outline-offset:-2px}
 .me>.rl-cur{background:var(--tint);color:var(--acc2);font-weight:600}
 .nw{position:absolute;top:8px;inset-inline-end:12px;fill:var(--dang)}
+.lab .me>a{display:none}
+.out{color:var(--mut);font-weight:500;font-size:15px;min-height:44px;padding:0 10px;border-radius:10px}.out:hover{color:var(--ink);background:var(--hov)}
+.ask{padding:14px 10px 8px;border-top:1px solid var(--line);font-size:14.5px;line-height:1.6}.ask div{display:flex;gap:16px}.ask button{min-height:42px;font-weight:600}.ask .yes{color:var(--red)}.ask .keep{color:var(--acc)}.askE{color:var(--red);font-weight:500}.askE:empty{display:none}
+@media (max-width:1100px){.bar-in{position:relative}.out{position:absolute;top:10px;inset-inline-end:64px}}
 @media (max-width:1100px){.me>*{padding-inline-end:24px}.nw{inset-inline-end:12px}}
 @media (min-width:1101px){
  :root{--sd:var(--sidew)}body{padding-inline-start:var(--sidew)}
@@ -30,6 +35,7 @@ button,input{font:inherit;color:inherit;background:none;border:0;padding:0}butto
  .brand{padding:0 10px;margin-bottom:14px;flex:none}.brand .ib{margin-inline-end:-8px}
  .me{flex-direction:column;overflow:visible;gap:0;flex:none}.me>*{height:42px;width:100%}
  .top{padding-top:6px!important}
+ .out,.ask{margin-top:auto;flex:none;text-align:right}
 }
 
 .top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 32px;padding-top:30px;border-bottom:1px solid var(--line)}
@@ -39,6 +45,7 @@ h1{font-size:38px;font-weight:600;line-height:1.3;padding-bottom:16px}
 .hb,.hb:hover,.hb:active,.hb:focus,.hb:focus-visible{background:none;border:0;box-shadow:none;outline:0;opacity:1;color:transparent;cursor:default;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 .hb{position:absolute;top:0;bottom:0;inset-inline-start:calc(100% + 6px);width:clamp(20px,calc((100vw - var(--sd) - 1040px)/2 + 12px),64px)}
 @media (max-width:1309px){.tabs:not(.unl) .hb{position:static;width:64px;flex:none}}
+.tabs.off{visibility:hidden}
 .tab{position:relative;padding:12px 0 18px;font-size:18px;font-weight:500;color:var(--mut)}
 .tab:hover{color:var(--ink)}.tab[aria-selected=true]{color:var(--acc);font-weight:600}
 .tab[aria-selected=true]::after{content:"";position:absolute;inset-inline:0;bottom:-1px;height:2px;background:var(--acc)}
@@ -72,6 +79,8 @@ h1{font-size:38px;font-weight:600;line-height:1.3;padding-bottom:16px}
 .ltr{direction:ltr;text-align:right}
 .ds{color:var(--mut2);font-size:15px;line-height:1.6;margin-top:4px;max-width:62ch;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .open .ds{display:block}
+.nt3{display:inline-block;margin-inline-start:9px;white-space:nowrap;vertical-align:1px;line-height:1}
+.nt3 b{display:inline-block;direction:ltr;font-size:11.5px;font-weight:600;letter-spacing:.05em;line-height:18px;padding:0 7px;border-radius:6px;background:var(--fill);color:#fff}.nt3 small{font-size:13.5px;font-weight:500;color:var(--acc);margin-inline-start:7px}
 .meta{color:var(--mut);font-size:14.5px;margin-top:3px}.meta>*+*::before{content:" · ";color:var(--mut);font-weight:400}.meta .hot{color:var(--acc);font-weight:500}.meta .soon{color:var(--warn)}
 .miss{color:var(--warn);font-size:15px;font-weight:500;margin-top:4px}
 .badge{display:inline-block;font-size:13.5px;font-weight:500;color:var(--acc);margin-top:4px}
@@ -121,6 +130,7 @@ h1{font-size:38px;font-weight:600;line-height:1.3;padding-bottom:16px}
 .u{font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
 .lk{color:var(--acc);font-weight:500}.lk:hover{text-decoration:underline;text-underline-offset:5px}
 .fh{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 20px}.fh p{color:var(--mut);font-size:14.5px}
+.front.one{grid-template-columns:minmax(0,1fr)!important}
 .front{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 56px;align-items:start}
 .gh{display:flex;align-items:baseline;justify-content:space-between;gap:16px}.gh h3{padding:26px 0 10px;font-size:18px}
 .gh button{min-height:44px;color:var(--acc);font-weight:500;font-size:15px}.gh button:hover{text-decoration:underline;text-underline-offset:5px}.gh small{font-size:13.5px;font-weight:400;color:var(--mut);margin-inline-start:6px}
@@ -190,6 +200,10 @@ a.go{display:inline-flex;align-items:center}button:disabled{opacity:.55;cursor:d
 .lo-n{color:var(--mut);font-size:14.5px;padding-top:16px}
 .on2{color:var(--mut2);font-size:14.5px;margin-top:2px;overflow-wrap:anywhere}
 .state{padding:70px 0;color:var(--mut);font-size:18px}.state b{display:block;color:var(--ink);font-size:24px;font-weight:600}
+.si{display:grid;gap:14px;max-width:340px;padding-top:22px;font-size:16px}.si label{color:var(--mut2);font-size:15px}
+.si input{display:block;width:100%;height:48px;margin-top:4px;padding:0 14px;border:1px solid var(--edge);border-radius:12px;color:var(--ink);font-size:16px;direction:ltr;text-align:left}.si input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.si small{color:var(--mut);font-size:14.5px;padding-top:6px}.si .go{justify-self:start;margin-top:4px;min-width:120px;text-align:center}.si p{color:var(--red);font-weight:500;font-size:15.5px}.si p:empty{display:none}
+.newb{padding-bottom:8px}.newb .pin{padding-top:12px}.newb h2{padding-bottom:0}
 .state .btn{margin:10px 0 0;padding:0}.state .acts{font-size:16px}
 .load{height:2px;width:160px;margin-top:18px;background:var(--line);overflow:hidden}.load::after{content:"";display:block;width:40%;height:100%;background:var(--acc);animation:go 1.3s ease-in-out infinite alternate}
 @keyframes go{from{transform:translateX(0)}to{transform:translateX(-150%)}}
@@ -258,15 +272,25 @@ a.go{display:inline-flex;align-items:center}button:disabled{opacity:.55;cursor:d
 </section>
 </main><div class="sr" id="live" aria-live="polite"></div></div>
 <script type="module">
-import { loadData, loadUploads, saveUploads, LOCAL_ONLY, isVolatile } from "./prices-store.js?v=20261224a";   // التخزين كله هناك
+import { loadData, loadUploads, saveUploads, signIn, signOut, who, canUpload, LOCAL_ONLY, isVolatile } from "./prices-store.js?v=20261224b";   // التخزين كله هناك
 import { autoUpdate } from "./shared.js?v=20261218c";
-import { tokens, buildIndex, searchItems, searchOffers, parseWanted, findOffers, searchAll, frontGroups, rates, discountsFor, priced, usageInfo, countsByTab, offersOf, itemsOf, catsOf, readSheetFile, planUpload, suggestDates, makeUpload, mergeUploads, uploadState, applyUploads, STATUS_AR, TAB_AR as TAB_NAMES, CAT_AR } from "./prices-core.js?v=20261224f";
+import { tokens, buildIndex, searchItems, searchOffers, parseWanted, findOffers, searchAll, frontGroups, rates, discountsFor, priced, usageInfo, countsByTab, offersOf, itemsOf, catsOf, readSheetFile, planUpload, suggestDates, makeUpload, mergeUploads, uploadState, applyUploads, STATUS_AR, TAB_AR as TAB_NAMES, CAT_AR } from "./prices-core.js?v=20261224g";
 
 const $ = s => document.querySelector(s);
 const TAB_AR = { ...TAB_NAMES, upload: "رفع شيت" };
 const TABS = ["all", "offers", "lab", "dental", "rad", "er", "clinic", "upload"], PAGE = 60, TOP_CATS = 6, TOP_ROWS = 6, FEW = 4;
 let unlocked = false;                                      // «رفع شيت» مخفية لين ينضغط الزر المخفي. بالذاكرة بس، والتحديث يرجّعها مخفية
-const tabsNow = () => unlocked ? TABS : TABS.filter(t => t !== "upload");
+/* نوع الحساب: قبل ما تتحمل البيانات ناخذ آخر نوع انعرض على هالجهاز (شكل بس، عشان ما ترمش الصفحة) */
+let view = null; try { view = document.documentElement.classList.contains("lab") ? "lab" : localStorage.getItem("sabaPricesView"); } catch {}   // class lab يحطه سكربت أول الصفحة (رابط المختبر أو آخر مرة)
+function keepView(v) { view = v; document.documentElement.classList.toggle("lab", v === "lab"); try { v ? localStorage.setItem("sabaPricesView", v) : localStorage.removeItem("sabaPricesView"); } catch {} }
+const isLab = () => view === "lab", word = (full, lab) => isLab() ? lab : full;
+/* الخانة الفاضية ما تطلع أصلاً */
+function tabsNow() {
+  if (!idx) return isLab() ? ["all", "offers", "lab"] : TABS.filter(t => t !== "upload");
+  const n = countsByTab(idx);
+  return TABS.filter(t => t === "all" || (t === "upload" ? unlocked : t === "offers" ? idx.offers.length > 0 : n[t] > 0));
+}
+const hint = t => t !== "all" ? HINT[t] : NARROW.matches ? word("تحليل، أشعة، إبرة، بكج…", "تحليل، بكج، كود…") : word(HINT.all, "ابحث في كل شي: تحليل، بكج، أو كود…");
 const HINT = { all: "ابحث في كل شي: تحليل، أشعة، إبرة، حشوة، بكج…", lab: "اسم التحليل أو الكود", dental: "اسم الإجراء أو الكود", rad: "اسم الأشعة أو الكود", er: "اسم الخدمة أو الإبرة أو الكود", clinic: "اسم الخدمة أو الكود" };
 const QUICK = {
   rad: ["سونار", "أشعة عادية", "رنين", "مقطعية", "دوبلر", "بانوراما"],
@@ -299,6 +323,7 @@ const num = n => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 })
 const sar = n => `${num(n)} ر.س`;
 const count = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n % 100 >= 3 && n % 100 <= 10 ? `${num(n)} ${few}` : `${num(n)} ${many}`;
 const services = n => count(n, "خدمة وحدة", "خدمتين", "خدمات", "خدمة");
+const holds = n => isLab() ? count(n, "تحليل واحد", "تحليلين", "تحاليل", "تحليل") : services(n);
 const results = n => count(n, "نتيجة وحدة", "نتيجتين", "نتائج", "نتيجة");
 const arabic = s => /[\u0621-\u064A]/.test(s);
 const text = (cls, s, tag = "div") => h(tag, { class: arabic(s) ? cls : cls + " ltr" }, s);
@@ -323,6 +348,10 @@ function copyBtn(cls, label, value, what) {
 }
 const codeChip = code => code ? copyBtn("code", code, code, "الكود") : null;
 /* عروض تطلع في أثير باسمها العربي بس (o.an): ننسخ الاسم زي ما هو مكتوب هناك */
+/* وسم الجديد: يجي من المحرك (_new) ويروح لحاله بعد أسبوع */
+const NEW_AR = { price: "سعر جديد", back: "رجع" };
+const newTag = x => x._new ? h("span", { class: "nt3" }, h("b", null, "NEW"), NEW_AR[x._newk || x.nwk] && h("small", null, NEW_AR[x._newk || x.nwk])) : null;
+const named = (cls, s, x, tag) => { const e = text(cls, s, tag), t = newTag(x); if (t) e.append(t); return e; };
 const athirNote = o => h("div", { class: "an" }, h("span", null, "في أثير ما يطلع بالكود، اكتب اسمه بالعربي"), copyBtn("cp", "انسخ الاسم", o.name, "الاسم العربي"));
 
 /* ── صف عام يتوسّع ── */
@@ -406,22 +435,22 @@ function itemPrice(it, offers, only = "سعر العرض") {
 }
 function offerLine(o) {
   return h("div", { class: "ln", onclick: e => { if (!e.target.closest(".code, .cp")) goOffer(o); } },
-    h("div", { class: "nc" }, text("n", titleOf(o), "button"), codeChip(o.code), o.an && copyBtn("cp mk", "بالاسم العربي في أثير", o.name, "الاسم العربي")),
-    h("span", { class: "s" }, o.sh ? "شيت الإدارة · " : "", o.items.length > 1 ? `بكج · ${services(o.items.length)}` : "عرض مفرد"), h("span", { class: "v" }, sar(o.p)));
+    h("div", { class: "nc" }, text("n", titleOf(o), "button"), newTag(o), codeChip(o.code), o.an && copyBtn("cp mk", "بالاسم العربي في أثير", o.name, "الاسم العربي")),
+    h("span", { class: "s" }, o.sh ? "شيت الإدارة · " : "", o.items.length > 1 ? `بكج · ${holds(o.items.length)}` : "عرض مفرد"), h("span", { class: "v" }, sar(o.p)));
 }
 const asked = n => n && h("span", { class: "u" }, count(n, "طلب واحد", "طلبين", "طلبات", "طلب"));
 const sectionOf = it => it.tab === "clinic" ? CAT_AR[it.cat] || it.cat : TAB_AR[it.tab];
 /* how: "" داخل خانتها، "all" نتائج البحث في الكل (معها القسم)، "top" الأكثر طلباً (مختصر ومعه عدد الطلبات) */
 function itemRow(it, how = "") {
   const offers = offersOf(idx, it), off = it.st === "unused";
-  const named = it.st === "offer" && offers.find(o => o.an && o.code === it.code);       // بند ما ينباع إلا بعرض اسمه عربي في أثير
+  const inAr = it.st === "offer" && offers.find(o => o.an && o.code === it.code);       // بند ما ينباع إلا بعرض اسمه عربي في أثير
   return makeRow({
-    of: payable(it, offers), name: nameOf(it), id: it.id, cls: off ? "off" : "", code: it.code, foot: how === "all" ? h("span", { class: "tag" }, sectionOf(it)) : how === "top" ? asked(it.u) : null,
-    main: [text("nm", nameOf(it)), it.ar && h("div", { class: "en ltr" }, it.en), how !== "top" && it.d && h("p", { class: "ds" }, it.d), !how && it.tab === "clinic" && !S.cat && h("div", { class: "meta" }, CAT_AR[it.cat] || it.cat), how !== "top" && STATUS_AR[it.st] && h("span", { class: "badge" }, STATUS_AR[it.st]), named && athirNote(named)],
+    of: payable(it, offers), name: nameOf(it), id: it.id, cls: off ? "off" : "", code: it.code, foot: how === "all" ? !isLab() && h("span", { class: "tag" }, sectionOf(it)) : how === "top" ? asked(it.u) : null,
+    main: [named("nm", nameOf(it), it), it.ar && h("div", { class: "en ltr" }, it.en), how !== "top" && it.d && h("p", { class: "ds" }, it.d), !how && it.tab === "clinic" && !S.cat && h("div", { class: "meta" }, CAT_AR[it.cat] || it.cat), how !== "top" && STATUS_AR[it.st] && h("span", { class: "badge" }, STATUS_AR[it.st]), inAr && athirNote(inAr)],
     price: itemPrice(it, offers, how === "top" ? "عرض فقط" : undefined),
     more: offers.length ? () => {
       const box = h("div"), rest = offers.slice(8);
-      box.append(h("h4", null, "العروض اللي فيها هالخدمة"), ...offers.slice(0, 8).map(offerLine));
+      box.append(h("h4", null, word("العروض اللي فيها هالخدمة", "العروض اللي فيها هالتحليل")), ...offers.slice(0, 8).map(offerLine));
       if (rest.length) { const b = h("button", { class: "btn", onclick: () => { const ls = rest.map(offerLine); b.replaceWith(...ls); ls[0].querySelector(".n").focus(); } }, `باقي العروض (${rest.length})`); box.append(b); }
       return box;
     } : null,
@@ -441,12 +470,18 @@ function renderCats() {
 function renderFront(list) {
   const n = countsByTab(idx), info = usageInfo(idx), grid = h("div", { class: "front" });
   const group = (tab, title, rows, go, total) => { if (rows.length) grid.append(h("section", { "aria-labelledby": "top-" + tab }, h("div", { class: "gh" }, h("h3", { id: "top-" + tab }, title), h("button", { "aria-label": `عرض الكل: ${title}`, onclick: go }, "عرض الكل", total && h("small", null, num(total)))), h("div", { class: "rows" }, rows))); };
+  let fresh = null;
   for (const { key: t, items, offers } of frontGroups(idx, { rows: TOP_ROWS })) {
+    if (t === "new") {                                      // الجديد: تحاليل وبكجات بنفس الصفوف
+      const box = paged([...items.map(x => ["i", x]), ...offers.map(x => ["o", x])], ([k, x]) => k === "i" ? itemRow(x, "top") : offerRow(x, null, "top"), TOP_ROWS); box.className = "pin";
+      fresh = h("section", { class: "newb", "aria-labelledby": "top-new" }, h("h2", { id: "top-new" }, "جديد"), h("div", { class: "front one" }, box)); continue;
+    }
     if (t === "pin") grid.append(h("section", { class: "pin", "aria-label": "الأساسية" }, h("div", { class: "rows" }, items.map(it => itemRow(it, "top")))));
     else if (offers) group(t, "البكجات", offers.map(o => offerRow(o, null, "top")), () => openOffers(""));
     else group(t, TAB_AR[t], items.map(it => itemRow(it, "top")), () => { S.q[t] = ""; if (t === "clinic") S.cat = ""; goTab(t); }, n[t]);
   }
-  if (!grid.children.length) return false;
+  if (fresh) list.append(fresh);
+  if (!grid.children.length) return !!fresh;
   const [a, b] = info?.period || [];
   list.append(h("div", { class: "fh" }, h("h2", null, "الأكثر طلباً"), a && b && h("p", null, `حسب فواتير ${a.slice(0, 4) === b.slice(0, 4) ? dateAr(a, false) : dateAr(a)} – ${dateAr(b)}`)), grid);
   return true;
@@ -517,17 +552,27 @@ function offerRow(o, hit, how = "") {
   if (hit) {
     const w = o.kind === "lab" ? count(hit.extra, "تحليل واحد زيادة", "تحليلين زيادة", "تحاليل زيادة", "تحليل زيادة") : services(hit.extra) + " زيادة";
     meta.append(h("span", { class: "hot" }, hit.missing.length ? `فيه ${hit.have.length} من ${hit.have.length + hit.missing.length}` : hit.unk ? "كل اللي عرفناه" : "كل المطلوب"), h("span", null, hit.extra ? w : "بدون زيادة"));
-  } else meta.append(h("span", null, KIND_AR[o.kind] || KIND_AR.other), ...(o.items.length || o.tests?.length ? [h("span", null, services(o.items.length || o.tests.length))] : []));
+  } else {
+    const n = o.items.length || o.tests?.length || 0;
+    if (!isLab()) meta.append(h("span", null, KIND_AR[o.kind] || KIND_AR.other));
+    if (n) meta.append(h("span", null, holds(n)));
+  }
   if (o.sh && o.grp && how !== "top") meta.append(h("bdi", null, o.grp));
   if (o.exp && how !== "top") meta.append(h("span", { class: new Date(o.exp + "T23:59:59") - Date.now() < 30 * 864e5 ? "soon" : "" }, `ينتهي ${dateAr(o.exp)}`));
   return makeRow({
     of: o, name: titleOf(o), id: "o" + o.id, code: o.code, foot: how === "top" ? asked(o.u) : o.sh ? h("span", { class: "tag", title: o.src || null }, "شيت الإدارة") : null, price: offerPrice(o),
-    main: [text("nm", titleOf(o)), o.ar && o.title && o.title !== o.ar && text("en", o.title), o.en && o.en !== o.title && text("en", o.en), how !== "top" && o.d && h("p", { class: "ds" }, o.d), meta, o.sh && o.note && how !== "top" && h("div", { class: "on2" }, h("bdi", null, o.note)), o.an && athirNote(o), hit?.missing.length ? h("div", { class: "miss" }, "ناقص: ", joined(hit.missing)) : null],
+    main: [named("nm", titleOf(o), o), o.ar && o.title && o.title !== o.ar && text("en", o.title), o.en && o.en !== o.title && text("en", o.en), how !== "top" && o.d && h("p", { class: "ds" }, o.d), meta, o.sh && o.note && how !== "top" && h("div", { class: "on2" }, h("bdi", null, o.note)), o.an && athirNote(o), hit?.missing.length ? h("div", { class: "miss" }, "ناقص: ", joined(hit.missing)) : null],
     more: o.items.length || o.tests?.length ? () => contents(o, hit?.have) : null,
   });
 }
 const joined = items => items.flatMap((it, i) => [i ? "، " : "", h("bdi", null, nameOf(it))]);
 
+/* أنواع العروض الموجودة بس. لو نوع واحد ما نحتاج الصف */
+function drawKinds() {
+  const has = new Set(idx.offers.map(o => o.kind === "mixed" ? "other" : o.kind)), l = KINDS.filter(([k]) => !k || has.has(k));
+  $("#kinds").hidden = l.length < 3; if (!l.some(([k]) => k === S.k) || l.length < 3) S.k = "";
+  $("#kinds").replaceChildren(...l.map(([k, t]) => h("button", { "data-k": k, onclick: () => { S.k = k; S.o = ""; save(); renderOffers(); } }, t)));
+}
 function renderOffers() {
   const list = $("#olist"), line = $("#osay"); list.replaceChildren();
   document.querySelectorAll("#kinds button").forEach(b => b.setAttribute("aria-pressed", !S.o && b.dataset.k === S.k));
@@ -641,7 +686,7 @@ function renderFinder() {
     const diff = total == null ? null : Math.round((total - price) * 100) / 100;
     best.append(h("h4", null, full.length ? (unk.length ? "أرخص بكج للي عرفناه بس" : want.length > 1 ? "أرخص بكج فيه كل المطلوب" : "أرخص عرض فيه المطلوب") : unk.length ? "عروض تغطي اللي عرفناه" : "عروض تغطي المطلوب مع بعض"), h("div", { class: "big" }, h("b", null, num(price)), "ر.س"));
     if (diff != null) best.append(h("p", { class: diff > 0 ? "good" : "" }, diff > 0 ? `يوفّر ${sar(diff)} عن المتفرقة` : diff < 0 ? `المتفرقة أرخص بـ ${sar(-diff)}` : "نفس سعر المتفرقة"));
-  } else best.append(h("h4", null, want.length > 1 ? "ما فيه بكج فيه كل المطلوب" : "ما فيه عرض لهالخدمة"), h("p", null, partial.length ? "الأقرب له تحت، ومكتوب الناقص في كل واحد." : total != null ? "السعر العادي هو المتاح." : "وما لها سعر لحالها في النظام."));
+  } else best.append(h("h4", null, want.length > 1 ? "ما فيه بكج فيه كل المطلوب" : word("ما فيه عرض لهالخدمة", "ما فيه عرض لهالتحليل")), h("p", null, partial.length ? "الأقرب له تحت، ومكتوب الناقص في كل واحد." : total != null ? "السعر العادي هو المتاح." : "وما لها سعر لحالها في النظام."));
   const sep = h("div", null, h("h4", null, want.length > 1 ? "لو انطلبت متفرقة" : "لو انطلب لحاله"));
   sep.append(total != null ? h("div", { class: "big" }, h("b", null, num(total)), "ر.س") : h("p", null, "ما نقدر نجمعها، فيه خدمة ما لها سعر لحالها."));
   if (want.length > 1) sep.append(h("dl", null, separate.items.flatMap(x => [h("dt", null, h("bdi", null, nameOf(x.item))), h("dd", null, x.price != null ? sar(x.price) : x.item.st === "unused" ? STATUS_AR.unused : "ضمن بكج فقط")])));
@@ -674,7 +719,7 @@ const SAVE_ERR = {
 };
 SAVE_ERR.denied = SAVE_ERR.login;
 async function readUploads() { const l = await loadUploads(); readAt = Date.now(); return l; }
-const freeze = on => $("#pUpload").querySelectorAll("button, input").forEach(e => { e.disabled = on; });
+const freeze = on => UP_BOX.querySelectorAll("button, input").forEach(e => { e.disabled = on; });
 async function commit(change) {
   if (saving) return false;
   saving = true; freeze(true); let msg = "";
@@ -690,14 +735,30 @@ async function commit(change) {
   if (msg) { U.done = ""; render(); return false; }
   rebuild(); return true;
 }
-/* رجع للصفحة بعد ساعة أو أكثر: نقرا الشيتات مرة وحدة، ونبني بس لو تغيّرت. بدون مؤقّت لأن كل قراءة لها حصة */
+/* الصفحة تغفى: بعد ساعة من آخر قراءة ما نقرا شي لين أحد يستخدمها، وقتها نقرا الشيتات مرة وحدة ونبني بس لو تغيّرت */
+const HOUR = 60 * 60000;
+let retryAt = 0, held = null, release = null;
 function refresh() {
-  if (!idx || document.hidden || U.review || saving || reading || refreshing || Date.now() - readAt < 60 * 60000) return;
+  if (!idx || document.hidden || U.review || U.edit || U.del || saving || reading || refreshing || Date.now() - readAt < HOUR || Date.now() < retryAt) return;
   refreshing = (async () => {
-    try { const l = await readUploads(); if (JSON.stringify(l) !== JSON.stringify(uploads)) { uploads = l; rebuild(); } }
-    catch (e) { console.warn(e); }
+    try {
+      const l = await readUploads(); if (JSON.stringify(l) === JSON.stringify(uploads)) return;
+      await Promise.race([held, new Promise(ok => setTimeout(ok, 1500))]);       // الضغطة اللي صحّت الصفحة تكمل قبل ما نبدّل الصفوف
+      if (!idx || U.review || U.edit || U.del) { uploads = l; stale = true; return; }
+      uploads = l; keepTyping(rebuild);
+    } catch (e) { console.warn(e); retryAt = Date.now() + 5 * 60000; }           // ما ضبطت: ما نعيد مع كل ضغطة
   })().finally(() => { refreshing = null; });
 }
+let stale = false;                                         // وصل جديد وهو يراجع شيت: نبنيه أول ما يخلص
+function keepTyping(f) {
+  if (S.tab in S.q) S.q[S.tab] = $("#q").value; else if (S.tab === "offers") { S.w = $("#w").value; S.oq = $("#oq").value; }
+  const a = $("#want input"), v = a?.value, on = a && document.activeElement === a; f();
+  const b = $("#want input"); if (b && v) b.value = v; if (b && on) b.focus({ preventScroll: true });
+}
+document.addEventListener("pointerdown", () => { held = new Promise(ok => { release = ok; }); }, { capture: true, passive: true });
+for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, () => { const ok = release; held = release = null; if (ok) setTimeout(ok, 0); }, { capture: true, passive: true });
+for (const ev of ["pointerdown", "keydown", "input"]) document.addEventListener(ev, refresh, { capture: true, passive: true });
+addEventListener("focus", refresh);
 async function takeFile(files) {
   if (!files?.length || saving) return;
   const my = ++U.busy; U.review = null; U.err = null; U.done = ""; renderUpload(true);
@@ -748,7 +809,7 @@ function reviewBox(rv) {
     h("div", { class: "cts" }, UP_ORDER.map(s => h("div", { class: `ct-${s} ${c[s] ? "" : "zero"}` }, h("b", null, num(c[s])), h("span", null, UP_AR[s])))),
     (parsed.warnings.length > 0 || dup > 0) && h("ul", { class: "wr" }, parsed.warnings.map(w => h("li", null, w)), dup > 0 && h("li", null, `فيه ${count(dup, "سطر مكرر", "سطرين مكررة", "أسطر مكررة", "سطر مكرر")} بنفس الكود، وأخذنا أول واحد.`)),
     h("div", { class: "when" }, h("h3", null, "مدة العروض"), h("p", { class: "hint" }, rv.hint ? "التاريخ مأخوذ من اسم الملف. طابقه مع تاريخ الإيميل وعدّله لو يختلف." : "اكتب التاريخ الموجود في الإيميل."), d.el),
-    h("div", { class: "acts" }, h("button", { class: "go", id: "ok", onclick: () => approve(rv, d) }, "اعتماد"), h("button", { class: "no", id: "cancel", onclick: () => { U.review = null; renderUpload(); $("#pick").focus(); } }, "إلغاء")));
+    h("div", { class: "acts" }, h("button", { class: "go", id: "ok", onclick: () => approve(rv, d) }, "اعتماد"), h("button", { class: "no", id: "cancel", onclick: () => { U.review = null; if (stale) rebuild(); else renderUpload(); $("#pick").focus(); } }, "إلغاء")));
   if (main.length) box.append(planTable(main)); else box.append(h("p", { class: "hint", style: "padding-top:24px" }, "كل اللي في الشيت موجود بنفس السعر، والاعتماد يجدد تاريخه بس."));
   if (same.length) {
     let t = null; const b = h("button", { class: "fold", "aria-expanded": "false", onclick: () => { if (!t) b.after(t = planTable(same)); else t.hidden = !t.hidden; b.setAttribute("aria-expanded", !t.hidden); } }, h("span", null, `موجود بنفس السعر (${num(same.length)})`, icon("down", 16)));
@@ -769,7 +830,7 @@ async function approve(rv, d) {
 }
 function uploadRow(u) {
   const st = uploadState(u), at = k => () => { U.edit = U.del = null; U[k] = u.id; U.done = ""; draft = { from: u.from || "", to: u.to || "" }; renderUpload(); $(k === "edit" ? "#edfrom" : "#delNo").focus(); };
-  const back = k => { U.edit = U.del = null; renderUpload(); [...document.querySelectorAll(".ul")].find(e => e.dataset.id === u.id)?.querySelector(k)?.focus(); };
+  const back = k => { U.edit = U.del = null; if (stale) rebuild(); else renderUpload(); [...document.querySelectorAll(".ul")].find(e => e.dataset.id === u.id)?.querySelector(k)?.focus(); };
   const row = h("div", { class: `ul ${st}`, "data-id": u.id },
     h("div", { class: "um" }, h("div", { class: "n" }, h("bdi", null, u.file || "شيت بدون اسم")), h("div", { class: "meta" }, h("span", null, offersN(u.rows.length)), h("span", null, `انرفع ${dateAr(dayISO(new Date(u.at)))}`))),
     h("div", { class: "up" }, h("span", { class: "bd" }, st === "active" ? "ساري" : st === "expired" ? "منتهي — عروضه موقوفة" : `يبدأ ${dateAr(u.from)}`), h("div", { class: "pd" }, period(u))),
@@ -800,7 +861,7 @@ function renderUpload(reading) {
 let base = null, uploads = [], idx = null, byId = null, builtOn = "";
 function dayISO(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 function build() { builtOn = dayISO(); idx = buildIndex(applyUploads(base, uploads)); byId = new Map(idx.items.map(x => [x.id, x])); }
-function rebuild() { build(); if (U.review) U.review.plan = planUpload(idx, U.review.parsed); render(); }
+function rebuild() { build(); stale = false; if (tabsNow().join() !== drawn) drawTabs(); if (U.review) U.review.plan = planUpload(idx, U.review.parsed); render(); }
 function newDay() { if (idx && !document.hidden && dayISO() !== builtOn) rebuild(); }
 
 /* ── الحالة في الرابط ── */
@@ -814,7 +875,7 @@ function readHash() {
   const list = k => (p.get(k) || "").split(",").filter(Boolean);
   S.w = p.get("w") || ""; S.oq = p.get("oq") || ""; S.o = p.get("o") || ""; S.k = KINDS.some(k => k[0] === p.get("k")) ? p.get("k") : "";
   S.drop = new Set(list("drop")); S.plus = list("plus"); S.swap = new Map(list("swap").map(x => x.split(":")));
-  if (p.get("tab") === "upload" && !unlocked) save();        // الرابط ما يفتح الخانة وهي مخفية
+  if (TABS.includes(p.get("tab")) && p.get("tab") !== S.tab) save();        // خانة مخفية أو ما هي لهالحساب: الرابط ما يفتحها
 }
 function save(push) {
   const p = new URLSearchParams({ tab: S.tab }), put = (k, v) => { if (v) p.set(k, v); };
@@ -833,21 +894,22 @@ function showTab(b) { const t = $("#tabs"), a = b.getBoundingClientRect(), c = t
 function render() {
   const items = S.tab in S.q, panel = items ? "#pItems" : S.tab === "offers" ? "#pOffers" : "#pUpload";
   document.querySelectorAll(".tab").forEach(b => { const on = b.dataset.t === S.tab; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; if (on) showTab(b); });
-  for (const p of ["#pItems", "#pOffers", "#pUpload"]) $(p).hidden = p !== panel;
+  for (const p of ["#pItems", "#pOffers", "#pUpload"]) if ($(p)) $(p).hidden = p !== panel;
   $(panel).setAttribute("aria-labelledby", "t-" + S.tab);
   if (items) {
-    $("#q").placeholder = S.tab === "all" && NARROW.matches ? "تحليل، أشعة، إبرة، بكج…" : HINT[S.tab]; $("#q").setAttribute("aria-label", HINT[S.tab]); setVal($("#q"), S.q[S.tab]);
+    $("#q").placeholder = hint(S.tab); $("#q").setAttribute("aria-label", word(HINT[S.tab], hint(S.tab))); setVal($("#q"), S.q[S.tab]);
     $("#quick").setAttribute("aria-label", S.tab === "clinic" ? "التخصص" : "بحث سريع");
     $("#quick").hidden = S.tab === "all";
     if (S.tab === "clinic") renderCats(); else if (QUICK[S.tab]) $("#quick").replaceChildren(...QUICK[S.tab].map(t => h("button", { onclick: () => { S.q[S.tab] = t; setVal($("#q"), t); save(); renderItems(); } }, t)));
     renderItems();
   } else if (S.tab === "upload") renderUpload();
-  else { setVal($("#w"), S.w); setVal($("#oq"), S.oq); renderFinder(); renderOffers(); }
+  else { $("#oq").placeholder = word("اسم العرض أو أي خدمة داخله", "اسم البكج أو أي تحليل داخله"); setVal($("#w"), S.w); setVal($("#oq"), S.oq); drawKinds(); renderFinder(); renderOffers(); }
 }
 function debounce(f, ms = 80) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; }
 
 /* ── الأحداث ── */
 function typed(id) {
+  if (!idx) return;
   const el = $("#" + id), v = el.value;
   if (id === "q") { S.q[S.tab] = v; save(); renderItems(); if ($("#pItems").getBoundingClientRect().top < 0) $("#pItems").scrollIntoView({ block: "start" }); }
   else if (id === "w") { S.w = v; if (!v.trim()) { S.drop.clear(); S.swap.clear(); } save(); renderFinder(); }
@@ -867,13 +929,12 @@ function wire() {
   }
   document.querySelectorAll("[data-clear]").forEach(b => { b.append(icon("x", 20)); b.addEventListener("click", () => clear($("#" + b.dataset.clear))); });
   $("#eg").append(h("span", null, "مثال:"), ...EG.map(t => h("button", { onclick: () => { S.w = t; setVal($("#w"), t); save(); renderFinder(); $("#w").focus(); } }, t)));
-  $("#kinds").append(...KINDS.map(([k, t]) => h("button", { "data-k": k, onclick: () => { S.k = k; S.o = ""; save(); renderOffers(); } }, t)));
   $("#tabs").addEventListener("keydown", e => {
     const T = tabsNow(), i = T.indexOf(S.tab), n = { ArrowLeft: i + 1, ArrowRight: i - 1, Home: 0, End: T.length - 1 }[e.key]; if (n == null) return;
     e.preventDefault(); goTab(T[(n + T.length) % T.length], true);
   });
   document.addEventListener("keydown", e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (!idx || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     if (S.tab === "upload") return;
     const a = document.activeElement, field = a?.matches("input:not([type=checkbox])");
     if ((e.key === "/" || e.code === "Slash" && !e.shiftKey) && !field) { e.preventDefault(); main().focus(); main().select(); return; }
@@ -888,9 +949,9 @@ function wire() {
     } else if ((e.key === "Enter" || e.key === " ") && a === row && row?.toggle) { e.preventDefault(); row.toggle(); }
   });
   // رفع الشيت: زر أو سحب
-  $("#pick").addEventListener("click", () => $("#file").click());
-  $("#file").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; takeFile(f); });
-  const files = e => [...(e.dataTransfer?.types || [])].includes("Files"), over = on => $("#drop").classList.toggle("over", on);
+  UP_BOX.querySelector("#pick").addEventListener("click", () => $("#file").click());
+  UP_BOX.querySelector("#file").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; takeFile(f); });
+  const files = e => [...(e.dataTransfer?.types || [])].includes("Files"), over = on => UP_BOX.querySelector("#drop").classList.toggle("over", on);
   addEventListener("dragover", e => { if (files(e)) { e.preventDefault(); const ok = S.tab === "upload" && !U.review; e.dataTransfer.dropEffect = ok ? "copy" : "none"; over(ok); } });
   addEventListener("dragleave", e => { if (!e.relatedTarget) over(false); });
   addEventListener("drop", e => { if (files(e)) { e.preventDefault(); over(false); if (S.tab === "upload" && !U.review) takeFile([...e.dataTransfer.files]); } });
@@ -900,45 +961,109 @@ function wire() {
 }
 const tabBtn = t => h("button", { class: "tab", role: "tab", id: "t-" + t, "data-t": t, "aria-selected": "false", "aria-controls": t === "offers" ? "pOffers" : t === "upload" ? "pUpload" : "pItems", onclick: () => idx && goTab(t) }, TAB_AR[t]);
 const spot = h("button", { class: "hb", tabindex: "-1", "aria-hidden": "true", onmousedown: e => e.preventDefault(), onclick: () => idx && unlock(!unlocked) });
-$("#tabs").append(...tabsNow().map(tabBtn), spot);
+const UP_BOX = $("#pUpload"), UP_HOME = UP_BOX.parentNode, MENU = [...$(".me").children]; UP_BOX.remove();
+let drawn = "";
+function drawTabs() {
+  const l = tabsNow(); drawn = l.join(); if (!l.includes(S.tab)) S.tab = "all";
+  $("#tabs").replaceChildren(...l.map(tabBtn), ...(idx && canUpload() ? [spot] : [])); $("#tabs").classList.toggle("unl", unlocked);
+}
+/* شكل الصفحة حسب الحساب: المختبر ما له إلا هالصفحة وزر خروج، وبدون رفع شيت */
+function setView(v) {
+  keepView(v === "lab" ? "lab" : "main"); drawMenu();
+  if (canUpload()) UP_HOME.append(UP_BOX); else UP_BOX.remove();
+}
+const outBtn = h("button", { class: "out", onclick: () => askOut(true) }, "خروج");
+/* نسيان الرابط يحتاج الرابط من جديد عشان يرجع، فنسأل أول */
+const askErr = h("p", { class: "askE", role: "alert" }), askYes = h("button", { class: "yes", onclick: leave }, "انسَ الرابط"), askNo = h("button", { class: "keep", onclick: () => askOut(false) }, "تراجع");
+const askBox = h("div", { class: "ask", role: "group", "aria-label": "تأكيد الخروج", onkeydown: e => { if (e.key === "Escape") { e.stopPropagation(); askOut(false); } } }, h("p", null, "تنسى رابط المختبر على هذا الجهاز؟ بتحتاج تفتح الرابط من جديد عشان ترجع."), askErr, h("div", null, askYes, askNo));
+function askOut(on) { if (on) { askErr.textContent = ""; outBtn.replaceWith(askBox); askNo.focus(); } else { askBox.replaceWith(outBtn); outBtn.focus(); } }
+function drawMenu() { $(".me").replaceChildren(...MENU.filter(e => !isLab() || e.matches(".rl-cur"))); askBox.remove(); if (isLab() && idx) $(".bar-in").append(outBtn); else outBtn.remove(); }
 function unlock(on) {
-  if (on) { unlocked = true; spot.before(tabBtn("upload")); $("#tabs").classList.add("unl"); goTab("upload"); return; }
+  if (on) { unlocked = true; drawTabs(); goTab("upload"); return; }
   U.busy++; U.review = U.err = U.edit = U.del = null; U.done = U.fail = "";
   if (S.tab === "upload") { S.tab = "all"; save(); }
-  unlocked = false; $("#t-upload").remove(); $("#tabs").classList.remove("unl"); render(); main().focus({ preventScroll: true });
+  unlocked = false; drawTabs(); if (stale) rebuild(); else render(); main().focus({ preventScroll: true });
 }
-$("#lock").addEventListener("click", () => unlock(false));
+UP_BOX.querySelector("#lock").addEventListener("click", () => unlock(false));
 
-/* حالات الفتح: [العنوان، الشرح، زر لوحة الإجازات] */
+/* ── الفتح والدخول ── */
 const START_ERR = {
-  login: ["الأسعار للموظفين", "سجّل دخولك من لوحة الإجازات وارجع هنا.", true],
-  denied: ["هذا الحساب ما له صلاحية على الأسعار", "ادخل بحساب الموظفين من لوحة الإجازات.", true],
+  denied: ["هذا الحساب ما له صلاحية على الأسعار", "ادخل بحساب الأسعار."],
+  link: ["الرابط هذا ما عاد يشتغل", "اطلب رابط المختبر الجديد من أنس."],
   setup: ["الصفحة ما تفعّلت للحين", "كلّم أنس."],
   other: ["ما قدرنا نحمّل الأسعار", "تأكد من الإنترنت وجرّب مرة ثانية."],
 };
+const SIGN_ERR = { badlogin: "الإيميل أو كلمة المرور غلط", wait: "محاولات كثيرة. انتظر شوي وجرّب", net: "تأكد من الإنترنت وجرّب" };
 const WAIT = [...$("#state").childNodes];
-let starting = false, stuck = "";                           // stuck: رمز آخر خطأ فتح
+let starting = false, signing = false, wired = false, stuck = "";      // stuck: رمز آخر خطأ فتح
+function signForm() {
+  const err = h("p", { role: "alert" }), go = h("button", { class: "go" }, "دخول"); go.type = "submit";
+  const mail = h("input", { type: "email", name: "username", autocomplete: "username", autocapitalize: "off", spellcheck: "false", required: true }), pass = h("input", { type: "password", name: "password", autocomplete: "current-password", required: true });
+  const form = h("form", { class: "si", novalidate: true, onsubmit: async e => {
+    e.preventDefault(); if (signing) return;
+    if (!mail.value.trim() || !pass.value) { err.textContent = "اكتب الإيميل وكلمة المرور"; (mail.value.trim() ? pass : mail).focus(); return; }
+    signing = true; go.disabled = true; go.textContent = "ندخل…"; err.textContent = "";
+    try { await signIn(mail.value.trim(), pass.value); }
+    catch (x) {
+      signing = false; go.disabled = false; go.textContent = "دخول";
+      err.textContent = (Object.hasOwn(SIGN_ERR, x?.code) && SIGN_ERR[x.code]) || SIGN_ERR.net; pass.focus(); pass.select(); return;
+    }
+    signing = false; if (idx) return; await start();
+  } }, h("label", null, "الإيميل", mail), h("label", null, "كلمة المرور", pass), err, go, h("small", null, "المختبر: افتح رابط المختبر اللي أرسله أنس."));
+  $("#state").replaceChildren(h("b", null, "الأسعار للموظفين"), "ادخل بحساب الأسعار.", form); $("#state").hidden = false; stuck = "login";
+  if (!TOUCH.matches) mail.focus({ preventScroll: true });
+}
 async function start(quiet) {
-  if (starting || idx) return;
-  starting = true; const st = $("#state"); if (!quiet) st.replaceChildren(...WAIT);
-  try { [base, uploads] = await Promise.all([loadData(), readUploads()]); build(); }
+  if (starting || signing || idx) return;
+  starting = true; const st = $("#state"); if (!quiet) { st.replaceChildren(...WAIT); $("#tabs").classList.toggle("off", !view); }
+  try { const up = readUploads(); up.catch(() => {}); base = await loadData(); uploads = await up; build(); }   // خطأ البيانات أهم (مثل رابط منتهي)
   catch (e) {
-    console.warn(e); idx = null;
-    const code = Object.hasOwn(START_ERR, e?.code) ? e.code : "other", [title, text, staff] = START_ERR[code], again = h("button", { class: staff ? "no" : "btn", onclick: () => start() }, "حاول مرة ثانية");
-    if (!quiet || code !== stuck) st.replaceChildren(h("b", null, title), text, staff ? h("div", { class: "acts" }, h("a", { class: "go", href: "./staff.html" }, "لوحة الإجازات"), again) : again);
+    console.warn(e?.code || e); idx = null; $("#tabs").classList.add("off");
+    const code = e?.code === "login" || Object.hasOwn(START_ERR, e?.code) ? e.code : "other";
+    if (quiet && code === stuck) return;
+    if (code === "login") { signForm(); return; }
+    const [title, sub] = START_ERR[code];
+    st.replaceChildren(h("b", null, title), sub, code === "denied"
+      ? h("div", { class: "acts" }, h("button", { class: "go", onclick: async () => { try { await signOut(); } catch (x) { console.warn(x); } signForm(); } }, "دخول بحساب ثاني"))
+      : code === "link" ? h("div", { class: "acts" }, h("button", { class: "go", onclick: () => start() }, "حاول مرة ثانية"), h("button", { class: "no", onclick: dropLink }, "دخول الاستقبال"))
+      : h("button", { class: "btn", onclick: () => start() }, "حاول مرة ثانية"));
+    if (code === "link") { keepView("lab"); drawMenu(); }      // المرة الجاية ما ترمش خانات الاستقبال
     stuck = code; return;
   } finally { starting = false; }
-  st.hidden = true; wire(); readHash(); render(); main().focus({ preventScroll: true });
+  stuck = ""; st.hidden = true; st.replaceChildren(); setView(who().mode); drawTabs(); $("#tabs").classList.remove("off");
+  if (!wired) { wired = true; wire(); }
+  readHash(); render(); main().focus({ preventScroll: true });
   if (S.o) $("#all").scrollIntoView({ block: "start" });
 }
-/* سجّل دخوله في تبويب ثاني ورجع: نجرب لحالنا، ومرة ثانية بعد لحظة لأن الدخول ياخذ ثانية لين يوصل هالتبويب */
+/* ينسى رابط المختبر ويفتح من جديد: نموذج الدخول، أو العرض الكامل لو أنس داخل على هالجهاز */
+async function dropLink() {
+  try { await signOut(); } catch (e) { console.warn(e); return false; }
+  keepView(null); drawMenu(); await start(); return true;
+}
+/* خروج المختبر: بعد ما ينسى الرابط نشيل كل البيانات من الصفحة */
+async function leave() {
+  askYes.disabled = askNo.disabled = true; let ok = true;
+  try { await refreshing; await signOut(); } catch (e) { console.warn(e); ok = false; }
+  askYes.disabled = askNo.disabled = false;
+  if (!ok) { askErr.textContent = "ما ضبط. جرّب مرة ثانية."; return; }
+  idx = base = byId = null; uploads = []; want = []; picked.clear(); S = blank(); unlocked = stale = false; readAt = retryAt = 0;
+  for (const p of ["#list", "#quick", "#say", "#want", "#found", "#olist", "#osay", "#kinds"]) $(p).replaceChildren();
+  for (const id of ["q", "w", "oq"]) setVal($("#" + id), "");
+  $("#pItems").hidden = $("#pOffers").hidden = true;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+  keepView(null); drawMenu(); $("#state").hidden = false; scrollTo(0, 0); await start();
+}
+/* لصق رابط المختبر في تبويب مفتوح ما يعيد تحميل الصفحة لحاله */
+addEventListener("hashchange", () => { if (/[#&]lab=/.test(location.hash)) location.reload(); });
+/* دخل من تبويب ثاني ورجع: نجرب لحالنا، ومرة ثانية بعد لحظة لأن الدخول ياخذ ثانية لين يوصل هالتبويب */
 document.addEventListener("visibilitychange", async () => {
-  const need = () => !document.hidden && !idx && (stuck === "login" || stuck === "denied");
+  const need = () => !document.hidden && !idx && !signing && (stuck === "login" || stuck === "denied");
   if (!need() || starting) return;
   await start(true); if (need() && stuck === "login") setTimeout(() => { if (need()) start(true); }, 1500);
 });
+drawTabs(); drawMenu(); $("#tabs").classList.toggle("off", !view);
 document.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-selected", b.dataset.t === (new URLSearchParams(location.hash.slice(1)).get("tab")?.replace("upload", "all") || "all")));
 start();
-autoUpdate(() => !!U.review || !!U.edit || !!U.del || saving || reading > 0);
+autoUpdate(() => !!U.review || !!U.edit || !!U.del || saving || signing || reading > 0 || [...document.querySelectorAll(".si input")].some(i => i.value));
 </script>
 </body></html>
