@@ -1,0 +1,944 @@
+<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>الخدمات والأسعار</title><meta name="robots" content="noindex"><meta name="theme-color" content="#FFFFFF">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="./theme.js?v=20261223a"></script><link href="./theme.css?v=20261223a" rel="stylesheet">
+<style>
+/* (23/12) الخدمات والأسعار — نفس شكل «ناصع» */
+*{margin:0;box-sizing:border-box}
+body{font:16px/1.5 "IBM Plex Sans Arabic",system-ui,"Segoe UI",Tahoma,sans-serif;color:var(--ink);background:var(--bg);min-height:100vh;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}a{color:inherit;text-decoration:none}
+button,input{font:inherit;color:inherit;background:none;border:0;padding:0}button{cursor:pointer;text-align:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:8px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.wrap{max-width:1040px;margin:0 auto;padding:24px 28px 80px}
+:root{--sidew:clamp(196px,15vw,232px);--sd:0px}
+.bar{background:var(--bg);border-bottom:1px solid var(--line)}
+.bar-in{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:10px 16px 0}
+.brand{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:600}.brand b{font-weight:600}
+.brand svg:first-child g{fill:var(--acc)}.brand svg:first-child circle{fill:var(--bg)}
+.brand .ib{margin-inline-start:auto}
+.me{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}.me::-webkit-scrollbar{display:none}
+.me>*{position:relative;display:flex;align-items:center;gap:11px;height:44px;padding:0 10px;border-radius:10px;font-size:15.5px;color:var(--ink);white-space:nowrap;flex:none}
+.me>a:hover{background:var(--hov)}.me>:focus-visible{outline-offset:-2px}
+.me>.rl-cur{background:var(--tint);color:var(--acc2);font-weight:600}
+.nw{position:absolute;top:8px;inset-inline-end:12px;fill:var(--dang)}
+@media (max-width:1100px){.me>*{padding-inline-end:24px}.nw{inset-inline-end:12px}}
+@media (min-width:1101px){
+ :root{--sd:var(--sidew)}body{padding-inline-start:var(--sidew)}
+ .bar{position:fixed;inset:0 0 0 auto;width:var(--sidew);border:0;border-left:1px solid var(--line);z-index:8}
+ .bar-in{height:100%;display:flex;flex-direction:column;gap:0;padding:20px 14px 14px;overflow:auto;scrollbar-width:thin}
+ .brand{padding:0 10px;margin-bottom:14px;flex:none}.brand .ib{margin-inline-end:-8px}
+ .me{flex-direction:column;overflow:visible;gap:0;flex:none}.me>*{height:42px;width:100%}
+ .top{padding-top:6px!important}
+}
+
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 32px;padding-top:30px;border-bottom:1px solid var(--line)}
+h1{font-size:38px;font-weight:600;line-height:1.3;padding-bottom:16px}
+.tabs{display:flex;gap:26px;position:relative}
+/* زر التعديل المخفي بعد آخر خانة: ما يبان بأي وضع. على الشاشات العريضة برّا حد الشريط فما يترك فراغ */
+.hb,.hb:hover,.hb:active,.hb:focus,.hb:focus-visible{background:none;border:0;box-shadow:none;outline:0;opacity:1;color:transparent;cursor:default;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+.hb{position:absolute;top:0;bottom:0;inset-inline-start:calc(100% + 6px);width:clamp(20px,calc((100vw - var(--sd) - 1040px)/2 + 12px),64px)}
+@media (max-width:1309px){.tabs:not(.unl) .hb{position:static;width:64px;flex:none}}
+.tab{position:relative;padding:12px 0 18px;font-size:18px;font-weight:500;color:var(--mut)}
+.tab:hover{color:var(--ink)}.tab[aria-selected=true]{color:var(--acc);font-weight:600}
+.tab[aria-selected=true]::after{content:"";position:absolute;inset-inline:0;bottom:-1px;height:2px;background:var(--acc)}
+
+/* خانة البحث */
+.dock{position:sticky;top:0;z-index:5;background:var(--bg);padding-top:16px}
+.field{display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--edge);transition:border-color .15s}
+.field:focus-within{border-color:var(--acc);box-shadow:0 1px 0 var(--acc)}
+.field>svg{flex:none;color:var(--mut)}.field:focus-within>svg{color:var(--acc)}
+.field input{flex:1;min-width:0;height:64px;font-size:27px;font-weight:300;outline:0}
+.field input::placeholder{color:var(--faint);opacity:1}
+.field input::-webkit-search-cancel-button{display:none}
+.field .ib{color:var(--mut);margin-inline-end:-10px}
+.field.sm input{height:52px;font-size:19px;font-weight:400}
+.key{flex:none;font-size:13px;line-height:22px;min-width:24px;text-align:center;color:var(--mut);border:1px solid var(--line);border-radius:6px}
+.field:focus-within .key{visibility:hidden}
+.quick{display:flex;flex-wrap:wrap;gap:0 24px;padding-top:8px}
+.quick button{min-height:40px;color:var(--mut);font-weight:500}
+.quick button:hover{color:var(--acc)}.quick button[aria-pressed=true]{color:var(--acc);font-weight:600}
+.quick small{font-size:13.5px;font-weight:400;color:var(--mut);margin-inline-start:6px;font-variant-numeric:tabular-nums}.quick .mr{display:flex;align-items:center;gap:6px}.mr svg{transition:transform .18s}.mr[aria-expanded=true] svg{transform:rotate(180deg)}
+.quick span{line-height:40px;color:var(--mut)}
+.say{color:var(--mut);padding:14px 0 10px;font-size:15px}.say b{color:var(--ink);font-weight:500}
+
+/* الصفوف */
+.rows{border-top:1px solid var(--line)}
+.row{position:relative;border-bottom:1px solid var(--line)}.row:focus-visible{outline:0}.row:focus-visible::before{content:"";position:absolute;inset-inline-start:-14px;top:18px;width:3px;height:28px;border-radius:2px;background:var(--acc)}
+.head{display:grid;grid-template-columns:minmax(0,1fr) 124px 124px 164px 28px;column-gap:18px;align-items:start;padding:18px 0}
+.head,.tk label{-webkit-tap-highlight-color:transparent}.can>.head{cursor:pointer}.can>.head:hover .nm,.can>.head:hover .chev{color:var(--acc)}
+.nm{font-size:18px;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+.en{color:var(--mut);font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.ltr{direction:ltr;text-align:right}
+.ds{color:var(--mut2);font-size:15px;line-height:1.6;margin-top:4px;max-width:62ch;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.open .ds{display:block}
+.meta{color:var(--mut);font-size:14.5px;margin-top:3px}.meta>*+*::before{content:" · ";color:var(--mut);font-weight:400}.meta .hot{color:var(--acc);font-weight:500}.meta .soon{color:var(--warn)}
+.miss{color:var(--warn);font-size:15px;font-weight:500;margin-top:4px}
+.badge{display:inline-block;font-size:13.5px;font-weight:500;color:var(--acc);margin-top:4px}
+.off .badge{color:var(--mut)}.off .nm{color:var(--mut);font-weight:500}.off .code{color:var(--mut)}
+.cc{padding-top:1px}
+.code{position:relative;display:inline-block;font:500 13.5px/26px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;direction:ltr;padding:0 9px;border:1px solid var(--line);border-radius:7px;color:var(--mut2);white-space:nowrap;max-width:100%}
+.code::before{content:"";position:absolute;inset:-9px -4px}
+.code>span{display:block;overflow:hidden;text-overflow:ellipsis}
+.code:hover{border-color:var(--acc);color:var(--acc)}
+.code i{position:absolute;inset:0;display:none;place-items:center;font:500 13px/1 "IBM Plex Sans Arabic",system-ui,sans-serif;color:var(--ok)}
+.code.did{border-color:var(--ok)}.code.did>span{visibility:hidden}.code.did i{display:grid}
+.cp{position:relative;color:var(--acc);font-weight:500;font-size:14.5px;white-space:nowrap}.cp::before{content:"";position:absolute;inset:-9px -6px}.cp:hover{text-decoration:underline;text-underline-offset:5px}
+.cp i{position:absolute;inset:0;display:none;align-items:center;font-style:normal;color:var(--ok)}.cp.did{text-decoration:none}.cp.did>span{visibility:hidden}.cp.did i{display:flex}
+.cp.mk{font-size:13.5px;color:var(--warn)}
+.an{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;margin-top:4px;font-size:14.5px;font-weight:500;color:var(--warn)}
+.pr{text-align:left;line-height:1.3}
+.pr b{font-size:34px;font-weight:300;line-height:1;font-variant-numeric:tabular-nums}.pr small{font-size:14px;color:var(--mut)}
+.pr .via{display:block;color:var(--acc);font-weight:600;font-size:15.5px;margin-top:4px;font-variant-numeric:tabular-nums}
+.pr .was{display:block;color:var(--mut);font-size:14.5px;margin-top:4px;font-variant-numeric:tabular-nums}.pr .was em{font-style:normal;color:var(--ok);font-weight:500;margin-inline-start:8px}
+.lo{display:contents}
+.pr{display:grid;white-space:nowrap}.ps{grid-area:1/1;visibility:hidden}.ps.on{visibility:visible}
+.nt{display:block;color:var(--mut);font-size:13.5px;margin-top:3px;font-variant-numeric:tabular-nums}
+.tk{display:flex;flex-direction:column;align-items:flex-start}
+.tk label{display:flex;align-items:center;gap:7px;min-height:29px;cursor:pointer;font-size:14px;color:var(--mut2);white-space:nowrap;user-select:none;-webkit-user-select:none}
+.tk input{appearance:auto;width:18px;height:18px;flex:none;accent-color:var(--fill);cursor:pointer}.tk label:hover,.tk label:has(:checked){color:var(--acc)}
+.tk small{display:inline-block;font-size:13px;margin-right:4px;font-variant-numeric:tabular-nums}
+.pr.of b{color:var(--acc)}.pr .none{color:var(--mut);font-size:15px}
+.chev{width:28px;height:34px;display:grid;place-items:center;color:var(--mut)}.chev svg{transition:transform .18s}.open>.head .chev svg{transform:rotate(180deg)}
+.chev::before{content:"";position:absolute;width:44px;height:44px}.chev{position:relative}
+.more{padding:0 0 20px}
+.more h4{font-size:14.5px;font-weight:500;color:var(--mut);padding-bottom:4px}
+.ln{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 18px;align-items:center;padding:7px 0;border-top:1px solid var(--line);cursor:pointer}
+.nc{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-width:0}
+.ln .n{font-weight:500;overflow-wrap:anywhere}.ln .s{color:var(--mut);font-size:14.5px;white-space:nowrap}.ln .v{font-variant-numeric:tabular-nums;white-space:nowrap;min-width:84px;text-align:left}
+.ln:hover .n{color:var(--acc)}
+.ct{display:grid;grid-template-columns:1fr 1fr;column-gap:40px}
+.ct .it{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:0 10px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.ct .it.plain{grid-template-columns:minmax(0,1fr) auto}
+.ct .n{font-weight:500;font-size:15.5px;overflow-wrap:anywhere}.ct .q{color:var(--acc);font-weight:600;margin-inline-start:8px}
+.ct svg{color:var(--acc);margin-top:3px}.ct .hit .n{color:var(--acc);font-weight:600}
+.btn{display:block;margin:20px auto 0;min-height:44px;padding:0 18px;color:var(--acc);font-weight:500}.btn:hover{text-decoration:underline;text-underline-offset:5px}
+.more .btn,.pk .btn{margin:6px 0 0;padding:0}
+.fold{display:flex;align-items:center;gap:16px;width:100%;min-height:48px;margin-top:22px;color:var(--mut);font-size:15px;font-weight:500}
+.fold::before,.fold::after{content:"";flex:1;height:1px;background:var(--line)}.fold:hover{color:var(--ink)}
+.fold svg{transition:transform .18s}.fold[aria-expanded=true] svg{transform:rotate(180deg)}.fold span{display:flex;align-items:center;gap:8px}
+.tag{display:inline-block;font-size:13px;font-weight:500;line-height:24px;padding:0 9px;border-radius:7px;background:var(--hov);color:var(--mut2)}.cc .tag{margin-top:8px}
+.u{font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lk{color:var(--acc);font-weight:500}.lk:hover{text-decoration:underline;text-underline-offset:5px}
+.fh{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 20px}.fh p{color:var(--mut);font-size:14.5px}
+.front{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 56px;align-items:start}
+.gh{display:flex;align-items:baseline;justify-content:space-between;gap:16px}.gh h3{padding:26px 0 10px;font-size:18px}
+.gh button{min-height:44px;color:var(--acc);font-weight:500;font-size:15px}.gh button:hover{text-decoration:underline;text-underline-offset:5px}.gh small{font-size:13.5px;font-weight:400;color:var(--mut);margin-inline-start:6px}
+.front .head{grid-template-columns:minmax(0,1fr) auto 22px;column-gap:12px;padding:13px 0 14px}
+.front .main{grid-area:1/1}.front .pr{grid-area:1/2}.front .chev{grid-area:1/3;width:22px;height:30px}.front .cc{padding:0;display:flex;align-items:center;gap:10px}
+.front .lo{grid-area:2/1/3/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 10px;padding-top:7px}.front .tk{flex-direction:row;gap:14px;margin-inline-start:auto}.front .tk label{min-height:40px;margin-block:-6px}
+.front .t3 .lo{display:contents}.front .t3 .cc{grid-area:2/1;padding-top:7px}.front .t3 .pr{grid-area:1/2/3/3}.front .t3 .chev{grid-area:1/3}.front .t3 .tk{grid-area:3/1/4/-1;margin-inline-start:0;padding-top:8px;gap:22px}
+.front .pin{grid-column:1/-1;padding-top:14px}.pin .rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 56px;border:0}.pin .row:nth-child(-n+2){border-top:1px solid var(--line)}
+.front .nm{font-size:16.5px}.front .pr b{font-size:28px}.front .ct{grid-template-columns:1fr}
+.front .ln{grid-template-columns:minmax(0,1fr) auto}.front .ln .s{grid-row:2}.front .ln .v{min-width:0}
+.packs{scroll-margin-top:84px;padding-bottom:12px}
+.empty{padding:44px 0;color:var(--mut);font-size:17px}.empty b{display:block;color:var(--ink);font-size:20px;font-weight:600}
+
+/* باحث البكجات */
+h2{font-size:22px;font-weight:600;padding-top:26px}
+h3{font-size:17px;font-weight:600;padding:30px 0 12px}h3 small{font-size:15px;font-weight:400;color:var(--mut);margin-inline-start:8px}
+#finder .dock{position:static;padding-top:2px}
+.want{display:flex;flex-wrap:wrap;gap:10px;padding-top:16px;align-items:center}
+.w{position:relative;display:flex;align-items:center;max-width:100%;border:1px solid var(--edge);border-radius:22px;min-height:42px}
+.w .t{min-height:40px;padding-inline:16px 4px;font-weight:500;display:flex;align-items:center;gap:7px;min-width:0;overflow-wrap:anywhere}
+button.t:hover{color:var(--acc)}.w .t svg{color:var(--mut);flex:none}
+.w .x{width:38px;height:40px;display:grid;place-items:center;color:var(--mut);flex:none}.w .x:hover{color:var(--red)}
+.w.dead{border-style:dashed}.w.dead .t{color:var(--mut)}
+.add input{height:40px;width:210px;padding:0 16px;outline:0;font-weight:500;font-size:16px}.add input::placeholder{color:var(--acc);opacity:1}
+.add{border-style:dashed}.add:focus-within{border:1px solid var(--acc)}
+.pop{position:absolute;top:calc(100% + 6px);inset-inline-start:0;z-index:9;width:340px;max-width:calc(100vw - 36px);max-height:340px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:var(--pop);padding:6px 0}
+.pop p{padding:8px 16px 4px;color:var(--mut);font-size:14px}
+.pop button,.pop [role=option]{display:block;width:100%;padding:9px 16px;cursor:pointer}
+.pop button:hover,.pop button:focus-visible,.pop .on{background:var(--tint);outline:0;border-radius:0}
+.pop b{display:block;font-weight:500;line-height:1.45;overflow-wrap:anywhere}
+.warn{color:var(--warn);padding-top:12px;font-size:15px}
+.sum{display:grid;grid-template-columns:1.15fr 1fr;border-block:1px solid var(--line);margin-top:22px}
+.sum>div{padding:20px 0 22px}.sum>div:first-child{padding-inline-end:40px}.sum>div+div{border-inline-start:1px solid var(--line);padding-inline-start:40px}
+.sum h4{font-size:16px;font-weight:600}
+.big{display:flex;align-items:baseline;gap:12px;font-size:19px;font-weight:600;margin:8px 0 4px}.big b{font-size:68px;font-weight:300;line-height:1.05;font-variant-numeric:tabular-nums}.best .big b{color:var(--acc)}
+.sum p{color:var(--mut)}.sum p.good{color:var(--ok);font-weight:500}
+.sum dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 16px;color:var(--mut);font-size:15px;margin-top:6px}.sum dt{overflow-wrap:anywhere}.sum dd{font-variant-numeric:tabular-nums;color:var(--ink);text-align:left}
+.all{border-top:1px solid var(--line);margin-top:44px;scroll-margin-top:0}
+.pk .rows{border-top:1px solid var(--line)}
+/* رفع شيت */
+.drop{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;margin-top:6px;padding:34px 32px;border:1.5px dashed var(--edge);border-radius:18px;transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--acc);background:var(--tint)}.drop svg{color:var(--acc);flex:none}.drop p{color:var(--mut);flex:1;min-width:220px}.drop p b{display:block;color:var(--ink);font-size:19px;font-weight:600}
+.go{min-height:44px;padding:0 22px;border-radius:22px;background:var(--fill);color:#fff;font-weight:600}.go:hover{background:var(--fill2)}.go.rd{background:var(--dang)}
+a.go{display:inline-flex;align-items:center}button:disabled{opacity:.55;cursor:default}
+.no{min-height:44px;padding:0 14px;color:var(--mut2);font-weight:500}.no:hover{color:var(--ink)}
+.acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:18px}
+.hl{display:flex;justify-content:flex-end;padding-top:8px}.hl button{min-height:40px;color:var(--mut);font-weight:500;font-size:15px}.hl button:hover{color:var(--acc)}
+.okm{color:var(--ok);font-weight:500;padding-top:20px;font-size:17px}.er{color:var(--red);font-weight:500;padding-top:20px}.er ul{color:var(--mut2);font-weight:400;padding:6px 20px 0 0;font-size:15px}
+.rv h2:focus{outline:0}.fn{color:var(--mut);overflow-wrap:anywhere}.fn bdi{color:var(--ink);font-weight:500}
+.cts{display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid var(--line);margin-top:18px}.cts>div{padding:14px 0 16px}.cts>div+div{border-inline-start:1px solid var(--line);padding-inline-start:24px}
+.cts b{display:block;font-size:46px;font-weight:300;line-height:1.15;font-variant-numeric:tabular-nums}.cts span{color:var(--mut)}.cts .zero b{color:var(--faint)}.ct-new:not(.zero) b,.ct-price:not(.zero) b,.ct-back:not(.zero) b{color:var(--acc)}
+.wr{color:var(--warn);padding:14px 20px 0 0;font-size:15px}.when h3{padding:24px 0 2px}.hint{color:var(--mut)}
+.dates{display:flex;flex-wrap:wrap;gap:10px 28px;padding-top:12px}.dt span{display:block;font-size:15px;color:var(--mut2);padding-bottom:4px}.dt small{color:var(--mut);font-size:13.5px;margin-inline-start:8px}
+.dt input{height:46px;min-width:210px;padding:0 14px;border:1px solid var(--edge);border-radius:12px;font-size:16px;font-variant-numeric:tabular-nums}.dt input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.dw{flex-basis:100%;font-weight:500}.dw:empty{display:none}
+.dn{flex-basis:100%;color:var(--warn);font-size:15px}.dn:empty{display:none}.dn.soft{color:var(--mut)}.dn.bad{color:var(--red);font-weight:500}
+.pt{width:100%;border-collapse:collapse;margin-top:26px}.pt th{text-align:right;font-size:14.5px;font-weight:500;color:var(--mut);padding:0 0 8px 16px;border-bottom:1px solid var(--line)}
+.pt td{padding:13px 0 13px 16px;border-bottom:1px solid var(--line);vertical-align:top}.pt .n{font-weight:600;overflow-wrap:anywhere}.nt2{color:var(--mut2);font-size:14.5px;overflow-wrap:anywhere}.gp{color:var(--acc)}
+.cd{font:500 13.5px/24px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;color:var(--mut2);white-space:nowrap}
+.pc{white-space:nowrap;font-variant-numeric:tabular-nums}.pc b{font-size:21px;font-weight:400;line-height:1.2}.pc small,.old{color:var(--mut)}.pt td:last-child,.pt th:last-child{padding-left:0;white-space:nowrap}
+.st-new,.st-price,.st-back{color:var(--acc);font-weight:500}.st-same{color:var(--mut)}
+#upList h2{padding-top:44px;padding-bottom:12px}#upList h2 small{font-size:15px;font-weight:400;color:var(--mut);margin-inline-start:8px}#upList .empty{padding:18px 0 26px;border-top:1px solid var(--line)}
+.uls{border-top:1px solid var(--line)}.ul{display:grid;grid-template-columns:minmax(0,1fr) 270px auto;gap:0 24px;align-items:start;padding:18px 0;border-bottom:1px solid var(--line)}
+.ul .n{font-weight:600;font-size:17px;overflow-wrap:anywhere}.bd{font-weight:600;color:var(--ok)}.expired .bd{color:var(--red)}.scheduled .bd{color:var(--warn)}.pd{color:var(--mut);font-size:14.5px}
+.ua{display:flex;gap:20px}.ua button{min-height:40px;font-weight:500;color:var(--acc)}.ua .dl{color:var(--mut)}.ua .ed:hover{text-decoration:underline;text-underline-offset:5px}.ua .dl:hover{color:var(--red)}
+.ux{grid-column:1/-1;padding-top:12px;margin-top:12px;border-top:1px solid var(--line)}
+.lo-n{color:var(--mut);font-size:14.5px;padding-top:16px}
+.on2{color:var(--mut2);font-size:14.5px;margin-top:2px;overflow-wrap:anywhere}
+.state{padding:70px 0;color:var(--mut);font-size:18px}.state b{display:block;color:var(--ink);font-size:24px;font-weight:600}
+.state .btn{margin:10px 0 0;padding:0}.state .acts{font-size:16px}
+.load{height:2px;width:160px;margin-top:18px;background:var(--line);overflow:hidden}.load::after{content:"";display:block;width:40%;height:100%;background:var(--acc);animation:go 1.3s ease-in-out infinite alternate}
+@keyframes go{from{transform:translateX(0)}to{transform:translateX(-150%)}}
+@media (max-width:760px){
+ .wrap{padding:16px 18px 60px}.top{padding-top:18px;gap:0}h1{font-size:30px;padding-bottom:4px}
+ .tabs{width:calc(100% + 36px);margin-inline:-18px;padding-inline:18px;gap:23px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs .hb{position:static;width:64px;flex:none}.tab{flex:none;font-size:17px;padding:12px 0 14px}.tab[aria-selected=true]::after{bottom:0}.tab:focus-visible{outline-offset:-3px}
+ .dock{padding-top:8px}.field input{height:56px;font-size:20px;font-weight:400}.field.sm input{font-size:17px}.key{display:none}
+ .quick{gap:0 20px}
+ .head{grid-template-columns:minmax(0,1fr) auto 22px;column-gap:12px;padding:16px 0}
+ .main{grid-area:1/1}.pr{grid-area:1/2}.chev{grid-area:1/3;width:22px;height:30px}.lo{grid-area:2/1/3/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 8px;padding-top:8px}.tk{flex-direction:row;gap:12px;margin-inline-start:auto}.tk label{min-height:40px;margin-block:-6px;font-size:13.5px;gap:5px}.w1{display:none}.t3 .lo{display:contents}.t3 .cc{grid-area:2/1;padding-top:7px}.t3 .pr{grid-area:1/2/3/3}.t3 .tk,.front .t3 .tk{grid-area:3/1/4/-1;margin-inline-start:0;padding-top:8px;gap:18px}.tk small{font-size:12.5px;margin-right:3px}.pin .rows{grid-template-columns:minmax(0,1fr)}.pin .row:nth-child(2){border-top:0}
+ .front{grid-template-columns:minmax(0,1fr)}.cc{display:flex;align-items:center;gap:8px;padding:0;min-width:0}.front .cc{gap:8px}.code{padding:0 7px;font-size:13px}.u{font-size:13px}.cc .tag{margin-top:0}
+ .cts{grid-template-columns:1fr 1fr}.cts>div:nth-child(3){border-inline-start:0;padding-inline-start:0}.cts>div:nth-child(n+3){border-top:1px solid var(--line)}.drop{padding:24px 18px}.dt,.dt input{width:100%}.ul{grid-template-columns:minmax(0,1fr);gap:8px 0}
+ .pt thead{display:none}.pt tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}.pt td{padding:0;border:0}.pt td:nth-child(1){grid-area:1/1/2/2}.pt td:nth-child(3){grid-area:1/2}.pt td:nth-child(2){grid-area:2/1}.pt td:nth-child(4){grid-area:2/2;text-align:left}
+ .nm{font-size:17px}.pr b{font-size:28px}.ct{grid-template-columns:1fr}
+ .ln{grid-template-columns:minmax(0,1fr) auto}.ln .s{grid-row:2}.ln .v{min-width:0}
+ .sum{grid-template-columns:1fr}.sum>div:first-child{padding-inline-end:0}.sum>div+div{border:0;border-top:1px solid var(--line);padding-inline-start:0}.big b{font-size:58px}
+ .add{flex:1 1 100%}.add input{width:100%}
+}
+@media (max-width:380px){.t3 .tk,.front .t3 .tk{gap:12px}.tk label{gap:4px;font-size:13px}.tk small{font-size:12px;margin-right:2px}.code{padding:0 5px;font-size:12.5px}.lo,.front .lo{column-gap:4px}.cc,.front .cc{gap:6px}.cc .tag{padding:0 6px;font-size:12.5px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style></head><body><header class="bar"><div class="bar-in">
+ <div class="brand"><svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true"><g fill="#0A63CE"><rect x="17" y="3" width="6" height="34" rx="3"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(60 20 20)"/><rect x="17" y="3" width="6" height="34" rx="3" transform="rotate(-60 20 20)"/></g><circle cx="20" cy="20" r="4.2" fill="#fff"/></svg><b>موظفين</b><button type="button" class="ib" data-flip role="switch" aria-checked="false" aria-label="الوضع الغامق" title="فاتح / غامق"><svg class="i-moon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><svg class="i-sun" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg></button></div>
+ <nav class="me" aria-label="الصفحات">
+  <a href="./staff.html" title="لوحة الإجازات"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4M12 13v4M10 15h4"/></svg><span class="lb">الإجازات</span><svg class="nw" width="7" height="7" viewBox="0 0 24 24" aria-hidden="true"><rect x="10" y="1.5" width="4" height="21" rx="2"/><rect x="10" y="1.5" width="4" height="21" rx="2" transform="rotate(60 12 12)"/><rect x="10" y="1.5" width="4" height="21" rx="2" transform="rotate(-60 12 12)"/></svg></a>
+  <a href="./doctors.html" title="جداول الأطباء"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v5a4 4 0 0 0 8 0V4M10 13v2a5 5 0 0 0 10 0v-1"/><circle cx="20" cy="12" r="2"/></svg><span class="lb">الأطباء</span><svg class="nw" width="7" height="7" viewBox="0 0 24 24" aria-hidden="true"><rect x="10" y="1.5" width="4" height="21" rx="2"/><rect x="10" y="1.5" width="4" height="21" rx="2" transform="rotate(60 12 12)"/><rect x="10" y="1.5" width="4" height="21" rx="2" transform="rotate(-60 12 12)"/></svg></a>
+  <span class="rl-cur" aria-current="page"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11V5a1 1 0 0 1 1-1h6l9 9-7 7z"/><circle cx="8.5" cy="8.5" r="1.2"/></svg><span class="lb">الخدمات والأسعار</span></span>
+  <a href="./home.html"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg><span class="lb">الرئيسية</span></a>
+ </nav>
+</div></header>
+<div class="wrap">
+<main>
+<div class="top"><h1>الخدمات والأسعار</h1><div class="tabs" role="tablist" aria-label="الأقسام" id="tabs"></div></div>
+<div class="state" id="state" role="status"><b>نحمّل الأسعار</b>لحظات بس<div class="load"></div></div>
+
+<section id="pItems" role="tabpanel" hidden>
+ <div class="dock"><div class="field"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="q" type="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><kbd class="key" title="اضغط / للبحث">/</kbd><button type="button" class="ib" data-clear="q" aria-label="مسح البحث" hidden></button></div></div>
+ <div class="quick" id="quick" role="group" aria-label="بحث سريع"></div>
+ <p class="say" id="say" role="status"></p>
+ <div id="list"></div>
+</section>
+
+<section id="pOffers" role="tabpanel" hidden>
+ <div id="finder"><h2>وش يبي المريض؟</h2>
+  <div class="dock"><div class="field"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h11M4 12h7M4 17h5"/><circle cx="16.5" cy="14.5" r="3.5"/><path d="m19.2 17.2 2.3 2.3"/></svg><input id="w" type="search" aria-label="التحاليل المطلوبة" placeholder="اكتب التحاليل المطلوبة" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><kbd class="key" title="اضغط / للبحث">/</kbd><button type="button" class="ib" data-clear="w" aria-label="مسح الطلب" hidden></button></div></div>
+  <div class="quick" id="eg" role="group" aria-label="أمثلة"></div>
+  <div class="want" id="want"></div>
+  <p class="warn" id="unk" role="status" hidden></p>
+  <div id="found" class="pk"></div>
+ </div>
+ <div class="all" id="all"><h2>كل العروض</h2>
+  <div class="field sm"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="oq" type="search" aria-label="ابحث في العروض" placeholder="اسم العرض أو أي خدمة داخله" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button type="button" class="ib" data-clear="oq" aria-label="مسح البحث" hidden></button></div>
+  <div class="quick" id="kinds" role="group" aria-label="نوع العرض"></div>
+  <p class="say" id="osay" role="status"></p>
+  <div id="olist"></div>
+ </div>
+</section>
+
+<section id="pUpload" role="tabpanel" hidden>
+ <div class="hl"><button type="button" id="lock">إخفاء هالخانة</button></div>
+ <div class="drop" id="drop"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 18v-6M9.5 14.5 12 12l2.5 2.5"/></svg>
+  <p><b>ارفع شيت الإدارة</b>اسحب ملف xlsx هنا أو اختره من الجهاز. ما يتغير شي قبل ما تراجع وتعتمد.</p>
+  <button type="button" class="go" id="pick"><span id="pickT">اختر ملف الشيت</span></button><input type="file" id="file" accept=".xlsx" hidden></div>
+ <p class="okm" id="upMsg" role="status" hidden></p>
+ <div id="upOut"></div>
+ <div id="upList"></div>
+</section>
+</main><div class="sr" id="live" aria-live="polite"></div></div>
+<script type="module">
+import { loadData, loadUploads, saveUploads, LOCAL_ONLY, isVolatile } from "./prices-store.js?v=20261224a";   // التخزين كله هناك
+import { autoUpdate } from "./shared.js?v=20261218c";
+import { tokens, buildIndex, searchItems, searchOffers, parseWanted, findOffers, searchAll, frontGroups, rates, discountsFor, priced, usageInfo, countsByTab, offersOf, itemsOf, catsOf, readSheetFile, planUpload, suggestDates, makeUpload, mergeUploads, uploadState, applyUploads, STATUS_AR, TAB_AR as TAB_NAMES, CAT_AR } from "./prices-core.js?v=20261224f";
+
+const $ = s => document.querySelector(s);
+const TAB_AR = { ...TAB_NAMES, upload: "رفع شيت" };
+const TABS = ["all", "offers", "lab", "dental", "rad", "er", "clinic", "upload"], PAGE = 60, TOP_CATS = 6, TOP_ROWS = 6, FEW = 4;
+let unlocked = false;                                      // «رفع شيت» مخفية لين ينضغط الزر المخفي. بالذاكرة بس، والتحديث يرجّعها مخفية
+const tabsNow = () => unlocked ? TABS : TABS.filter(t => t !== "upload");
+const HINT = { all: "ابحث في كل شي: تحليل، أشعة، إبرة، حشوة، بكج…", lab: "اسم التحليل أو الكود", dental: "اسم الإجراء أو الكود", rad: "اسم الأشعة أو الكود", er: "اسم الخدمة أو الإبرة أو الكود", clinic: "اسم الخدمة أو الكود" };
+const QUICK = {
+  rad: ["سونار", "أشعة عادية", "رنين", "مقطعية", "دوبلر", "بانوراما"],
+  lab: ["سكر", "غدة", "فيتامينات", "كبد", "كلى", "دهون", "هرمونات", "حمل"],
+  dental: ["خلع", "حشوة", "عصب", "تاج", "تقويم", "زراعة", "تنظيف", "تبييض"],
+  er: ["إبرة", "مغذي", "بخار", "غيار", "أكسجين", "مضاد حيوي", "مسكن"],
+};
+const EG = ["فيتامين د و ب١٢ وسكر تراكمي", "سكر تراكمي وكرياتينين وصورة دم"];
+const KINDS = [["", "الكل"], ["lab", "تحاليل"], ["derm", "جلدية وتجميل"], ["dental", "أسنان"], ["other", "أخرى"]];
+const KIND_AR = { lab: "تحاليل", derm: "جلدية وتجميل", dental: "أسنان", other: "أخرى", mixed: "منوّع" };
+
+/* ── أدوات الرسم: كل نص من البيانات يدخل كنص فقط ── */
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v);
+  }
+  if (tag === "button") e.type = "button";
+  e.append(...kids.flat().filter(x => x != null && x !== false && x !== ""));
+  return e;
+}
+const PATHS = { down: "m6 9 6 6 6-6", x: "M7 7l10 10M17 7 7 17", check: "m5 12.5 4.5 4.5L19 7.5" };
+function icon(n, size = 18) {
+  const S = "http://www.w3.org/2000/svg", s = document.createElementNS(S, "svg"), p = document.createElementNS(S, "path");
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) s.setAttribute(k, v);
+  p.setAttribute("d", PATHS[n]); s.append(p); return s;
+}
+const num = n => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
+const sar = n => `${num(n)} ر.س`;
+const count = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n % 100 >= 3 && n % 100 <= 10 ? `${num(n)} ${few}` : `${num(n)} ${many}`;
+const services = n => count(n, "خدمة وحدة", "خدمتين", "خدمات", "خدمة");
+const results = n => count(n, "نتيجة وحدة", "نتيجتين", "نتائج", "نتيجة");
+const arabic = s => /[\u0621-\u064A]/.test(s);
+const text = (cls, s, tag = "div") => h(tag, { class: arabic(s) ? cls : cls + " ltr" }, s);
+const nameOf = it => it.ar || it.en;
+const titleOf = o => o.ar || o.title || o.name;
+const dateAr = (iso, year = true) => new Date(iso + "T12:00:00").toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { day: "numeric", month: "long", year: year ? "numeric" : undefined });
+const TOUCH = matchMedia("(pointer: coarse)"), NARROW = matchMedia("(max-width: 760px)");
+const say = s => { $("#live").textContent = s; };
+
+async function copy(s) {
+  try { await navigator.clipboard.writeText(s); return true; } catch {}
+  const back = document.activeElement, t = h("textarea", { class: "sr", readonly: true }); t.value = s; document.body.append(t); t.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch {} t.remove(); back?.focus({ preventScroll: true }); return ok;
+}
+function copyBtn(cls, label, value, what) {
+  const note = h("i", { "aria-hidden": "true" }, "انتسخ"); let timer;
+  const b = h("button", { class: cls, "aria-label": `نسخ ${what} ${value}`, title: `نسخ ${what}`, onclick: async () => {
+    const ok = await copy(value); if (!ok) { say(`ما انتسخ ${what}`); return; }
+    b.classList.add("did"); say("انتسخ"); clearTimeout(timer); timer = setTimeout(() => b.classList.remove("did"), 1200);
+  } }, h("span", null, label), note);
+  return b;
+}
+const codeChip = code => code ? copyBtn("code", code, code, "الكود") : null;
+/* عروض تطلع في أثير باسمها العربي بس (o.an): ننسخ الاسم زي ما هو مكتوب هناك */
+const athirNote = o => h("div", { class: "an" }, h("span", null, "في أثير ما يطلع بالكود، اكتب اسمه بالعربي"), copyBtn("cp", "انسخ الاسم", o.name, "الاسم العربي"));
+
+/* ── صف عام يتوسّع ── */
+function makeRow({ cls = "", main, code, foot, price, more, id, of, name }) {
+  const row = h("div", { class: `row ${more ? "can" : ""} ${cls}`, tabindex: "-1", "data-row": id });
+  let body = null;
+  const chev = more ? h("button", { class: "chev", "aria-expanded": "false", "aria-label": "التفاصيل" }, icon("down")) : h("span");
+  const head = h("div", { class: "head" }, h("div", { class: "main" }, main), h("div", { class: "lo" }, h("div", { class: "cc" }, codeChip(code), foot), of && ticks(row, id, of, name)), price, chev);
+  row.append(head); row.price = price; if (of) syncRow(row);
+  if (more) {
+    row.toggle = (on = !row.classList.contains("open")) => {
+      if (on && !body) row.append(body = h("div", { class: "more" }, more()));
+      row.classList.toggle("open", on); if (body) body.hidden = !on; chev.setAttribute("aria-expanded", on);
+    };
+    head.addEventListener("click", e => {
+      if (e.target.closest(".code, .cp, .tk")) return;
+      if (!e.target.closest(".chev") && String(getSelection())) return;   // يظلل الاسم عشان ينسخه
+      row.toggle();
+    });
+  }
+  return row;
+}
+/* يرسم دفعة ويحط «عرض المزيد» */
+function paged(list, make, size = PAGE, label = "عرض المزيد") {
+  const rows = h("div", { class: "rows" }), box = h("div", null, rows); let at = 0;
+  const btn = h("button", { class: "btn", onclick: () => { const first = at; add(); rows.children[first]?.focus(); } });
+  const add = () => { rows.append(...list.slice(at, at + size).map(make)); at += size; const left = list.length - at; if (left > 0) btn.textContent = `${label} (${num(left)})`; else btn.remove(); };
+  if (list.length > size) box.append(btn);
+  add(); return box;
+}
+
+/* ── مربعات الخصم والضريبة: خصم واحد بس لكل بند، والضريبة مستقلة. محفوظة بالذاكرة لين تتحدث الصفحة ── */
+const picked = new Map();                                  // رقم الصف → { disc, vat }
+const pickOf = id => picked.get(id) || {};
+const stateKey = (x, o) => `${discountsFor(x).includes(o.disc) ? o.disc : ""}${o.vat ? "+" : ""}`;
+function ticks(row, id, x, name) {
+  const r = rates(idx);
+  const box = k => {
+    const vat = k === "vat", gov = k === "gov";
+    const inp = h("input", { type: "checkbox", "data-k": k, "aria-label": `${vat ? "ضريبة" : gov ? "خصم حكومي" : "خصم"} ${r[k]}%، ${name}` });
+    inp.addEventListener("change", () => {
+      picked.set(id, { ...pickOf(id), [vat ? "vat" : "disc"]: vat ? inp.checked : inp.checked ? k : null });   // خصم جديد يشيل اللي قبله
+      document.querySelectorAll(".row").forEach(e => { if (e.dataset.row === id) syncRow(e); });               // نفس البند ممكن يكون ظاهر بمكانين
+      say(`السعر ${row.querySelector(".pr .on b").textContent} ر.س`);
+    });
+    return h("label", null, inp, h("span", null, vat ? "ضريبة" : gov ? [h("span", { class: "w1" }, "خصم "), "حكومي"] : "خصم", h("small", { dir: "ltr" }, `${vat ? "+" : "−"}${r[k]}%`)));
+  };
+  row.of = x;
+  const kinds = discountsFor(x); if (kinds.length) row.classList.add("t3");
+  return h("div", { class: "tk" }, [...kinds, "vat"].map(box));
+}
+function syncRow(row) {
+  const o = pickOf(row.dataset.row), key = stateKey(row.of, o);
+  row.querySelectorAll(".tk input").forEach(i => { i.checked = i.dataset.k === "vat" ? !!o.vat : o.disc === i.dataset.k; });
+  [...row.price.children].forEach(e => e.classList.toggle("on", e.dataset.s === key));
+}
+/* كل حالات السعر مرسومة فوق بعض والظاهر وحدة، عشان الصف ما يتحرك لما تحط صح */
+function priceBox(x, cls, draw) {
+  const states = [null, ...discountsFor(x)].flatMap(disc => [{ disc }, { disc, vat: true }]);
+  return h("div", { class: "pr " + cls }, states.map(o => {
+    const v = priced(idx, x, o), e = h("div", { class: "ps", "data-s": stateKey(x, o) }); draw(e, v, o); return e;
+  }));
+}
+const figure = n => h("div", { class: "fg" }, h("b", null, num(n)), " ", h("small", null, "ر.س"));
+const applied = (base, v) => {
+  if (!v.disc) return h("span", { class: "nt" }, v.vat ? `${num(base)} + ضريبة` : "\u00a0");
+  const off = `${rates(idx)[v.disc]}%`, gov = v.disc === "gov";
+  return h("span", { class: "nt" }, h("s", { "aria-label": `السعر الأصلي ${sar(base)}` }, num(base)), " ", v.vat ? [gov ? "حكومي" : h("bdi", { dir: "ltr" }, "−" + off), " + ضريبة"] : gov ? "خصم حكومي" : `خصم ${off}`);
+};
+
+/* ── البنود ── */
+/* البند اللي ينحسب عليه السعر: نفسه، أو أرخص بكج لو ما ينباع إلا داخل بكج، أو null لو بدون سعر */
+const payable = (it, offers) => it.st === "unused" ? null : it.p != null || it.op != null ? it : offers[0] || null;
+function itemPrice(it, offers, only = "سعر العرض") {
+  const x = payable(it, offers);
+  if (!x) return h("div", { class: "pr" }, it.st !== "unused" && h("span", { class: "none" }, "بدون سعر"));
+  if (it.p != null) return priceBox(it, "", (e, v) => {
+    e.append(figure(v.p)); if (it.op != null && it.op < it.p) e.append(h("span", { class: "via" }, `بالعرض ${sar(v.op)}`)); e.append(applied(v.base, v));
+  });
+  return priceBox(x, "of", (e, v) => e.append(figure(x === it ? v.op : v.p), v.vat ? applied(x === it ? it.op : v.base, v) : h("span", { class: "via" }, x === it ? only : "ضمن بكج")));
+}
+function offerLine(o) {
+  return h("div", { class: "ln", onclick: e => { if (!e.target.closest(".code, .cp")) goOffer(o); } },
+    h("div", { class: "nc" }, text("n", titleOf(o), "button"), codeChip(o.code), o.an && copyBtn("cp mk", "بالاسم العربي في أثير", o.name, "الاسم العربي")),
+    h("span", { class: "s" }, o.sh ? "شيت الإدارة · " : "", o.items.length > 1 ? `بكج · ${services(o.items.length)}` : "عرض مفرد"), h("span", { class: "v" }, sar(o.p)));
+}
+const asked = n => n && h("span", { class: "u" }, count(n, "طلب واحد", "طلبين", "طلبات", "طلب"));
+const sectionOf = it => it.tab === "clinic" ? CAT_AR[it.cat] || it.cat : TAB_AR[it.tab];
+/* how: "" داخل خانتها، "all" نتائج البحث في الكل (معها القسم)، "top" الأكثر طلباً (مختصر ومعه عدد الطلبات) */
+function itemRow(it, how = "") {
+  const offers = offersOf(idx, it), off = it.st === "unused";
+  const named = it.st === "offer" && offers.find(o => o.an && o.code === it.code);       // بند ما ينباع إلا بعرض اسمه عربي في أثير
+  return makeRow({
+    of: payable(it, offers), name: nameOf(it), id: it.id, cls: off ? "off" : "", code: it.code, foot: how === "all" ? h("span", { class: "tag" }, sectionOf(it)) : how === "top" ? asked(it.u) : null,
+    main: [text("nm", nameOf(it)), it.ar && h("div", { class: "en ltr" }, it.en), how !== "top" && it.d && h("p", { class: "ds" }, it.d), !how && it.tab === "clinic" && !S.cat && h("div", { class: "meta" }, CAT_AR[it.cat] || it.cat), how !== "top" && STATUS_AR[it.st] && h("span", { class: "badge" }, STATUS_AR[it.st]), named && athirNote(named)],
+    price: itemPrice(it, offers, how === "top" ? "عرض فقط" : undefined),
+    more: offers.length ? () => {
+      const box = h("div"), rest = offers.slice(8);
+      box.append(h("h4", null, "العروض اللي فيها هالخدمة"), ...offers.slice(0, 8).map(offerLine));
+      if (rest.length) { const b = h("button", { class: "btn", onclick: () => { const ls = rest.map(offerLine); b.replaceWith(...ls); ls[0].querySelector(".n").focus(); } }, `باقي العروض (${rest.length})`); box.append(b); }
+      return box;
+    } : null,
+  });
+}
+const catNow = () => S.tab === "clinic" && S.cat || null;
+/* تخصصات العيادات: الأكبر ظاهرة والباقي ورا «المزيد»، والمختار يبان دايماً */
+let allCats = false;
+function renderCats() {
+  const cats = catsOf(idx, "clinic"), pick = cat => () => { S.cat = cat; save(); renderCats(); renderItems(); [...$("#quick").children].find(b => b.dataset.c === cat)?.focus({ preventScroll: true }); };
+  const chip = (cat, label, n) => h("button", { "data-c": cat, "aria-pressed": String(S.cat === cat), onclick: pick(cat) }, label, n && h("small", null, num(n)));
+  const shown = cats.filter((c, i) => allCats || i < TOP_CATS || c.cat === S.cat);
+  $("#quick").replaceChildren(chip("", "الكل"), ...shown.map(c => chip(c.cat, c.label, c.n)));
+  if (cats.length > TOP_CATS) $("#quick").append(h("button", { class: "mr", "aria-expanded": String(allCats), onclick: () => { allCats = !allCats; renderCats(); $("#quick .mr").focus({ preventScroll: true }); } }, allCats ? "أقل" : "المزيد", icon("down", 15)));
+}
+/* واجهة «الكل» بدون بحث: الأكثر طلباً من كل قسم */
+function renderFront(list) {
+  const n = countsByTab(idx), info = usageInfo(idx), grid = h("div", { class: "front" });
+  const group = (tab, title, rows, go, total) => { if (rows.length) grid.append(h("section", { "aria-labelledby": "top-" + tab }, h("div", { class: "gh" }, h("h3", { id: "top-" + tab }, title), h("button", { "aria-label": `عرض الكل: ${title}`, onclick: go }, "عرض الكل", total && h("small", null, num(total)))), h("div", { class: "rows" }, rows))); };
+  for (const { key: t, items, offers } of frontGroups(idx, { rows: TOP_ROWS })) {
+    if (t === "pin") grid.append(h("section", { class: "pin", "aria-label": "الأساسية" }, h("div", { class: "rows" }, items.map(it => itemRow(it, "top")))));
+    else if (offers) group(t, "البكجات", offers.map(o => offerRow(o, null, "top")), () => openOffers(""));
+    else group(t, TAB_AR[t], items.map(it => itemRow(it, "top")), () => { S.q[t] = ""; if (t === "clinic") S.cat = ""; goTab(t); }, n[t]);
+  }
+  if (!grid.children.length) return false;
+  const [a, b] = info?.period || [];
+  list.append(h("div", { class: "fh" }, h("h2", null, "الأكثر طلباً"), a && b && h("p", null, `حسب فواتير ${a.slice(0, 4) === b.slice(0, 4) ? dateAr(a, false) : dateAr(a)} – ${dateAr(b)}`)), grid);
+  return true;
+}
+/* يفتح «كل العروض» في خانة العروض بنفس البحث */
+function openOffers(q) {
+  save(); S.tab = "offers"; S.oq = q; S.o = S.k = ""; save(true); render();
+  $("#all").scrollIntoView({ block: "start" }); $(TOUCH.matches ? "#t-offers" : "#oq").focus({ preventScroll: true });
+}
+function packs(found, q, first) {
+  const box = h("section", { class: "packs", id: "packs" }, h("h3", null, found[0].partial ? "أقرب البكجات" : first ? "بكجات مطابقة" : "بكجات فيها هذا", h("small", null, num(found.length))), h("div", { class: "rows" }, found.slice(0, FEW).map(r => offerRow(r.offer))));
+  box.append(h("button", { class: "btn", onclick: () => openOffers(q) }, "افتح البحث في العروض")); return box;
+}
+function renderItems() {
+  const all = S.tab === "all", make = it => itemRow(it, all ? "all" : "");
+  if (all && !S.q.all.trim()) {
+    $("#say").hidden = true; $("#list").replaceChildren();
+    if (renderFront($("#list"))) return;
+  }
+  const q = S.q[S.tab], both = all ? searchAll(idx, q, { limit: Infinity, offerLimit: Infinity }) : null, res = both ? both.items : searchItems(idx, q, { tab: S.tab, cat: catNow(), limit: Infinity });
+  const use = res.filter(r => r.item.st !== "unused").map(r => r.item), dead = res.filter(r => r.item.st === "unused").map(r => r.item);
+  if (QUICK[S.tab]) document.querySelectorAll("#quick button").forEach(b => b.setAttribute("aria-pressed", b.textContent === q.trim()));
+  const line = $("#say"), list = $("#list"); list.replaceChildren(); line.hidden = !use.length;
+  line.textContent = !q.trim() ? catNow() ? `${CAT_AR[S.cat] || S.cat}: ${services(use.length)}` : `${TAB_AR[S.tab]} المستخدمة: ${num(use.length)}` : res[0]?.partial ? `ما فيه تطابق كامل، هذي أقرب النتائج (${num(use.length)})` : results(use.length);
+  // بكجات بتطابق ناقص ما نعرضها لو البند نفسه لقيناه بالضبط (مثل البحث بكود)
+  const found = both?.offers || [];
+  const pk = found.length && (!found[0].partial || !use.length || res[0].partial) ? found : null;
+  const first = pk && (!use.length || res[0].partial && !pk[0].partial);     // كتب اسم بكج: البكج أول
+  if (pk && use.length && !first) line.append(" · ", h("button", { class: "lk", onclick: () => { $("#packs").scrollIntoView({ block: "start" }); $("#packs .row").focus({ preventScroll: true }); } }, `${pk[0].partial ? "أقرب البكجات" : "بكجات فيها هذا"} (${num(pk.length)})`));
+  if (first) list.append(packs(pk, q, true));
+  if (first && use.length) { list.append(h("p", { class: "say" }, line.textContent)); line.hidden = true; }
+  if (use.length) list.append(paged(use, make));
+  else if (!first) list.append(h("div", { class: "empty", role: "status" }, h("b", null, dead.length ? "ما فيه شي مستخدم بهالاسم" : "ما لقينا شي بهالاسم"), dead.length ? "الموجود في النظام كله غير مستخدم، وتلقاه تحت." : "جرّب اسم ثاني، أو الاسم بالإنجليزي، أو الكود.",
+    catNow() && h("button", { class: "btn", onclick: () => { S.cat = ""; save(); renderCats(); renderItems(); $("#q").focus(); } }, "ابحث في كل التخصصات"),
+    all && h("button", { class: "btn", onclick: () => clear($("#q")) }, "امسح البحث")));
+  if (pk && !first) list.append(packs(pk, q));
+  if (dead.length) {
+    let box = null;
+    const b = h("button", { class: "fold", "aria-expanded": "false", onclick: () => {
+      if (!box) b.after(box = paged(dead, make)); else box.hidden = !box.hidden;
+      b.setAttribute("aria-expanded", !box.hidden);
+    } }, h("span", null, `غير مستخدمة (${num(dead.length)})`, icon("down", 16)));
+    list.append(b);
+  }
+}
+
+/* ── العروض ── */
+function offerPrice(o) {
+  return priceBox(o, "", (e, v) => {
+    e.append(figure(v.p));
+    if (o.lp != null && o.lp > o.p) e.append(h("span", { class: "was" }, h("s", { "aria-label": `بدل ${sar(o.lp)}` }, num(o.lp)), h("em", null, `خصم ${Math.round((1 - o.p / o.lp) * 100)}%`)));
+    e.append(applied(v.base, v));
+  });
+}
+function contents(o, have) {
+  if (!o.items.length) return h("div", { class: "ct" }, (o.tests || []).map(t => h("div", { class: "it plain" }, h("div", null, text("n", t.ar || t.en), t.ar && t.en && h("div", { class: "en ltr" }, t.en)))));
+  const hit = new Set((have || []).map(i => i.id)), all = itemsOf(idx, o);
+  const list = have ? [...all.filter(x => hit.has(x.item.id)), ...all.filter(x => !hit.has(x.item.id))] : all;
+  return h("div", { class: "ct" }, list.map(({ item: it, qty }) => {
+    const on = hit.has(it.id);
+    return h("div", { class: `it ${have ? "" : "plain"} ${on ? "hit" : ""}` }, have && (on ? icon("check") : h("span")),
+      h("div", null, h("div", { class: arabic(nameOf(it)) ? "n" : "n ltr" }, nameOf(it), qty > 1 && h("span", { class: "q" }, `×${qty}`), on && h("span", { class: "sr" }, " (مطلوب)")), it.ar && h("div", { class: "en ltr" }, it.en)),
+      codeChip(it.code));
+  }));
+}
+function offerRow(o, hit, how = "") {
+  const meta = h("div", { class: "meta" });
+  if (hit) {
+    const w = o.kind === "lab" ? count(hit.extra, "تحليل واحد زيادة", "تحليلين زيادة", "تحاليل زيادة", "تحليل زيادة") : services(hit.extra) + " زيادة";
+    meta.append(h("span", { class: "hot" }, hit.missing.length ? `فيه ${hit.have.length} من ${hit.have.length + hit.missing.length}` : hit.unk ? "كل اللي عرفناه" : "كل المطلوب"), h("span", null, hit.extra ? w : "بدون زيادة"));
+  } else meta.append(h("span", null, KIND_AR[o.kind] || KIND_AR.other), ...(o.items.length || o.tests?.length ? [h("span", null, services(o.items.length || o.tests.length))] : []));
+  if (o.sh && o.grp && how !== "top") meta.append(h("bdi", null, o.grp));
+  if (o.exp && how !== "top") meta.append(h("span", { class: new Date(o.exp + "T23:59:59") - Date.now() < 30 * 864e5 ? "soon" : "" }, `ينتهي ${dateAr(o.exp)}`));
+  return makeRow({
+    of: o, name: titleOf(o), id: "o" + o.id, code: o.code, foot: how === "top" ? asked(o.u) : o.sh ? h("span", { class: "tag", title: o.src || null }, "شيت الإدارة") : null, price: offerPrice(o),
+    main: [text("nm", titleOf(o)), o.ar && o.title && o.title !== o.ar && text("en", o.title), o.en && o.en !== o.title && text("en", o.en), how !== "top" && o.d && h("p", { class: "ds" }, o.d), meta, o.sh && o.note && how !== "top" && h("div", { class: "on2" }, h("bdi", null, o.note)), o.an && athirNote(o), hit?.missing.length ? h("div", { class: "miss" }, "ناقص: ", joined(hit.missing)) : null],
+    more: o.items.length || o.tests?.length ? () => contents(o, hit?.have) : null,
+  });
+}
+const joined = items => items.flatMap((it, i) => [i ? "، " : "", h("bdi", null, nameOf(it))]);
+
+function renderOffers() {
+  const list = $("#olist"), line = $("#osay"); list.replaceChildren();
+  document.querySelectorAll("#kinds button").forEach(b => b.setAttribute("aria-pressed", !S.o && b.dataset.k === S.k));
+  const one = S.o && idx.offers.find(o => o.id === S.o);
+  if (one) {
+    line.textContent = "العرض اللي اخترته";
+    const row = offerRow(one); row.toggle?.(true);
+    list.append(h("div", { class: "rows" }, row), h("button", { class: "btn", onclick: () => { S.o = ""; save(); renderOffers(); $("#oq").focus({ preventScroll: true }); } }, "عرض كل العروض"));
+    return;
+  }
+  let res;
+  if (S.k === "other") {                                  // «أخرى» = other + mixed
+    res = ["other", "mixed"].flatMap(kind => searchOffers(idx, S.oq, { kind, limit: Infinity }));
+    if (res.some(r => !r.partial)) res = res.filter(r => !r.partial);
+    res.sort((a, b) => b.score - a.score);
+  } else res = searchOffers(idx, S.oq, { kind: S.k || null, limit: Infinity });
+  const n = res.length;
+  line.textContent = !n ? "" : S.oq.trim() && res[0].partial ? `ما فيه تطابق كامل، هذي أقرب العروض (${num(n)})` : count(n, "عرض واحد", "عرضين", "عروض", "عرض");
+  if (n) list.append(paged(res.map(r => r.offer), o => offerRow(o)));
+  else list.append(h("div", { class: "empty" }, h("b", null, "ما لقينا عرض بهالاسم"), "جرّب اسم خدمة داخل العرض، أو غيّر النوع."));
+}
+function goOffer(o) {
+  save(); S.tab = "offers"; S.o = o.id; save(true); render();
+  $("#all").scrollIntoView({ block: "start" }); $("#olist .row")?.focus({ preventScroll: true });
+}
+
+/* ── باحث البكجات ── */
+// كلمات ربط ما نعتبرها «ما عرفناها»
+const LINK = new Set("و او مع في من عن على لي هات ابغا ابغي ابي اريد بغيت ودي عطني اعطني ابحث فيه فيها بكج بكجات باقه باقات عرض عروض اللي الي ثم بس كمان ايضا يكون شامل يشمل كم سعر بكم هل عندكم تحليل تحاليل فحص فحوصات اختبار".split(" "));
+let want = [];                                            // [{ key, item, alts, typed }]
+function readWant() {
+  const got = parseWanted(idx, S.w), out = [], seen = new Set();
+  const put = e => { if (!seen.has(e.item.id)) { seen.add(e.item.id); out.push(e); } };
+  for (const g of got) {
+    if (S.drop.has(g.item.id)) continue;
+    const to = S.swap.get(g.item.id), item = (to && byId.get(to)) || g.item;
+    put({ key: g.item.id, item, typed: g.text, alts: [g.item, ...g.alts].filter(a => a !== item) });
+  }
+  for (const id of S.plus) { const item = byId.get(id); if (item) put({ key: id, item, alts: [], plus: true }); }
+  want = out;
+  const used = new Set(got.flatMap(g => g.text.split(" ")));
+  const bare = t => /^و./.test(t) && t.length > 2 ? tokens(t.slice(1))[0] : t;
+  return [...new Set(tokens(S.w))].filter(t => ![t, bare(t)].some(x => used.has(x) || LINK.has(x)) && !parseWanted(idx, t).length).map(bare);
+}
+let closePop = null;
+function openPop(host, trigger, items, pick, title) {
+  closePop?.();
+  const pop = h("div", { class: "pop", role: "menu", "aria-label": title }, h("p", null, title), items.map(it => h("button", { role: "menuitem", tabindex: "-1", onclick: () => { closePop(); pick(it); } }, optionBody(it))));
+  host.append(pop); trigger.setAttribute("aria-expanded", "true"); fit(pop);
+  const bs = [...pop.querySelectorAll("button")]; bs[0].focus();
+  pop.addEventListener("keydown", e => {
+    const i = bs.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") bs[(i + 1) % bs.length].focus(); else if (e.key === "ArrowUp") bs[(i - 1 + bs.length) % bs.length].focus();
+    else if (e.key === "Escape") { closePop(); trigger.focus(); } else if (e.key === "Tab") { closePop(); return; } else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  closePop = () => { pop.remove(); trigger.setAttribute("aria-expanded", "false"); closePop = null; };
+}
+const optionBody = it => [text("", nameOf(it), "b"), h("span", { class: "en" }, h("bdi", null, it.ar ? it.en : it.code), it.tab !== "lab" ? ` · ${it.tab === "clinic" ? CAT_AR[it.cat] || it.cat : TAB_AR[it.tab]}` : "", it.st !== "ok" ? ` · ${STATUS_AR[it.st]}` : "")];
+/* لو القائمة طلعت برّا الشاشة نرجّعها */
+function fit(pop) { pop.style.translate = ""; const r = pop.getBoundingClientRect(), m = 14; if (r.left < m) pop.style.translate = `${m - r.left}px 0`; else if (r.right > innerWidth - m) pop.style.translate = `${innerWidth - m - r.right}px 0`; }
+document.addEventListener("pointerdown", e => { if (closePop && !e.target.closest(".pop,[aria-haspopup=menu]")) closePop(); });
+
+function changed() { save(); renderFinder(); }
+function wantChip(e) {
+  const nm = h("bdi", null, nameOf(e.item));
+  const chip = h("div", { class: `w ${e.item.st === "unused" ? "dead" : ""}`, title: e.typed ? `كتبت: ${e.typed}` : null });
+  const t = e.alts.length ? h("button", { class: "t", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": `${nameOf(e.item)}، تبديل`, onclick: () => closePop && t.getAttribute("aria-expanded") === "true" ? closePop() : openPop(chip, t, e.alts, it => { S.swap.set(e.key, it.id); changed(); focusChip(it.id); }, `بدّل «${e.typed}» إلى`) }, nm, icon("down", 15)) : h("span", { class: "t" }, nm);
+  chip.dataset.id = e.item.id;
+  chip.append(t, h("button", { class: "x", "aria-label": `شيل ${nameOf(e.item)}`, onclick: () => { if (e.plus) S.plus = S.plus.filter(x => x !== e.key); else { S.drop.add(e.key); S.plus = S.plus.filter(x => x !== e.item.id); } changed(); $("#want input")?.focus(); } }, icon("x", 16)));
+  return chip;
+}
+const focusChip = id => [...document.querySelectorAll("#want .w")].find(c => c.dataset.id === id)?.querySelector("button")?.focus();
+function adder() {
+  const box = h("div", { class: "w add" });
+  const inp = h("input", { type: "text", role: "combobox", "aria-expanded": "false", "aria-controls": "addList", "aria-autocomplete": "list", "aria-label": "أضف تحليل أو خدمة", placeholder: "+ أضف تحليل", autocomplete: "off", spellcheck: "false" });
+  let pop = null, opts = [], at = 0;
+  const shut = () => { pop?.remove(); pop = null; inp.setAttribute("aria-expanded", "false"); inp.removeAttribute("aria-activedescendant"); };
+  const mark = () => { [...pop.children].forEach((c, i) => { c.classList.toggle("on", i === at); c.setAttribute("aria-selected", i === at); }); pop.children[at]?.scrollIntoView({ block: "nearest" }); inp.setAttribute("aria-activedescendant", "add" + at); };
+  const pick = it => { if (!want.some(e => e.item.id === it.id)) { S.plus.push(it.id); } changed(); $("#want input").focus(); };
+  const look = () => {
+    shut(); const q = inp.value; if (!q.trim()) return;
+    const get = (tab, limit) => searchItems(idx, q, { tab, limit, includeUnused: false });
+    const lab = get("lab", 7), rest = ["rad", "dental", "er", "clinic"].flatMap(t => get(t, 3));
+    // المطابق تماماً قبل القريب، والتحاليل أول
+    opts = [...lab, ...rest]; if (opts.some(r => !r.partial)) opts = opts.filter(r => !r.partial); opts = opts.map(r => r.item);
+    pop = h("div", { class: "pop", id: "addList", role: "listbox", "aria-label": "نتائج الإضافة" }, opts.length ? opts.map((it, i) => h("div", { role: "option", id: "add" + i, onpointerdown: e => e.preventDefault(), onclick: () => pick(it) }, optionBody(it))) : h("p", null, "ما لقينا شي بهالاسم"));
+    box.append(pop); inp.setAttribute("aria-expanded", "true"); fit(pop); at = 0; if (opts.length) mark();
+  };
+  inp.addEventListener("input", debounce(look)); inp.addEventListener("blur", shut); inp.addEventListener("focus", look);
+  inp.addEventListener("keydown", e => {
+    if (e.key === "Escape") { inp.value = ""; shut(); e.stopPropagation(); return; }
+    if (e.key === "Enter" && inp.value.trim()) { e.preventDefault(); look(); if (opts[at]) pick(opts[at]); return; }
+    if (!pop || !opts.length || !/^Arrow(Up|Down)$/.test(e.key)) return;
+    e.preventDefault(); at = (at + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length; mark();
+  });
+  box.append(inp); return box;
+}
+function renderFinder() {
+  closePop?.();
+  const unk = readWant(), out = $("#found"), any = want.length > 0; out.replaceChildren();
+  $("#eg").hidden = any || !!S.w.trim();
+  $("#want").replaceChildren(...want.map(wantChip), adder());
+  $("#unk").hidden = !unk.length; $("#unk").textContent = unk.length ? `ما عرفنا: ${unk.join("، ")}. تأكد من الكتابة أو أضفه من «أضف تحليل».` : "";
+  if (!any) return;
+  const { full, partial, combo, separate } = findOffers(idx, want.map(e => e.item), { limit: Infinity });
+  const total = separate.total, set = combo && combo.offers.length > 1 ? combo : null;
+  const price = full.length ? full[0].offer.p : set && !set.missing.length ? set.total : null;
+  const best = h("div", { class: "best" });
+  if (price != null) {
+    const diff = total == null ? null : Math.round((total - price) * 100) / 100;
+    best.append(h("h4", null, full.length ? (unk.length ? "أرخص بكج للي عرفناه بس" : want.length > 1 ? "أرخص بكج فيه كل المطلوب" : "أرخص عرض فيه المطلوب") : unk.length ? "عروض تغطي اللي عرفناه" : "عروض تغطي المطلوب مع بعض"), h("div", { class: "big" }, h("b", null, num(price)), "ر.س"));
+    if (diff != null) best.append(h("p", { class: diff > 0 ? "good" : "" }, diff > 0 ? `يوفّر ${sar(diff)} عن المتفرقة` : diff < 0 ? `المتفرقة أرخص بـ ${sar(-diff)}` : "نفس سعر المتفرقة"));
+  } else best.append(h("h4", null, want.length > 1 ? "ما فيه بكج فيه كل المطلوب" : "ما فيه عرض لهالخدمة"), h("p", null, partial.length ? "الأقرب له تحت، ومكتوب الناقص في كل واحد." : total != null ? "السعر العادي هو المتاح." : "وما لها سعر لحالها في النظام."));
+  const sep = h("div", null, h("h4", null, want.length > 1 ? "لو انطلبت متفرقة" : "لو انطلب لحاله"));
+  sep.append(total != null ? h("div", { class: "big" }, h("b", null, num(total)), "ر.س") : h("p", null, "ما نقدر نجمعها، فيه خدمة ما لها سعر لحالها."));
+  if (want.length > 1) sep.append(h("dl", null, separate.items.flatMap(x => [h("dt", null, h("bdi", null, nameOf(x.item))), h("dd", null, x.price != null ? sar(x.price) : x.item.st === "unused" ? STATUS_AR.unused : "ضمن بكج فقط")])));
+  out.append(h("div", { class: "sum" }, best, sep));
+  const sect = (title, note, rows, size) => { out.append(h("h3", null, title, note && h("small", null, note)), paged(rows, r => offerRow(r.offer, { ...r, unk: unk.length > 0 }), size)); };
+  if (full.length) { sect(unk.length ? "بكجات فيها اللي عرفناه" : "بكجات فيها كل المطلوب", num(full.length), full, 5); return; }
+  if (set) sect(set.missing.length ? "تجميعة تغطي أكثر المطلوب" : unk.length ? "تجميعة تغطي اللي عرفناه" : "تجميعة تغطي كل المطلوب", `المجموع ${sar(set.total)}`, set.offers.map(o => partial.find(r => r.offer === o)), 10);
+  if (set?.missing.length) out.append(h("div", { class: "miss" }, "ما له عرض: ", joined(set.missing)));
+  if (partial.length) sect("الأقرب", num(partial.length), partial, 4);
+}
+
+/* ── رفع شيتات الإدارة ── */
+const UP_AR = { new: "جديد", price: "تغيّر سعره", back: "يرجع بعد انتهاء", same: "موجود بنفس السعر" }, UP_ORDER = ["new", "price", "back", "same"];
+const UP_ERR = {
+  "not-xlsx": "هذا مو ملف xlsx. لو الملف xls قديم، افتحه في Excel واحفظه بصيغة xlsx.",
+  "too-big": "الملف كبير مرة. تأكد إنه شيت العروض، أو احذف الصور منه وجرّب.",
+  empty: "ما لقينا عروض في هالملف.",
+  "no-columns": "ما قدرنا نتعرف على أعمدة الشيت. لازم يكون فيه عمود للكود أو الاسم وعمود للسعر.",
+};
+const U = { review: null, err: null, done: "", busy: 0, edit: null, del: null, fail: "" };   // حالة خانة الرفع (بالذاكرة بس)
+const period = u => u.from && u.to ? `من ${dateAr(u.from)} إلى ${dateAr(u.to)}` : u.to ? `إلى ${dateAr(u.to)}` : `${u.from ? `من ${dateAr(u.from)}، ` : ""}بدون تاريخ نهاية`;
+const offersN = n => count(n, "عرض واحد", "عرضين", "عروض", "عرض");
+
+/* يحفظ القائمة وبعدها يبني الصفحة عليها. لو الحفظ ما نجح ما يتغير شي */
+let saving = false, reading = 0, refreshing = null, readAt = 0;
+const SAVE_ERR = {
+  login: "انتهى الدخول. سجّل دخولك من لوحة الإجازات وجرّب مرة ثانية.",
+  conflict: "فيه أحد عدّل الشيتات من جهاز ثاني. حدّثنا القائمة، راجعها وجرّب مرة ثانية.",
+  other: "ما انحفظ التغيير. جرّب مرة ثانية.",
+};
+SAVE_ERR.denied = SAVE_ERR.login;
+async function readUploads() { const l = await loadUploads(); readAt = Date.now(); return l; }
+const freeze = on => $("#pUpload").querySelectorAll("button, input").forEach(e => { e.disabled = on; });
+async function commit(change) {
+  if (saving) return false;
+  saving = true; freeze(true); let msg = "";
+  try {
+    await refreshing;                                       // قراءة ثانية بنفس الوقت تخرّب كشف التعارض
+    const next = change(await readUploads()); await saveUploads(next); uploads = next; readAt = Date.now();
+  } catch (e) {
+    console.warn(e);
+    msg = e?.code === "full" ? e.message : (Object.hasOwn(SAVE_ERR, e?.code) && SAVE_ERR[e.code]) || SAVE_ERR.other;
+    if (e?.code === "conflict") try { uploads = await readUploads(); build(); } catch (x) { console.warn(x); msg = SAVE_ERR[x?.code === "login" || x?.code === "denied" ? "login" : "other"]; }
+  }
+  saving = false; freeze(false); U.fail = msg;
+  if (msg) { U.done = ""; render(); return false; }
+  rebuild(); return true;
+}
+/* رجع للصفحة بعد ساعة أو أكثر: نقرا الشيتات مرة وحدة، ونبني بس لو تغيّرت. بدون مؤقّت لأن كل قراءة لها حصة */
+function refresh() {
+  if (!idx || document.hidden || U.review || saving || reading || refreshing || Date.now() - readAt < 60 * 60000) return;
+  refreshing = (async () => {
+    try { const l = await readUploads(); if (JSON.stringify(l) !== JSON.stringify(uploads)) { uploads = l; rebuild(); } }
+    catch (e) { console.warn(e); }
+  })().finally(() => { refreshing = null; });
+}
+async function takeFile(files) {
+  if (!files?.length || saving) return;
+  const my = ++U.busy; U.review = null; U.err = null; U.done = ""; renderUpload(true);
+  const fail = (text, more = []) => { U.err = { text, more }; };
+  reading++;
+  try {
+    if (files.length > 1) fail("ارفع ملف واحد كل مرة.");
+    else {
+      const parsed = await readSheetFile(await files[0].arrayBuffer(), files[0].name);
+      if (my !== U.busy) return;                            // اختار ملف ثاني قبل ما يخلص الأول
+      if (parsed.error) fail(UP_ERR[parsed.error] || UP_ERR.empty, parsed.warnings);
+      else { const d = suggestDates(files[0].name); U.review = { parsed, plan: planUpload(idx, parsed), from: d?.from || "", to: d?.to || "", hint: !!d }; }
+    }
+  } catch (e) { if (my !== U.busy) return; if (!UP_ERR[e.message]) console.warn(e); fail(UP_ERR[e.message] || "صار خطأ وإحنا نقرا الملف. جرّب مرة ثانية، أو احفظ الشيت من جديد وارفعه."); }
+  finally { reading--; }
+  renderUpload(); $(U.review ? "#rvT" : "#pick")?.focus({ preventScroll: true });
+}
+/* خانتين التاريخ مع التنبيه. m: { from, to } تتعدل مباشرة. rows لحساب التعارض مع شيت ساري */
+function datePair(m, id, keys, own) {
+  const note = h("p", { class: "dn", role: "status", id: id + "N" });
+  const words = h("p", { class: "dw" });                  // التاريخ بالكلام عشان ما يتلخبط اليوم بالشهر
+  const box = (k, label, extra) => { const i = h("input", { type: "date", id: id + k, "aria-describedby": id + "N" }); i.value = m[k] || ""; i.addEventListener("input", () => { m[k] = i.value; check(); }); return h("label", { class: "dt" }, h("span", null, label, extra && h("small", null, extra)), i); };
+  const check = () => {
+    const today = dayISO(), bad = m.from && m.to && m.from > m.to; let t = "", soft = false;
+    if (bad) t = "تاريخ البداية بعد تاريخ النهاية. عدّل واحد منهم.";
+    else if (m.to && m.to < today) t = "تاريخ النهاية فات، يعني هالعروض بتنشال من الصفحة.";
+    else if (m.from && m.from > today) {
+      const n = uploads.filter(u => u.id !== own && uploadState(u) === "active").flatMap(u => u.rows).filter(r => keys.has(r.k)).length;
+      t = `يبدأ العمل به من ${dateAr(m.from)}` + (n ? "، والعروض الحالية تبقى لين ذاك اليوم." : "، وقبلها ما تطلع عروضه."); soft = true;
+    }
+    words.textContent = !bad && (m.from || m.to) ? period(m) : ""; note.textContent = t; note.classList.toggle("bad", !!bad); note.classList.toggle("soft", soft); return !bad;
+  };
+  const el = h("div", { class: "dates" }, box("from", "من تاريخ"), box("to", "إلى تاريخ", "فاضي = يبقى لين تحذفه"), words, note);
+  check(); return { el, check };
+}
+function planTable(rows) {
+  return h("table", { class: "pt" }, h("thead", null, h("tr", null, ["العرض", "الكود", "السعر", "الحالة"].map(t => h("th", { scope: "col" }, t)))),
+    h("tbody", null, rows.map(r => h("tr", null,
+      h("td", null, text("n", r.ar || r.en || r.target || r.code), r.ar && r.en && text("en", r.en), (r.sheet || r.note) && h("div", { class: "nt2" }, r.sheet && h("bdi", { class: "gp" }, r.sheet), r.sheet && r.note && " · ", r.note && h("bdi", null, r.note))),
+      h("td", null, r.code ? h("bdi", { class: "cd" }, r.code) : "—"),
+      h("td", { class: "pc" }, r.status === "price" && h("span", { class: "old" }, h("s", { "aria-label": `كان ${sar(r.old)}` }, num(r.old)), " ← "), h("b", null, num(r.p)), " ", h("small", null, "ر.س")),
+      h("td", null, h("span", { class: "st-" + r.status }, UP_AR[r.status]))))));
+}
+function reviewBox(rv) {
+  const { parsed, plan } = rv, c = plan.counts, main = UP_ORDER.slice(0, 3).flatMap(s => plan.rows.filter(r => r.status === s)), same = plan.rows.filter(r => r.status === "same");
+  const dup = parsed.rows.length - c.total, d = datePair(rv, "rv", new Set(plan.rows.map(r => r.k)));
+  const box = h("div", { class: "rv" }, h("h2", { id: "rvT", tabindex: "-1" }, "راجع قبل الاعتماد"), h("p", { class: "fn" }, h("bdi", null, parsed.file), ` · ${offersN(c.total)}`),
+    h("div", { class: "cts" }, UP_ORDER.map(s => h("div", { class: `ct-${s} ${c[s] ? "" : "zero"}` }, h("b", null, num(c[s])), h("span", null, UP_AR[s])))),
+    (parsed.warnings.length > 0 || dup > 0) && h("ul", { class: "wr" }, parsed.warnings.map(w => h("li", null, w)), dup > 0 && h("li", null, `فيه ${count(dup, "سطر مكرر", "سطرين مكررة", "أسطر مكررة", "سطر مكرر")} بنفس الكود، وأخذنا أول واحد.`)),
+    h("div", { class: "when" }, h("h3", null, "مدة العروض"), h("p", { class: "hint" }, rv.hint ? "التاريخ مأخوذ من اسم الملف. طابقه مع تاريخ الإيميل وعدّله لو يختلف." : "اكتب التاريخ الموجود في الإيميل."), d.el),
+    h("div", { class: "acts" }, h("button", { class: "go", id: "ok", onclick: () => approve(rv, d) }, "اعتماد"), h("button", { class: "no", id: "cancel", onclick: () => { U.review = null; renderUpload(); $("#pick").focus(); } }, "إلغاء")));
+  if (main.length) box.append(planTable(main)); else box.append(h("p", { class: "hint", style: "padding-top:24px" }, "كل اللي في الشيت موجود بنفس السعر، والاعتماد يجدد تاريخه بس."));
+  if (same.length) {
+    let t = null; const b = h("button", { class: "fold", "aria-expanded": "false", onclick: () => { if (!t) b.after(t = planTable(same)); else t.hidden = !t.hidden; b.setAttribute("aria-expanded", !t.hidden); } }, h("span", null, `موجود بنفس السعر (${num(same.length)})`, icon("down", 16)));
+    box.append(b);
+  }
+  return box;
+}
+async function approve(rv, d) {
+  if (saving) return; if (!d.check()) { $("#rvfrom").focus(); return; }
+  $("#ok").textContent = "نحفظ…";
+  const up = makeUpload(rv.parsed, rv.plan, { from: rv.from || null, to: rv.to || null }), c = rv.plan.counts, st = uploadState(up);
+  const parts = [c.new && `${num(c.new)} جديد`, c.price && `${num(c.price)} تغيّر سعره`, c.back && `${num(c.back)} رجع`, c.same && `${num(c.same)} تجدد تاريخه`].filter(Boolean).join("، ");
+  U.review = null;
+  U.done = `اعتمدنا الشيت: ${parts}. ` + (st === "expired" ? "بس تاريخه منتهي، فعروضه موقوفة." : st === "scheduled" ? `يبدأ ${dateAr(up.from)}.` : up.to ? `ساري لين ${dateAr(up.to)}.` : "ويبقى لين تحذفه.");
+  const ok = await commit(list => mergeUploads(list, up));
+  if (!ok) { rv.plan = planUpload(idx, rv.parsed); U.review = rv; renderUpload(); $("#ok")?.focus({ preventScroll: true }); return; }
+  $("#pUpload").scrollIntoView({ block: "nearest" }); $("#pick").focus({ preventScroll: true });
+}
+function uploadRow(u) {
+  const st = uploadState(u), at = k => () => { U.edit = U.del = null; U[k] = u.id; U.done = ""; draft = { from: u.from || "", to: u.to || "" }; renderUpload(); $(k === "edit" ? "#edfrom" : "#delNo").focus(); };
+  const back = k => { U.edit = U.del = null; renderUpload(); [...document.querySelectorAll(".ul")].find(e => e.dataset.id === u.id)?.querySelector(k)?.focus(); };
+  const row = h("div", { class: `ul ${st}`, "data-id": u.id },
+    h("div", { class: "um" }, h("div", { class: "n" }, h("bdi", null, u.file || "شيت بدون اسم")), h("div", { class: "meta" }, h("span", null, offersN(u.rows.length)), h("span", null, `انرفع ${dateAr(dayISO(new Date(u.at)))}`))),
+    h("div", { class: "up" }, h("span", { class: "bd" }, st === "active" ? "ساري" : st === "expired" ? "منتهي — عروضه موقوفة" : `يبدأ ${dateAr(u.from)}`), h("div", { class: "pd" }, period(u))),
+    h("div", { class: "ua" }, h("button", { class: "ed", onclick: at("edit") }, "تعديل التاريخ"), h("button", { class: "dl", onclick: at("del") }, "حذف")));
+  if (U.edit === u.id) {
+    const d = datePair(draft, "ed", new Set(u.rows.map(r => r.k)), u.id), m = draft;
+    row.append(h("div", { class: "ux" }, d.el, h("div", { class: "acts" }, h("button", { class: "go", id: "edOk", onclick: async () => { if (!d.check()) return; U.edit = null; U.done = "تعدّل التاريخ."; if (await commit(l => l.map(x => x.id === u.id ? { ...x, from: m.from || null, to: m.to || null } : x))) back(".ed"); else U.done = ""; } }, "حفظ التاريخ"), h("button", { class: "no", onclick: () => back(".ed") }, "إلغاء"))));
+  }
+  if (U.del === u.id) row.append(h("div", { class: "ux", role: "group", "aria-label": "تأكيد الحذف" }, h("p", null, "تحذف هالشيت؟ عروضه ترجع زي ما هي في أثير، والعروض اللي ما جت إلا منه تنشال من الصفحة."),
+    h("div", { class: "acts" }, h("button", { class: "go rd", id: "delOk", onclick: async () => { U.del = null; U.done = "انحذف الشيت، ورجعت عروضه زي ما هي في أثير."; if (await commit(l => l.filter(x => x.id !== u.id))) $("#pick").focus({ preventScroll: true }); else U.done = ""; } }, "احذف الشيت"), h("button", { class: "no", id: "delNo", onclick: () => back(".dl") }, "تراجع"))));
+  return row;
+}
+let draft = { from: "", to: "" };
+function renderUpload(reading) {
+  const out = $("#upOut"), list = $("#upList"), rv = U.review;
+  $("#drop").hidden = !!rv; $("#pickT").textContent = reading ? "نقرا الملف…" : "اختر ملف الشيت";
+  out.replaceChildren(); $("#upMsg").textContent = U.done; $("#upMsg").hidden = !U.done;
+  if (U.fail) out.append(h("p", { class: "er", role: "alert" }, U.fail));
+  if (U.err) out.append(h("div", { class: "er", role: "alert" }, U.err.text, U.err.more.length > 0 && h("ul", null, U.err.more.map(w => h("li", null, w)))));
+  if (rv) out.append(reviewBox(rv));
+  const sorted = [...uploads].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  list.replaceChildren(h("h2", null, "الشيتات المرفوعة", sorted.length > 0 && h("small", null, num(sorted.length))),
+    sorted.length ? h("div", { class: "uls" }, sorted.map(uploadRow)) : h("div", { class: "empty" }, h("b", null, "ما رفعت شيت للحين"), "الأسعار والعروض الحالية من أثير."));
+  list.append(h("p", { class: "lo-n" }, !LOCAL_ONLY ? "الشيتات تنحفظ لكل الأجهزة." : isVolatile() ? "الجهاز ما سمح بالحفظ، فالشيتات بتروح لما تقفل الصفحة." : "في نسخة التجربة الشيتات تنحفظ على هذا الجهاز فقط."));
+}
+
+/* ── الفهرس: البيانات الأساسية + الشيتات، وينبني من جديد مع أي تغيير أو يوم جديد ── */
+let base = null, uploads = [], idx = null, byId = null, builtOn = "";
+function dayISO(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function build() { builtOn = dayISO(); idx = buildIndex(applyUploads(base, uploads)); byId = new Map(idx.items.map(x => [x.id, x])); }
+function rebuild() { build(); if (U.review) U.review.plan = planUpload(idx, U.review.parsed); render(); }
+function newDay() { if (idx && !document.hidden && dayISO() !== builtOn) rebuild(); }
+
+/* ── الحالة في الرابط ── */
+const blank = () => ({ tab: "all", q: { all: "", lab: "", dental: "", rad: "", er: "", clinic: "" }, cat: "", w: "", drop: new Set(), swap: new Map(), plus: [], oq: "", k: "", o: "" });
+let S = blank();
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1)), { q, cat } = S; S = blank(); S.q = q; S.cat = cat;
+  if (tabsNow().includes(p.get("tab"))) S.tab = p.get("tab");
+  if (S.tab in S.q) S.q[S.tab] = p.get("q") || "";
+  if (S.tab === "clinic") S.cat = catsOf(idx, "clinic").some(c => c.cat === p.get("cat")) ? p.get("cat") : "";
+  const list = k => (p.get(k) || "").split(",").filter(Boolean);
+  S.w = p.get("w") || ""; S.oq = p.get("oq") || ""; S.o = p.get("o") || ""; S.k = KINDS.some(k => k[0] === p.get("k")) ? p.get("k") : "";
+  S.drop = new Set(list("drop")); S.plus = list("plus"); S.swap = new Map(list("swap").map(x => x.split(":")));
+  if (p.get("tab") === "upload" && !unlocked) save();        // الرابط ما يفتح الخانة وهي مخفية
+}
+function save(push) {
+  const p = new URLSearchParams({ tab: S.tab }), put = (k, v) => { if (v) p.set(k, v); };
+  if (S.tab in S.q) put("q", S.q[S.tab]);
+  if (S.tab === "clinic") put("cat", S.cat);
+  put("w", S.w); put("drop", [...S.drop].join()); put("swap", [...S.swap].map(x => x.join(":")).join()); put("plus", S.plus.join());
+  put("oq", S.oq); put("k", S.k); put("o", S.o);
+  try { history[push ? "pushState" : "replaceState"](null, "", "#" + p); } catch {}   // لو المتصفح منع تغيير الرابط نكمل عادي
+}
+function setVal(el, v) { if (el.value !== v) el.value = v; clearBtn(el); }
+function clearBtn(el) { document.querySelector(`[data-clear=${el.id}]`).hidden = !el.value; }
+const main = () => $(S.tab === "offers" ? "#w" : S.tab === "upload" ? "#pick" : "#q");
+
+/* على الجوال شريط الخانات ينسحب: نجيب المختارة لوسطه بدون ما تتحرك الصفحة */
+function showTab(b) { const t = $("#tabs"), a = b.getBoundingClientRect(), c = t.getBoundingClientRect(); t.scrollLeft += a.left + a.width / 2 - c.left - c.width / 2; }
+function render() {
+  const items = S.tab in S.q, panel = items ? "#pItems" : S.tab === "offers" ? "#pOffers" : "#pUpload";
+  document.querySelectorAll(".tab").forEach(b => { const on = b.dataset.t === S.tab; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; if (on) showTab(b); });
+  for (const p of ["#pItems", "#pOffers", "#pUpload"]) $(p).hidden = p !== panel;
+  $(panel).setAttribute("aria-labelledby", "t-" + S.tab);
+  if (items) {
+    $("#q").placeholder = S.tab === "all" && NARROW.matches ? "تحليل، أشعة، إبرة، بكج…" : HINT[S.tab]; $("#q").setAttribute("aria-label", HINT[S.tab]); setVal($("#q"), S.q[S.tab]);
+    $("#quick").setAttribute("aria-label", S.tab === "clinic" ? "التخصص" : "بحث سريع");
+    $("#quick").hidden = S.tab === "all";
+    if (S.tab === "clinic") renderCats(); else if (QUICK[S.tab]) $("#quick").replaceChildren(...QUICK[S.tab].map(t => h("button", { onclick: () => { S.q[S.tab] = t; setVal($("#q"), t); save(); renderItems(); } }, t)));
+    renderItems();
+  } else if (S.tab === "upload") renderUpload();
+  else { setVal($("#w"), S.w); setVal($("#oq"), S.oq); renderFinder(); renderOffers(); }
+}
+function debounce(f, ms = 80) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; }
+
+/* ── الأحداث ── */
+function typed(id) {
+  const el = $("#" + id), v = el.value;
+  if (id === "q") { S.q[S.tab] = v; save(); renderItems(); if ($("#pItems").getBoundingClientRect().top < 0) $("#pItems").scrollIntoView({ block: "start" }); }
+  else if (id === "w") { S.w = v; if (!v.trim()) { S.drop.clear(); S.swap.clear(); } save(); renderFinder(); }
+  else { S.oq = v; S.o = ""; save(); renderOffers(); }
+}
+function clear(el) { if (el.id === "w") S.plus = []; el.value = ""; clearBtn(el); typed(el.id); el.focus(); }
+function goTab(t, focusTab) {
+  if (t !== S.tab) { S.tab = t; save(true); render(); scrollTo(0, 0); }
+  if (focusTab || TOUCH.matches) $("#t-" + t).focus({ preventScroll: true }); else   // بالجوال ما نفتح الكيبورد فوق القائمة
+    main().focus({ preventScroll: true });
+}
+function wire() {
+  for (const id of ["q", "w", "oq"]) {
+    const el = $("#" + id); let t, tab; const run = () => { t = 0; if (S.tab === tab) typed(id); };
+    el.addEventListener("input", () => { clearBtn(el); clearTimeout(t); tab = S.tab; t = setTimeout(run, 80); });
+    el.addEventListener("blur", () => { if (t) { clearTimeout(t); run(); } });
+  }
+  document.querySelectorAll("[data-clear]").forEach(b => { b.append(icon("x", 20)); b.addEventListener("click", () => clear($("#" + b.dataset.clear))); });
+  $("#eg").append(h("span", null, "مثال:"), ...EG.map(t => h("button", { onclick: () => { S.w = t; setVal($("#w"), t); save(); renderFinder(); $("#w").focus(); } }, t)));
+  $("#kinds").append(...KINDS.map(([k, t]) => h("button", { "data-k": k, onclick: () => { S.k = k; S.o = ""; save(); renderOffers(); } }, t)));
+  $("#tabs").addEventListener("keydown", e => {
+    const T = tabsNow(), i = T.indexOf(S.tab), n = { ArrowLeft: i + 1, ArrowRight: i - 1, Home: 0, End: T.length - 1 }[e.key]; if (n == null) return;
+    e.preventDefault(); goTab(T[(n + T.length) % T.length], true);
+  });
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (S.tab === "upload") return;
+    const a = document.activeElement, field = a?.matches("input:not([type=checkbox])");
+    if ((e.key === "/" || e.code === "Slash" && !e.shiftKey) && !field) { e.preventDefault(); main().focus(); main().select(); return; }
+    if (e.key === "Escape") { if (closePop) { closePop(); return; } clear(a?.id === "oq" || a?.closest("#all") ? $("#oq") : main()); return; }
+    const row = a?.closest(".row");
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!row && !(field && !a.closest(".add"))) return;
+      const rows = [...document.querySelectorAll(".row")].filter(r => r.offsetParent && (!field || a.compareDocumentPosition(r) & 4));
+      const i = row ? rows.indexOf(row) + (e.key === "ArrowDown" ? 1 : -1) : e.key === "ArrowDown" ? 0 : -1;
+      if (i < 0) { if (row) { e.preventDefault(); main().focus(); } return; }
+      if (rows[i]) { e.preventDefault(); rows[i].focus({ preventScroll: true }); rows[i].scrollIntoView({ block: "nearest" }); }
+    } else if ((e.key === "Enter" || e.key === " ") && a === row && row?.toggle) { e.preventDefault(); row.toggle(); }
+  });
+  // رفع الشيت: زر أو سحب
+  $("#pick").addEventListener("click", () => $("#file").click());
+  $("#file").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; takeFile(f); });
+  const files = e => [...(e.dataTransfer?.types || [])].includes("Files"), over = on => $("#drop").classList.toggle("over", on);
+  addEventListener("dragover", e => { if (files(e)) { e.preventDefault(); const ok = S.tab === "upload" && !U.review; e.dataTransfer.dropEffect = ok ? "copy" : "none"; over(ok); } });
+  addEventListener("dragleave", e => { if (!e.relatedTarget) over(false); });
+  addEventListener("drop", e => { if (files(e)) { e.preventDefault(); over(false); if (S.tab === "upload" && !U.review) takeFile([...e.dataTransfer.files]); } });
+  // يوم جديد والصفحة مفتوحة: العروض اللي انتهت تنشال لحالها
+  addEventListener("focus", newDay); document.addEventListener("visibilitychange", () => { newDay(); refresh(); }); setInterval(newDay, 60000);
+  addEventListener("popstate", () => { if (idx) { readHash(); render(); } });
+}
+const tabBtn = t => h("button", { class: "tab", role: "tab", id: "t-" + t, "data-t": t, "aria-selected": "false", "aria-controls": t === "offers" ? "pOffers" : t === "upload" ? "pUpload" : "pItems", onclick: () => idx && goTab(t) }, TAB_AR[t]);
+const spot = h("button", { class: "hb", tabindex: "-1", "aria-hidden": "true", onmousedown: e => e.preventDefault(), onclick: () => idx && unlock(!unlocked) });
+$("#tabs").append(...tabsNow().map(tabBtn), spot);
+function unlock(on) {
+  if (on) { unlocked = true; spot.before(tabBtn("upload")); $("#tabs").classList.add("unl"); goTab("upload"); return; }
+  U.busy++; U.review = U.err = U.edit = U.del = null; U.done = U.fail = "";
+  if (S.tab === "upload") { S.tab = "all"; save(); }
+  unlocked = false; $("#t-upload").remove(); $("#tabs").classList.remove("unl"); render(); main().focus({ preventScroll: true });
+}
+$("#lock").addEventListener("click", () => unlock(false));
+
+/* حالات الفتح: [العنوان، الشرح، زر لوحة الإجازات] */
+const START_ERR = {
+  login: ["الأسعار للموظفين", "سجّل دخولك من لوحة الإجازات وارجع هنا.", true],
+  denied: ["هذا الحساب ما له صلاحية على الأسعار", "ادخل بحساب الموظفين من لوحة الإجازات.", true],
+  setup: ["الصفحة ما تفعّلت للحين", "كلّم أنس."],
+  other: ["ما قدرنا نحمّل الأسعار", "تأكد من الإنترنت وجرّب مرة ثانية."],
+};
+const WAIT = [...$("#state").childNodes];
+let starting = false, stuck = "";                           // stuck: رمز آخر خطأ فتح
+async function start(quiet) {
+  if (starting || idx) return;
+  starting = true; const st = $("#state"); if (!quiet) st.replaceChildren(...WAIT);
+  try { [base, uploads] = await Promise.all([loadData(), readUploads()]); build(); }
+  catch (e) {
+    console.warn(e); idx = null;
+    const code = Object.hasOwn(START_ERR, e?.code) ? e.code : "other", [title, text, staff] = START_ERR[code], again = h("button", { class: staff ? "no" : "btn", onclick: () => start() }, "حاول مرة ثانية");
+    if (!quiet || code !== stuck) st.replaceChildren(h("b", null, title), text, staff ? h("div", { class: "acts" }, h("a", { class: "go", href: "./staff.html" }, "لوحة الإجازات"), again) : again);
+    stuck = code; return;
+  } finally { starting = false; }
+  st.hidden = true; wire(); readHash(); render(); main().focus({ preventScroll: true });
+  if (S.o) $("#all").scrollIntoView({ block: "start" });
+}
+/* سجّل دخوله في تبويب ثاني ورجع: نجرب لحالنا، ومرة ثانية بعد لحظة لأن الدخول ياخذ ثانية لين يوصل هالتبويب */
+document.addEventListener("visibilitychange", async () => {
+  const need = () => !document.hidden && !idx && (stuck === "login" || stuck === "denied");
+  if (!need() || starting) return;
+  await start(true); if (need() && stuck === "login") setTimeout(() => { if (need()) start(true); }, 1500);
+});
+document.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-selected", b.dataset.t === (new URLSearchParams(location.hash.slice(1)).get("tab")?.replace("upload", "all") || "all")));
+start();
+autoUpdate(() => !!U.review || !!U.edit || !!U.del || saving || reading > 0);
+</script>
+</body></html>
