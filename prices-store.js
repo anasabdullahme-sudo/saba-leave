@@ -17,7 +17,7 @@ import { boardConfig, FB_VERSION } from "./shared.js?v=20261218c";
 
 export const LOCAL_ONLY = false;                 // الشيتات تنحفظ في قاعدة البيانات (مو على الجهاز)
 export const isVolatile = () => false;           // (لنسخة التجربة بس) الحفظ هنا دايم في قاعدة البيانات
-const FILES = { main: "./prices-data.bin", lab: "./prices-lab.bin" }, DATA_V = "20261224b";   // يتغيّر الرقم مع كل تحديث للأسعار
+const FILES = { main: "./prices-data.bin", lab: "./prices-lab.bin" }, DATA_V = "20261225a";   // يتغيّر الرقم مع كل تحديث للأسعار
 
 /** أخطاء لها رمز تعرفه الصفحة: login (ما فيه دخول) · denied (الحساب ما له صلاحية) · setup (الصفحة ما تفعّلت) ·
     link (رابط المختبر انتهى أو غلط) · conflict (تغيّرت من جهاز ثاني) · full (الحفظ انرفض قبل الإرسال، والسبب في نص الخطأ) ·
