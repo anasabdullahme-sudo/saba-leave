@@ -100,11 +100,14 @@ async function claude({ system, contents, schema, temp, maxTokens, timeout, labe
   const messages = contentsToClaude(contents);
   if (!messages) return undefined;
   const MODEL = strong ? STRONG_MODEL : CLAUDE_MODEL;
+  // (3.7.3) الموديل الأقوى (Sonnet 5.6): التفكير شغال دايم وينحسب من max_tokens → نزيد له مساحة ووقت، وما يقبل إجبار الأداة (400) → tool_choice = auto
+  if (strong) { maxTokens = maxTokens + 2000; timeout = Math.max(timeout || 0, 40000); }
   const body = { model: MODEL, max_tokens: Math.min(maxTokens, 8192), messages };   // (3.0.3) Haiku 5.5 يرفض temperature («deprecated for this model») — كان كل طلب Claude يفشل 400
+  if (strong && schema) system = [system, "مهم: جاوب باستدعاء الأداة «answer» مرة وحدة بالحقول المطلوبة — بدون أي نص خارج الأداة."].filter(Boolean).join("\n\n");
   if (system) body.system = strong ? system : [{ type: "text", text: system, cache_control: { type: "ephemeral" } }];   // المراجع: طلبات متباعدة — الكاش يزيد التكلفة بدون فايدة
   if (schema) {
     body.tools = [{ name: "answer", description: "أرجع الجواب بهذا الشكل بالضبط", input_schema: toJsonSchema(schema) }];
-    body.tool_choice = { type: "tool", name: "answer" };
+    body.tool_choice = strong ? { type: "auto" } : { type: "tool", name: "answer" };   // (3.7.3) Sonnet 5.6 يرفض type tool/any — كان المراجع يرجع 400 دايم («none»)
   }
   for (let attempt = 0; attempt < 2; attempt++) {
     const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), timeout);
@@ -119,7 +122,16 @@ async function claude({ system, contents, schema, temp, maxTokens, timeout, labe
       if (strong) { stats.review++; stats.rIn += u.input_tokens || 0; stats.rOut += u.output_tokens || 0; }
       else { stats.inTok += u.input_tokens || 0; stats.outTok += u.output_tokens || 0; stats.cacheTok += u.cache_read_input_tokens || 0; }
       { const r = runCtx.getStore(); if (r) { r.usd = (r.usd || 0) + spent; r.model = j.model || MODEL; } }
-      if (schema) { const t = (j.content || []).find(c => c.type === "tool_use"); if (!t?.input) return null; if (!strong) stats.claude++; return t.input; }
+      if (schema) {
+        const t = (j.content || []).find(c => c.type === "tool_use");
+        if (t?.input) { if (!strong) stats.claude++; return t.input; }
+        if (strong) {                                                              // (3.7.3) مع auto ممكن يجاوب نص بدل الأداة → ناخذ JSON من النص لو فيه
+          const raw = (j.content || []).filter(c => c.type === "text").map(c => c.text).join("\n"), m = /\{[\s\S]*\}/.exec(raw);
+          if (m) { try { return JSON.parse(m[0]); } catch {} }
+          log.warn({ label, stop: j.stop_reason, types: (j.content || []).map(c => c.type).join(",") }, "Claude (المراجع): ما رجّع الأداة");
+        }
+        return null;
+      }
       const txt = (j.content || []).filter(c => c.type === "text").map(c => c.text).join("").trim();
       if (!txt) return null;
       if (!strong) stats.claude++; return txt;
