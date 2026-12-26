@@ -11,8 +11,10 @@ const KEEP = 3 * 864e5;                                   // التصويت يش
 let C = null, P = {}, saveT = 0;
 const handlers = new Map(), seenVotes = new Set();
 
+export function setPollCc(cc, pre) { if (C) { C.cc = cc; C.pre = pre; } else pendingCc = { cc, pre }; }
+let pendingCc = null;
 export function initPolls(ctx) {
-  C = ctx;
+  C = ctx; if (pendingCc && !C.cc) { C.cc = pendingCc.cc; C.pre = pendingCc.pre; }
   try { P = JSON.parse(fs.readFileSync(FILE, "utf8")) || {}; } catch { P = {}; }
 }
 function save() {
@@ -26,6 +28,12 @@ function save() {
 }
 /** kind → async (option, ctx, { jid, say, poll }) */
 export function onPoll(kind, fn) { handlers.set(kind, fn); }
+/** (3.7.0) الحارس يختار بدل الضغط: ينفّذ نفس اللي ينفّذه الضغط على الخيار. يرجّع false لو النوع ما له منفّذ */
+export async function firePoll(kind, option, ctx = {}, io = {}) {
+  const fn = handlers.get(kind); if (!fn) return false;
+  await fn(option, ctx, { jid: io.jid || "", say: io.say || (async () => {}), poll: "" });
+  return true;
+}
 
 /** يرسل تصويت (اختيار واحد). opts: نصوص الخيارات (2–12) */
 export async function sendPoll(jid, name, opts, kind, ctx = {}, quoted) {
@@ -65,7 +73,12 @@ export async function onPollVote(m) {
   const fn = handlers.get(p.kind);
   if (!fn) return true;
   const jid = p.jid || m.key.remoteJid;
-  const say = t => t ? sock.sendMessage(jid, typeof t === "string" ? { text: t } : t).catch(e => C.log.warn({ err: String(e?.message || e) }, "التصويت: رد")) : null;
+  const say = t => {
+    if (!t) return null;
+    if (p.ctx?.__cc && typeof t === "string") { try { C.cc?.(t, p); } catch { /* */ } }   // (3.7.0) تصويت انرسل لكاتب الرسالة → النتيجة تنقال لأنس كمان
+    return sock.sendMessage(jid, typeof t === "string" ? { text: t } : t).catch(e => C.log.warn({ err: String(e?.message || e) }, "التصويت: رد"));
+  };
+  if (p.ctx?.__cc) { try { C.pre?.(p); } catch { /* */ } }                       // (3.7.0) نسخة قبل التنفيذ (للتراجع)
   try { await fn(pick, p.ctx || {}, { jid, say, poll: id }); }
   catch (e) { C.log.warn({ err: String(e?.stack || e) }, "التصويت: تنفيذ"); await say("❌ " + String(e?.message || e).slice(0, 150)); }
   return true;

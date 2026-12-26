@@ -7,7 +7,7 @@
 import { can, permsText } from "./perms.js";
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers, downloadMediaMessage } from "baileys";
 import { initializeApp, cert, getApp } from "firebase-admin/app";
-import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
+import { getFirestore, FieldValue, Timestamp, AggregateField } from "firebase-admin/firestore";
 import { getSecurityRules } from "firebase-admin/security-rules";
 import { initHrVac, onTeamImage as hrImage } from "./hrvac.js";
 import { initCompare, isPackDoc, onPackDoc, compareText, COMPARE_RE } from "./compare.js";
@@ -23,19 +23,20 @@ import { diskDb } from "./diskdb.js";
 import http from "node:http";
 // (2.15.3) مكتبة التشفير حق الواتساب تطبع مفاتيح الجلسة كاملة في سجل Railway («Closing session: SessionEntry {...privKey...}») — نخفيها
 for (const k of ["log", "info", "warn"]) { const o = console[k].bind(console); console[k] = (...a) => { if (typeof a[0] === "string" && /^(Closing (open )?session|Removing old closed session|Opening session|Migrating session|Session already)/i.test(a[0])) return; o(...a); }; }
-import { initGroup, handleGroupMessage, handleAdminMessage, handleMajedMessage, dmAdmin, askPoll, doctorNames as boardDoctorNames, doctorList as boardDoctorList, boardRaw as boardSnap } from "./group.js";
+import { initGroup, handleGroupMessage, handleAdminMessage, handleMajedMessage, dmAdmin, askPoll, doctorNames as boardDoctorNames, doctorList as boardDoctorList, boardRaw as boardSnap, oldToolStats } from "./group.js";
 import { initAssist, isAssistGroup, onAssistGroup, assistJid } from "./assist.js";
 import { initLicenses, siteDocs } from "./licenses.js";
 import { selfTest, localTest, setAssist } from "./brain.js";
 import { initRelay, relayOn, isAdminPhone, looksOther, looksLeave, openFor, relayToAdmin, handleAdminRelay, relayCmd, flushRelay } from "./relay.js";
 import { startMirror, queueCmd } from "./mirror.js";
 import { startBackup } from "./backup.js";
+import { guardDm, guardHealth, guardSelfTest } from "./guard.js";                             // (3.7.0) الحارس
 import { runReadTest, READTEST_RE } from "./readtest.js";
 import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.5.2";
+const VERSION = "3.7.2";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -61,7 +62,7 @@ if (SPLIT) {
   boardApp = initializeApp({ credential: cert(serviceAccount()), projectId: BOARD_PROJECT }, "board");
   boardRaw = getFirestore(boardApp); boardRaw.settings({ ignoreUndefinedProperties: true });
 }
-const MIRROR_UNTIL = Date.parse("2026-12-29T00:00:00+03:00");   // نسخ مؤقت للجدول في الرئيسي لين تتحدّث الأداة في كل الأجهزة
+const MIRROR_UNTIL = Date.parse("2027-02-01T00:00:00+03:00");   // نسخ مؤقت للجدول في الرئيسي لين تتحدّث الأداة في كل الأجهزة — (3.7.1) تمدّد من 29/12 لين 1/2: كتابة بس (صفر قراءات)، وما نبغى جهاز قديم يوقف بصمت وأنس مو في الفرع
 const db = wrapDb(SPLIT ? routeDb(rawDb, boardRaw, { mirrorUntil: MIRROR_UNTIL, log }) : rawDb, log);   // (3.0.0) الجدول من نسخة محلية — صفر قراءات زايدة
 const TS = () => FieldValue.serverTimestamp();
 const statusRef = db.doc("bot/status");
@@ -1210,6 +1211,8 @@ async function onIncoming(m) {
   if (hits.length > 5 && !(relayOn() && await openFor(jid).catch(() => null))) return;
   const senderPhone = await senderPhoneOf(m);
   const team = teamOf(senderPhone), admin = team === "anas" || isAdminPhone(senderPhone);
+  // (3.7.0) الحارس: رد كتابي من كاتب رسالة قروب عنده سؤال مفتوح → توضيحه ينقرا مع رسالته الأصلية (مو استفسار مراجع، وما يتحوّل لأنس)
+  if (!admin && text && !media && await guardDm(m, jid, text, senderPhone).catch(e => { log.warn({ err: String(e?.message || e) }, "الحارس: رد كاتب الرسالة"); return false; })) return;
   if (!team && !admin && !can("PATIENT_DM", "inquiries")) return;                    // (2.20.0) خانة خاص المراجعين
   // (3.1.0) «تم/فتحت» بعد تنبيه «صحتي غير متصل» → نكمل فحص الاستفسارات اللي تنتظر
   if (admin && text && !media && waitingAlert() && OPENED_RE.test(text)) { await sehaResume(t => sock.sendMessage(jid, { text: t }).catch(() => {})); return; }
@@ -1736,9 +1739,28 @@ async function cleanupImages() {
     const fx = await db.collection("fixes").where("status", "in", ["open", "answered"]).select("answer").get();
     fx.docs.forEach(d => addPath(d.get("answer")?.imagePath));
 
-    const imgs = await db.collection("images").orderBy("createdAt").select("size", "createdAt").get();
-    let total = imgs.docs.reduce((s, d) => s + (d.get("size") || 0), 0);
-    const before = total, now = Date.now(), cutoff = now - KEEP_DAYS * DAY, trim = total > MAX_MB * 1e6;
+    // (3.7.0) كان يقرا كل مستندات الصور كل يوم (قراءة لكل صورة ≈ آلاف القراءات). الحين: المجموع والعدد بطلب تجميع (قراءة لكل 1000 صورة)،
+    // وما نقرا إلا اللي انتهت مدته — ولو المساحة فوق الحد نقرا الأقدم بس بالعدد اللي يكفي.
+    const now = Date.now(), cutoff = now - KEEP_DAYS * DAY;
+    let total = 0, count = 0, candidates = null;
+    try {
+      const ag = await db.collection("images").aggregate({ total: AggregateField.sum("size"), n: AggregateField.count() }).get();
+      total = ag.data().total || 0; count = ag.data().n || 0;
+    } catch (e) {                                                  // التجميع ما اشتغل → الطريقة القديمة (أضمن من إننا ما ننظف)
+      log.warn({ err: String(e?.message || e) }, "تنظيف الصور: التجميع فشل — رجعت للقراءة الكاملة");
+      const all = await db.collection("images").orderBy("createdAt").select("size", "createdAt").get();
+      total = all.docs.reduce((a, d) => a + (d.get("size") || 0), 0); count = all.size; candidates = all.docs;
+    }
+    const before = total, trim = total > MAX_MB * 1e6;
+    if (!candidates) {
+      const old = await db.collection("images").where("createdAt", "<", Timestamp.fromMillis(cutoff)).orderBy("createdAt").limit(3000).select("size", "createdAt").get();
+      candidates = old.docs;
+      if (trim) {                                                  // المساحة فوق الحد: نكمل بالأقدم بعد اللي انتهت مدته (بعدد يكفي ننزل للهدف)
+        const need = Math.min(3000, Math.ceil((total - TARGET_MB * 1e6) / 250000) + 20);
+        if (need > candidates.length) { const more = await db.collection("images").orderBy("createdAt").limit(need).select("size", "createdAt").get(); const seen = new Set(candidates.map(d => d.id)); candidates = [...candidates, ...more.docs.filter(d => !seen.has(d.id))]; }
+      }
+    }
+    const imgs = { docs: candidates, size: count };
     const del = [];
     for (const d of imgs.docs) {                                   // الأقدم أولاً
       if (del.length >= 3000) break;                               // حد يومي (حدود الكتابة في الخطة المجانية)
@@ -1870,11 +1892,22 @@ async function main() {
       if (mir && Object.values(mir.devs || {}).some(x => !/^tool /.test(x) && / bad[1-9]| fail[1-9]/.test(x))) alerts.push("لوحة لقت فرق بين النسختين");
       if (mir && Object.values(mir.devs || {}).some(x => /^tool /.test(x) && / fail[1-9]/.test(x))) alerts.push("أداة فشل اتصالها المباشر");
       if (fails >= 3) alerts.push(`قراءة الصور فشلت ${fails} مرات ورا بعض`);
-      await db.doc("public/health").set({ at: Date.now(), version: VERSION, fails, okAt, last, alerts, quota: q ? { read: q.read, write: q.write, del: q.delete, day: q.day } : null,
-        mirror: mir, backup: bk ? { at: bk.lastAt, n: bk.n, kb: bk.kb, files: bk.files, err: bk.err } : null, errs: ERRS.slice(-8), wa: connected ? "connected" : "off", queue: [...reqMem.values()].filter(x => x.status === "pending").length }, { merge: false });
+      { const gh = (() => { try { return guardHealth(); } catch { return null; } })();   // (3.7.0)
+        if (gh && !gh.on) alerts.push("الحارس موقّف (البوت على السلوك القديم)");
+        if (gh?.on && gh.mode !== "off" && !gh.review.on) alerts.push("المراجع الثاني مو متاح (بدون مفتاح أو وصل سقفه) — البوت على فحص الكود بس");
+        if (gh && gh.toAdmin + gh.escalated >= 5) alerts.push(`أسئلة وصلت أنس اليوم: ${gh.toAdmin + gh.escalated}`);
+        if (gh?.night?.issues) alerts.push(`مراجعة الليل لقت ${gh.night.issues} رسالة فيها شك`);
+        if (gh?.self && (!gh.self.gate || gh.self.pass < gh.self.n)) alerts.push(`اختبار الحارس الذاتي: ${gh.self.gate ? "" : "فحص الكود فشل · "}المراجع ${gh.self.pass}/${gh.self.n} (${(gh.self.got || []).join("،")})`); }
+      const ais = (() => { try { const x = aiStats(); return { claude: !!x.claudeOn, usd: x.monthUsd ?? 0, cap: x.capUsd ?? null }; } catch { return null; } })();   // (3.7.1) أرقام بس
+      if (ais && !ais.claude) alerts.push("الفهم نازل على Gemini (سقف Claude الشهري أو المفتاح) — الفهم أضعف");
+      const old = (() => { try { return oldToolStats(); } catch { return null; } })();
+      await db.doc("public/health").set({ ai: ais, oldTool: old, at: Date.now(), version: VERSION, fails, okAt, last, alerts, quota: q ? { read: q.read, write: q.write, del: q.delete, day: q.day } : null,
+        mirror: mir, guard: (() => { try { return guardHealth(); } catch { return null; } })(), backup: bk ? { at: bk.lastAt, n: bk.n, kb: bk.kb, files: bk.files, err: bk.err } : null, errs: ERRS.slice(-8), wa: connected ? "connected" : "off", queue: [...reqMem.values()].filter(x => x.status === "pending").length }, { merge: false });
     } catch (e) { log.warn({ err: String(e?.message || e) }, "health"); }
   };
   setTimeout(health, 90000); setInterval(health, 20 * 60000);
+  // (3.7.0) اختبار الحارس الذاتي بعد كل نسخة جديدة (مرة وحدة: فحص الكود + ٣ أسئلة للمراجع) — النتيجة في public/health
+  for (const ms of [4 * 60000, 15 * 60000]) setTimeout(() => guardSelfTest(VERSION).then(r => { if (r) health(); }).catch(e => log.warn({ err: String(e?.message || e) }, "اختبار الحارس")), ms);
 
   startTrackSync();
   // (3.5.0) القائمة الحيّة في Realtime Database + النسخة الاحتياطية الليلية

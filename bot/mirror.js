@@ -137,7 +137,7 @@ export function startMirror({ db, log, project, version, envUrl = process.env.RT
     rdb.ref("diag").on("value", s => { S.diag = s.val() || {}; }, e => warn(e, "diag"));
   }
   const state = () => ({ tool: S.cfg.tool === "on" ? "on" : "off", ok: S.ok, url: S.url, n: S.n, kb: Math.round(S.bytes / 1024), at: S.at, mode: S.mode, why: S.why, err: S.err, staff: S.staff.size, minted: S.minted,
-    devs: Object.fromEntries(Object.entries(S.diag || {}).slice(0, 30).map(([k, d]) => [k.slice(0, 6), `${d?.mode || "?"} ok${+d?.ok || 0} bad${+d?.bad || 0} fail${+d?.fail || 0}${d?.last ? " · " + String(d.last).slice(0, 80) : ""}`])) });
+    devs: Object.fromEntries(Object.entries(S.diag || {}).slice(0, 30).map(([k, d]) => [k.slice(0, 6), `${d?.mode || "?"} ${d?.v ? "v" + String(d.v).slice(0, 10) + " " : ""}ok${+d?.ok || 0} bad${+d?.bad || 0} fail${+d?.fail || 0}${d?.last ? " · " + String(d.last).slice(0, 80) : ""}`])) });
 
   async function boot() {
     if (stopped) return;

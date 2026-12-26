@@ -8,27 +8,50 @@ export const GEMINI_MODELS = (process.env.GEMINI_MODELS || "gemini-3.5-flash,gem
 let log = { warn() {}, info() {} };
 // (3.0.0) سقف الصرف الشهري على Claude (أنس حدد 30 ريال ≈ 8$): لو وصلناه نكمل الشهر على Gemini المجاني
 import fs from "node:fs";
-import { runCtx, forcedProvider } from "./clock.js";
+import { runCtx, forcedProvider, inCompare } from "./clock.js";
 import nodePath from "node:path";
 const CAP = +(process.env.AI_MONTHLY_CAP_USD || 7.5);
 const PRICE = { in: 0.10 / 1e6, out: 0.50 / 1e6, cache: 0.01 / 1e6, cacheW: 0.125 / 1e6 };   // Haiku 5.5 (طلب أقل من 100 ألف توكن)
+// (3.7.0) «المراجع الثاني»: موديل أقوى يراجع قبل الحفظ — له سقف صرف لحاله (ما ياكل من سقف Haiku)
+const STRONG_MODEL = process.env.REVIEW_MODEL || "claude-sonnet-5-6";
+const STRONG_PRICES = { "claude-sonnet-5-6": { in: 2 / 1e6, out: 10 / 1e6, cache: 0.10 / 1e6, cacheW: 2.5 / 1e6 }, "claude-opus-5-6": { in: 4 / 1e6, out: 20 / 1e6, cache: 0.20 / 1e6, cacheW: 5 / 1e6 } };
+const RCAP = +(process.env.REVIEW_MONTHLY_CAP_USD || 6);
 const USE_FILE = nodePath.join(process.env.STORE_DIR || (fs.existsSync("/data") ? "/data/store" : "./store"), "ai-usage.json");
 const month = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 7);
 let use = (() => { try { return JSON.parse(fs.readFileSync(USE_FILE, "utf8")); } catch { return {}; } })();
-const cost = u => (u.input_tokens || 0) * PRICE.in + (u.output_tokens || 0) * PRICE.out + (u.cache_read_input_tokens || 0) * PRICE.cache + (u.cache_creation_input_tokens || 0) * PRICE.cacheW;
-function addCost(u) {
-  const c = cost(u);
-  if (use.month !== month()) use = { month: month(), usd: 0, calls: 0 };
-  use.usd += c; use.calls++;
+const cost = (u, P = PRICE) => (u.input_tokens || 0) * P.in + (u.output_tokens || 0) * P.out + (u.cache_read_input_tokens || 0) * P.cache + (u.cache_creation_input_tokens || 0) * P.cacheW;
+function addCost(u, strong = false) {
+  const c = cost(u, strong ? (STRONG_PRICES[STRONG_MODEL] || STRONG_PRICES["claude-sonnet-5-6"]) : PRICE);
+  if (use.month !== month()) use = { month: month(), usd: 0, calls: 0, rusd: 0, rcalls: 0 };
+  if (strong) { use.rusd = (use.rusd || 0) + c; use.rcalls = (use.rcalls || 0) + 1; } else { use.usd += c; use.calls++; }
   try { fs.mkdirSync(nodePath.dirname(USE_FILE), { recursive: true }); fs.writeFileSync(USE_FILE, JSON.stringify(use)); } catch {}
+  return c;
 }
 const overCap = () => use.month === month() && use.usd >= CAP;
-const stats = { claude: 0, gemini: 0, fail: 0, inTok: 0, outTok: 0, cacheTok: 0, since: Date.now() };
+const overRCap = () => use.month === month() && (use.rusd || 0) >= RCAP;
+const stats = { claude: 0, gemini: 0, fail: 0, inTok: 0, outTok: 0, cacheTok: 0, review: 0, reviewFail: 0, rIn: 0, rOut: 0, since: Date.now() };
 
 export function initAI(l) { if (l) log = l; }
-export const aiReady = () => !!(AKEY || GKEY);
+let aiMock = null;
+export const _setAiMock = fn => { aiMock = fn; };                              // للاختبار بس
+export const aiReady = () => !!(AKEY || GKEY || aiMock);
 export const providers = () => ({ claude: !!AKEY, gemini: !!GKEY, model: CLAUDE_MODEL, gModels: GEMINI_MODELS });
-export const aiStats = () => ({ ...stats, claudeOn: !!AKEY && !overCap(), model: AKEY && !overCap() ? CLAUDE_MODEL : GEMINI_MODELS[0], monthUsd: +(use.month === month() ? use.usd : 0).toFixed(3), capUsd: CAP });
+export const aiStats = () => ({ ...stats, claudeOn: !!AKEY && !overCap(), model: AKEY && !overCap() ? CLAUDE_MODEL : GEMINI_MODELS[0], monthUsd: +(use.month === month() ? use.usd : 0).toFixed(3), capUsd: CAP,
+  reviewOn: strongReady(), reviewModel: STRONG_MODEL, reviewUsd: +(use.month === month() ? (use.rusd || 0) : 0).toFixed(3), reviewCapUsd: RCAP, reviewCalls: use.month === month() ? (use.rcalls || 0) : 0 });
+/** (3.7.0) المراجع الثاني جاهز؟ (فيه مفتاح Claude، وما وصل سقفه الشهري، ومو موقّف بـ REVIEW=off) */
+export const strongReady = () => !!strongMock || !!AKEY && !overRCap() && String(process.env.REVIEW || "on").toLowerCase() !== "off";
+let strongMock = null;
+export const _setStrongMock = fn => { strongMock = fn; };                    // للاختبار بس
+/** طلب واحد للموديل الأقوى (بدون بديل: لو فشل يرجّع null والحارس يكمل بفحص الكود لحاله) */
+export async function aiStrong({ system = "", contents, parts, schema = null, maxTokens = 600, timeout = 25000, label = "المراجع", check } = {}) {
+  contents = contents || [{ role: "user", parts: parts || [] }];
+  if (strongMock) { try { const o = await strongMock({ system, contents, schema, label }); return o != null && (!check || check(o)) ? o : null; } catch { return null; } }
+  if (inCompare() || !strongReady()) return null;
+  const out = await claude({ system, contents, schema, maxTokens, timeout, label, strong: true });
+  if (out != null && (!check || check(out))) return out;
+  stats.reviewFail++;
+  return null;
+}
 
 /* ---------- تحويل مخطط Gemini (OBJECT/STRING…) إلى JSON Schema عادي لـ Claude ---------- */
 export function toJsonSchema(s) {
@@ -73,11 +96,12 @@ function contentsToClaude(contents) {
   return msgs.length ? msgs : null;
 }
 
-async function claude({ system, contents, schema, temp, maxTokens, timeout, label }) {
+async function claude({ system, contents, schema, temp, maxTokens, timeout, label, strong = false }) {
   const messages = contentsToClaude(contents);
   if (!messages) return undefined;
-  const body = { model: CLAUDE_MODEL, max_tokens: Math.min(maxTokens, 8192), messages };   // (3.0.3) Haiku 5.5 يرفض temperature («deprecated for this model») — كان كل طلب Claude يفشل 400
-  if (system) body.system = [{ type: "text", text: system, cache_control: { type: "ephemeral" } }];
+  const MODEL = strong ? STRONG_MODEL : CLAUDE_MODEL;
+  const body = { model: MODEL, max_tokens: Math.min(maxTokens, 8192), messages };   // (3.0.3) Haiku 5.5 يرفض temperature («deprecated for this model») — كان كل طلب Claude يفشل 400
+  if (system) body.system = strong ? system : [{ type: "text", text: system, cache_control: { type: "ephemeral" } }];   // المراجع: طلبات متباعدة — الكاش يزيد التكلفة بدون فايدة
   if (schema) {
     body.tools = [{ name: "answer", description: "أرجع الجواب بهذا الشكل بالضبط", input_schema: toJsonSchema(schema) }];
     body.tool_choice = { type: "tool", name: "answer" };
@@ -91,12 +115,14 @@ async function claude({ system, contents, schema, temp, maxTokens, timeout, labe
       if (res.status === 429 || res.status >= 500) { log.warn({ label, status: res.status }, "Claude: إعادة"); await new Promise(r => setTimeout(r, 1500)); continue; }
       if (!res.ok) { log.warn({ label, status: res.status, err: (await res.text().catch(() => "")).slice(0, 300) }, "Claude"); return null; }
       const j = await res.json();
-      const u = j.usage || {}; addCost(u); stats.inTok += u.input_tokens || 0; stats.outTok += u.output_tokens || 0; stats.cacheTok += u.cache_read_input_tokens || 0;
-      { const r = runCtx.getStore(); if (r) { r.usd = (r.usd || 0) + cost(u); r.model = j.model || CLAUDE_MODEL; } }
-      if (schema) { const t = (j.content || []).find(c => c.type === "tool_use"); if (!t?.input) return null; stats.claude++; return t.input; }
+      const u = j.usage || {}; const spent = addCost(u, strong);
+      if (strong) { stats.review++; stats.rIn += u.input_tokens || 0; stats.rOut += u.output_tokens || 0; }
+      else { stats.inTok += u.input_tokens || 0; stats.outTok += u.output_tokens || 0; stats.cacheTok += u.cache_read_input_tokens || 0; }
+      { const r = runCtx.getStore(); if (r) { r.usd = (r.usd || 0) + spent; r.model = j.model || MODEL; } }
+      if (schema) { const t = (j.content || []).find(c => c.type === "tool_use"); if (!t?.input) return null; if (!strong) stats.claude++; return t.input; }
       const txt = (j.content || []).filter(c => c.type === "text").map(c => c.text).join("").trim();
       if (!txt) return null;
-      stats.claude++; return txt;
+      if (!strong) stats.claude++; return txt;
     } catch (e) { clearTimeout(tm); log.warn({ label, err: String(e?.message || e) }, "Claude"); }
   }
   return null;
@@ -130,6 +156,7 @@ async function gemini({ system, contents, schema, temp, maxTokens, timeout, labe
  */
 export async function ai({ system = "", contents, parts, schema = null, temp = 0.2, maxTokens = 4096, timeout = 60000, label = "ai", models, check } = {}) {
   contents = contents || [{ role: "user", parts: parts || [] }];
+  if (aiMock) { try { const o = await aiMock({ system, contents, schema, label }); return o != null && (!check || check(o)) ? o : null; } catch { return null; } }
   const req = { system, contents, schema, temp, maxTokens, timeout, label, models: models?.length ? models : GEMINI_MODELS };
   const only = forcedProvider();                                     // (3.0.1) المقارنة: مزوّد واحد بس، بدون بديل
   if (only === "claude") { if (!AKEY) return null; const out = await claude(req); return out != null && (!check || check(out)) ? out : null; }

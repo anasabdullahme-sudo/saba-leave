@@ -7,8 +7,9 @@
 import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap } from "./week.js";
 import { ai, aiReady } from "./ai.js";
 import { block as changeLog } from "./changelog.js";
-import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName } from "./rules.js";
+import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName, deniesVacation, realBranch } from "./rules.js";
 import { lessonsBlock, lessonCmd, addFix } from "./lessons.js";
+import { guardOn, gateActions, review, BOARD_ACTS, snapshotFresh, saveUndo, readSaved, logMsg, sayDo, sayKind, namedList, corrTarget, beginCorrection, endCorrection, reviewMode, shadowReview, gstat } from "./guard.js";   // (3.7.0) الحارس · (3.7.1) إصلاحات الخاص
 let A = null;                                   // أدوات group.js (تنمرّر من initBrain)
 const chat = [];                                // آخر كلامنا {role: user|model, text, at}
 let saveT = null, proposal = null;              // اقتراح ينتظر موافقته
@@ -35,7 +36,8 @@ function persist() {
   saveT = setTimeout(() => A.db.doc("bot/admin_chat").set({ msgs: chat.slice(-24), proposal: proposal || null, durQ: durQ || null, at: Date.now() }).catch(() => {}), 3000);
 }
 // كل رسالة تطلع لأنس (تقارير، أسئلة، ردود) تنحفظ في المحادثة عشان الذكاء يعرف وش قال البوت
-export function noteOut(text) { chat.push({ role: "model", text: String(text).slice(0, 1500), at: Date.now() }); trim(); persist(); }
+let lastFull = "";                                // (3.7.1) آخر رسالة طلعت لأنس كاملة (المحفوظة في المحادثة تنقص عند 1500 حرف، ورمز التراجع في آخرها)
+export function noteOut(text) { lastFull = String(text || ""); chat.push({ role: "model", text: String(text).slice(0, 1500), at: Date.now() }); trim(); persist(); }
 function noteIn(text) { chat.push({ role: "user", text: String(text).slice(0, 1500), at: Date.now() }); trim(); persist(); }
 
 /* ---------- السياق ---------- */
@@ -193,6 +195,7 @@ const RULES = `أنت مساعد أنس (مشرف عيادات سابا — فر
 - info: room / ext / fee.
 - vacation: start_date و end_date (آخر يوم إجازة).
 - end_vacation: return_date = يوم المباشرة.
+- cancel_vacation: doctor_id — يلغي إجازته المسجلة كلها (الحالية أو اللي تبدأ اليوم/بكرة). استخدمه لو أنس قال إن الطبيب «مو في إجازة / ليس إجازة / ما عليه إجازة / الإجازة غلط / الغ إجازته» بدون يوم محدد. لا تحط بدله vacation ولا end_vacation، ولا تحفظ إجازة جديدة من كلام ينفي الإجازة.
 - add_doctor: name, dept (لازم قسم من أقسام الجدول — لو ما تعرفه اسأل قبل ما تضيف)، days, start_time, end_time, room, ext, fee.
 - move_doctor: doctor_id + dept — ينقل الطبيب لقسم ثاني.
 - remove_doctor: doctor_id (و start_date لو من يوم جاي) — يشيل الطبيب من الجدول كله نهائياً. بس لو أنس قال صراحة إنه ترك/ما عاد يداوم في البوادي. «شيله يوم الإثنين» مو حذف: هذا schedule (set_days) أو branch_day. والنظام دايم يسأله قبل الحذف.
@@ -209,6 +212,7 @@ const RULES = `أنت مساعد أنس (مشرف عيادات سابا — فر
 - undo: يرجّع الجدول الثابت للنسخة اللي قبل آخر تعديل.
 - reports: on = true/false (تقارير القروب له).
 doctor_id لازم من الجدول تحت.
+(3.7.0) مع كل doctor_id اكتب doctor_name = اسم الطبيب بالضبط كما كتبه أنس في رسالته (أو في الرسالة اللي يرد عليها). النظام يتأكد إن الطبيب مذكور فعلاً في كلامه، ويرفض أي تغيير على طبيب ما انذكر — فلو أنس ما ذكر طبيب بالاسم ولا واضح من اللي يرد عليه: اسأله ولا تحط أفعال.
 
 قروب الشكاوي (البوت يقراه ويتابع الشكاوي والطلبات — تحت «شكاوي هالأسبوع» و«طلبات تنتظر أنس»):
 - رسالة تبدأ بـ «[من قروب الشكاوي — …]» = طلب وصل من القروب (غالباً المدير)، مو كلام أنس: طبّق تغييرات الجدول اللي ليوم أو أيام محددة (إجازة، مرضية، غياب، تغطية، تأخير) على طول، والدائمة confirm_first. وفي reply قل لأنس باختصار وش بتسجّل.
@@ -229,9 +233,9 @@ const SCHEMA = { type: "OBJECT", properties: {
   understood: { type: "STRING" },
   reply: { type: "STRING" }, confirm_first: { type: "BOOLEAN" }, use_proposal: { type: "BOOLEAN" },
   actions: { type: "ARRAY", items: { type: "OBJECT", properties: {
-    type: { type: "STRING", enum: ["status", "cancel_plan", "schedule", "info", "vacation", "end_vacation", "add_doctor", "move_doctor", "remove_doctor", "restore_doctor", "branch_day", "alias", "remove_alias", "pending_doctor", "option", "resolve", "undo", "reports", "complaint_add", "complaint_resolve", "complaint_reopen", "task_send", "task_done", "task_drop", "complaints_summary", "license_renew", "license_list", "license_missing", "license_branch", "group_send", "friday_unit", "friday_draft", "prep_done", "prep_drop"] },
+    type: { type: "STRING", enum: ["status", "cancel_plan", "schedule", "info", "vacation", "end_vacation", "cancel_vacation", "add_doctor", "move_doctor", "remove_doctor", "restore_doctor", "branch_day", "alias", "remove_alias", "pending_doctor", "option", "resolve", "undo", "reports", "complaint_add", "complaint_resolve", "complaint_reopen", "task_send", "task_done", "task_drop", "complaints_summary", "license_renew", "license_list", "license_missing", "license_branch", "group_send", "friday_unit", "friday_draft", "prep_done", "prep_drop"] },
     text: { type: "STRING" }, how: { type: "STRING" }, patient: { type: "STRING" }, about: { type: "STRING" },
-    doctor_id: { type: "STRING" }, kind: { type: "STRING" }, date: { type: "STRING" },
+    doctor_id: { type: "STRING" }, doctor_name: { type: "STRING" }, kind: { type: "STRING" }, date: { type: "STRING" },
     start_time: { type: "STRING" }, end_time: { type: "STRING" }, until_next_day: { type: "BOOLEAN" }, at_time: { type: "STRING" }, delay_minutes: { type: "INTEGER" },
     mode: { type: "STRING" }, days: { type: "ARRAY", items: { type: "INTEGER" } }, start_date: { type: "STRING" }, end_date: { type: "STRING" }, return_date: { type: "STRING" },
     name: { type: "STRING" }, dept: { type: "STRING" }, room: { type: "STRING" }, ext: { type: "STRING" }, fee: { type: "STRING" }, alias: { type: "STRING" },
@@ -275,19 +279,42 @@ async function buildCtx(text = "") {
   return { system, plans, pdocs, pclar };
 }
 // (3.0.0) قواعد ثابتة بعد الذكاء (rules.js)
-function guardActs(list, T2) {
-  const t = A.nowR(), out = [];
+// (3.7.2) إجازات الطبيب اللي يقصدها «مو في إجازة»: اللي تغطي اليوم أو تبدأ اليوم/بكرة — ولو ما فيه وعنده إجازة جاية وحدة بس فهي المقصودة
+export function vacPick(id, iso = A.nowR().iso) {
+  const d = docOf(id), tm = A.isoPlus(iso, 1);
+  const L = (A.getBoard()?.vacations || []).filter(v => (v.doctorId === id || (d?.code && String(v.code) === String(d.code))) && v.start && (!v.end || v.end >= iso));
+  const near = L.filter(v => v.start <= tm);
+  return near.length ? near : L.length === 1 ? L : [];
+}
+const YES_RM = /^(نعم|ايوه|ايوا|اي|ايه|اشيله|شيله|احذفه|تمام|اوكي|ok|okay|موافق|يلا|اعتمد|صح|ابشر)(\s|$|[،,.!])/i;
+function guardActs(list, T2, txt = "", quoted = "") {
+  const t = A.nowR(); let out = [];
+  const askedRm = /اشيله من الجدول/.test(nn(quoted)), yesRm = YES_RM.test(nn(txt).trim());   // (3.7.2) رد على سؤال البوت نفسه «أشيله من الجدول؟»
   for (let a of list) {
     // إجازة مفتوحة → بدون نهاية (كانت تنحفظ يوم واحد)
     if (a.type === "vacation" && isOpenEnded(T2) && (!ISO(a.end_date) || a.end_date === a.start_date)) { const { end_date, ...r } = a; a = { ...r, __open: true }; }
     // الشيل النهائي بكلام صريح بس — «في الصفا» = يوم في فرع ثاني
-    if (a.type === "remove_doctor" && !isPermanentLeave(T2)) {
+    // (3.7.2) «نعم» على سؤال البوت «أشيله من الجدول؟» = هو التأكيد الصريح — ما يتحول ليوم في فرع (26/12: رامي انحفظ «في فرع فرع»). وغير «نعم» = ما ينشال
+    if (a.type === "remove_doctor" && askedRm) { if (!yesRm && !isPermanentLeave(txt)) a = { ...a, __bad: "ما رديت «نعم» على سؤال الشيل — ما شلته من الجدول" }; }
+    else if (a.type === "remove_doctor" && !isPermanentLeave(T2)) {
       const br = branchIn(T2);
       if (br) a = { type: "branch_day", doctor_id: a.doctor_id, branch: br, date: ISO(a.start_date) ? a.start_date : t.iso };
       else a = { ...a, __bad: "شيل نهائي من الجدول؟ ما قلت إنه ترك العمل — أكّد لي «شيله نهائياً» لو هذا المقصود" };
     }
     out.push(a);
   }
+  // (3.7.2) «فلان مو في إجازة / ليس إجازة / إجازته غلط» (بدون يوم محدد) → إجازته المسجلة تنلغي كلها، وما تنحفظ إجازة من كلام ينفيها
+  if (deniesVacation(txt)) {
+    const ids = [...new Set(out.filter(a => ["status", "vacation", "end_vacation", "cancel_vacation"].includes(a.type) && !a.__bad).map(a => a.doctor_id).filter(Boolean))];
+    for (const id of ids.length === 1 ? ids : []) {                                // طبيب واحد بس — رسالة فيها أكثر من طبيب تبقى للذكاء (ما نعرف النفي لمين)
+      const V = vacPick(id, t.iso);
+      if (!V.length) { out = out.map(a => a.doctor_id === id && a.type === "vacation" ? { ...a, __bad: "كلامك يقول إنه مو في إجازة — ما حفظت عليه إجازة" } : a).filter(a => !(a.doctor_id === id && a.type === "cancel_vacation")); continue; }
+      const at = out.findIndex(a => a.doctor_id === id);
+      out = out.filter(a => !(a.doctor_id === id && ["vacation", "end_vacation", "cancel_vacation"].includes(a.type)));
+      out.splice(Math.max(0, Math.min(at, out.length)), 0, { type: "cancel_vacation", doctor_id: id, __vac: V.map(v => ({ start: v.start, end: v.end || "" })) });
+    }
+  }
+  out = out.map(a => a.type === "cancel_vacation" && !a.__vac ? { ...a, __vac: vacPick(a.doctor_id, t.iso).map(v => ({ start: v.start, end: v.end || "" })) } : a);
   // «فلان بدل فلان» → البديل ياخذ شفتات الغايب لين يرجع (لو الذكاء نساها)
   for (const { subName, absName } of substitutions(T2)) {
     const pre = x => { const w = String(x).split(/\s+/); for (let k = Math.min(3, w.length); k >= 1; k--) { const d = resolveName(w.slice(0, k).join(" "), A.docs(), A.norm); if (d) return d; } return null; };   // (3.0.1) اسم الغايب من أول كلماته
@@ -306,14 +333,14 @@ function guardActs(list, T2) {
 // الأفعال من رد الذكاء + تعبئة الناقص من الكلام نفسه (الرسالة المقتبسة، ردّه، وفهمه)
 function prepActs(o, txt, quoted) {
   const R = [o.understood, o.reply].filter(Boolean).join("\n"), T2 = [quoted, txt].filter(Boolean).join("\n");
-  return guardActs(uniq((Array.isArray(o.actions) ? o.actions : []).map(normA).map(a => fillDept(a, o.reply, txt)).map((a, i, all) => fillTimes(a, R, T2, all.filter(NEEDS_T).length > 1)).map(a => fillShifts(a, T2, R)).map(a => lineTimes(a, T2)).map(a => fixAmPm(a, T2)).map(a => fillBack(a)).map(a => fillVac(a, R, T2)).map(a => fillDate(a, o.reply, txt))).filter(a => !a.__drop), T2);
+  return guardActs(uniq((Array.isArray(o.actions) ? o.actions : []).map(normA).map(a => fillDept(a, o.reply, txt)).map((a, i, all) => fillTimes(a, R, T2, all.filter(NEEDS_T).length > 1)).map(a => fillShifts(a, T2, R)).map(a => lineTimes(a, T2)).map(a => fixAmPm(a, T2)).map(a => fillBack(a)).map(a => fillVac(a, R, T2)).map(a => fillDate(a, o.reply, txt))).filter(a => !a.__drop), T2, txt, quoted);
 }
 
 export async function handle(m, text, { forwarded = false } = {}) {
   if (!aiReady()) return false;
   const ci = m.message?.extendedTextMessage?.contextInfo || {};
   const q = ci.quotedMessage, quoted = (q?.conversation || q?.extendedTextMessage?.text || q?.imageMessage?.caption || "").trim();
-  const user = (forwarded ? "[رسالة محوّلة من قروب الاستقبال]\n" : "") + (quoted ? `[يرد على: «${quoted.slice(0, 2500)}»]\n` : "") + text;
+  let user = (forwarded ? "[رسالة محوّلة من قروب الاستقبال]\n" : "") + (quoted ? `[يرد على: «${quoted.slice(0, 2500)}»]\n` : "") + text;
   // (2.19.0) جواب على سؤال جاهز (المدة، الرجوع من الإجازة) → بدون الذكاء
   if (!forwarded && !quoted && isVacQuery(text)) { noteIn(user); const t = vacList(); await A.dmAdmin(t); return true; }
   if (!forwarded && !quoted) { const lc = lessonCmd(text); if (lc) { noteIn(user); await A.dmAdmin(lc); return true; } }   // (3.5.0) «قاعدة: …» / «القواعد» / «انس القاعدة 2»
@@ -323,6 +350,15 @@ export async function handle(m, text, { forwarded = false } = {}) {
     const dq = await durPre(text, quoted).catch(e => { A.log.warn({ err: String(e?.message || e) }, "رد المدة"); return null; });
     if (dq) { noteIn(user); await A.dmAdmin(dq); return true; }
   }
+  // (3.7.1) تصحيح لتغيير انحفظ = نتراجع عنه أول (بالكود)، وبعدها الذكاء يطبّق الصح على جدول نظيف — ما يبقى الغلط تحت الصح
+  let corr = null, corrKept = [];
+  if (!forwarded && guardOn()) {
+    const ct = corrTarget({ text, quoted, lastBot: lastFull || lastModel(), hasProposal: !!proposal?.actions?.length });
+    if (ct) corr = await beginCorrection(ct).catch(e => { A.log.warn({ err: String(e?.message || e) }, "بداية التصحيح"); return null; });
+    if (corr) user += `\n[النظام] كلام أنس هذا تصحيح للتغيير #${corr.code}. النظام تراجع عنه الحين (${corr.names.join("، ")} رجعوا مثل ما كانوا قبله)، والجدول اللي قدامك هو الجدول بعد التراجع.\nالرسالة الأصلية: «${corr.orig}»\nاللي كان انحفظ منها وانلغى: ${corr.what}\nالمطلوب: طبّق الصح كامل من جديد حسب الرسالة الأصلية + تصحيح أنس (كل طبيب له تغيير لازم يرجع في actions). لا تفترض إن أي جزء من التغيير القديم باقي. لو تصحيحه ما يوضّح الصح اسأله سؤال واحد و actions فاضية.`;
+  }
+  const corrHead = () => corr ? `↩️ رجّعت التغيير السابق أول (#${corr.code}): ${corr.names.join("، ")} ${corr.names.length > 1 ? "رجعوا مثل ما كانوا" : "رجع مثل ما كان"} قبله${corrKept.length ? ` — و${corrKept.join("، ")} خلّيته زي ما انحفظ لأن تصحيحك ما يخصه` : ""}.\n\n` : "";
+  const dmC = t => A.dmAdmin(corrHead() + t);
   const { system, pdocs, pclar } = await buildCtx(user);
   const hist = chat.filter(x => Date.now() - x.at < 24 * 3600e3).slice(-16).map(x => ({ role: x.role, parts: [{ text: x.text }] }));
   while (hist.length && hist[0].role !== "user") hist.shift();
@@ -332,6 +368,7 @@ export async function handle(m, text, { forwarded = false } = {}) {
   try { if (jid) await sock?.sendPresenceUpdate("composing", jid); } catch {}
   let out = await callAI(system, contents);
   try { if (jid) sock?.sendPresenceUpdate("paused", jid); } catch {}
+  if (!out && corr) { noteIn(user); await dmC("ما قدرت أقرا تصحيحك الحين (الذكاء ما رد) — اكتب لي الصح كامل مرة ثانية."); return true; }   // (3.7.1) التراجع صار؛ لازم يدري
   if (!out) return false;                                        // الذكاء ما رد → group.js يكمل بالطريقة القديمة
   noteIn(user);
   const prep = (o, txt) => weekActs(prepActs(o, txt, quoted), txt);
@@ -352,6 +389,29 @@ export async function handle(m, text, { forwarded = false } = {}) {
     }
   }
   blog(user, out);
+  // (3.7.0) الحارس — الفحص الأول (كود): كل تغيير لازم طبيبه مذكور في كلام أنس نفسه (أو الرسالة اللي يرد عليها، أو آخر كلامه) — رمز ينسخه الذكاء لحاله ما ينقبل
+  // (3.7.1) + «اللي قاله = اللي بيحفظه»، ولو الرمز غلط نرجّعه للذكاء مرة وحدة مع أسماء المذكورين ورموزهم (بدل ما نقول لأنس «ما طبّقت»)
+  const GON = guardOn();
+  let gFixed = [];
+  if (GON && actions.length) {
+    const recentU = chat.filter(x => x.role === "user" && Date.now() - x.at < 20 * 60e3).slice(-4, -1).map(x => x.text).join("\n");
+    const codes = [...String(quoted || "").matchAll(/#([A-Z0-9]{2,3})(?![A-Z0-9])/g)].map(x => x[1]);
+    const pend = pclar.filter(i => codes.includes(i.code)).map(i => i.text || "").join("\n");
+    const gq = [quoted, pend, corr?.orig || ""].filter(Boolean).join("\n");
+    const run = (acts, o) => { const g0 = gateActions(acts, { text, quoted: gq, recent: recentU, lastBot: lastModel() }), sd = sayDo(g0.actions, [o.understood, o.reply].filter(Boolean).join("\n"), text), sk = sayKind(sd.actions, String(o.reply || "")); return { actions: sk.actions, blocked: g0.blocked, fixed: g0.fixed, swapped: sd.swapped, off: sk.off }; };
+    let g = run(actions, out);
+    if ((g.blocked.length || g.swapped.length) && !out.use_proposal) {
+      const names = namedList([text, gq].join("\n"));
+      if (names.length) {
+        gstat("gate_retry");
+        const fixG = await callAI(system, [...contents, { role: "model", parts: [{ text: JSON.stringify({ understood: out.understood, reply: out.reply, actions: out.actions }) }] },
+          { role: "user", parts: [{ text: `[النظام] الأفعال مرفوضة: فيها doctor_id لطبيب ما ذكره أنس (${[...new Set([...g.blocked, ...g.swapped])].join("، ")}).\nالأطباء المذكورين في كلامه ورموزهم بالضبط:\n${names.map(x => "- " + x).join("\n")}\nرجّع نفس الرد و actions كاملة من جديد: doctor_id في كل فعل من القائمة هذي بس، و doctor_name = اسم الطبيب كما كتبه أنس.` }] }], { temp: 0 }).catch(() => null);
+        if (fixG) { const fa = prep(fixG, text), g2 = run(fa, fixG); if (fa.length && !g2.blocked.length && !g2.swapped.length) { blog(user, fixG); out = fixG; g = g2; g.retried = true; } }
+      }
+    }
+    actions = g.actions; gFixed = g.fixed;
+    if (g.blocked.length || g.fixed.length || g.swapped.length || g.retried) A.log.warn({ blocked: g.blocked, fixed: g.fixed, swapped: g.swapped, retried: !!g.retried, text: String(text).slice(0, 80) }, "الحارس (الخاص)");
+  }
   // (2.19.5) «لا …» = رفض الاقتراح دايم (مو بيد الذكاء)، ورسالة طويلة فيها طلبات جديدة مو موافقة
   const nt = nn(text).trim();
   const NO = /^(لا|لاء|لأ|no|الغ|الغي|الغيه|كنسل|cancel|غلط|لا تسوي|لا تطبق|وقف)(\s|$|[،,.!؟])/i.test(nt);
@@ -382,9 +442,9 @@ export async function handle(m, text, { forwarded = false } = {}) {
   }
   if (out.confirm_first && actions.length && !out.use_proposal) {
     const bad = actions.map(a => check(a)).filter(Boolean);
-    if (bad.length) { await A.dmAdmin(`${reply}\n\n⚠️ ${bad.join("\n⚠️ ")}`); return true; }
+    if (bad.length) { await dmC(`${reply}\n\n⚠️ ${bad.join("\n⚠️ ")}`); return true; }
     proposal = { at: Date.now(), actions, summary: actions.map(describe).join("\n") }; persist();
-    await A.dmAdmin(`${reply}\n\nاللي بسويه لو وافقت:\n${proposal.summary}`);
+    await dmC(`${reply}\n\nاللي بسويه لو وافقت:\n${proposal.summary}`);
     return true;
   }
   const ask = held.length ? askDurText(held) : "";
@@ -398,13 +458,51 @@ export async function handle(m, text, { forwarded = false } = {}) {
       learned = !!addFix({ said: it.text, right: skip ? "ولا شي — تتجاهلها بدون سؤال" : yes ? "صح كما انفهمت: " + String(out.understood || "").slice(0, 200) : text, src: "قروب" });
     }
   } catch {}
-  if (!actions.length) { await A.dmAdmin([reply || (ask ? "" : "تمام."), ask].filter(Boolean).join("\n\n")); return true; }
+  if (!actions.length) {
+    let now = "";                                                                   // (3.7.1) تراجعنا وما فيه شي جديد ينطبق → يشوف الجدول الحين ويكتب الصح
+    if (corr) { const sv = await readSaved(corr.ids, corr.ids.map(id => ({ doctor_id: id, kind: "vacation" }))).catch(() => []); now = [sv.length ? `📋 الجدول الحين (بعد التراجع):\n${sv.join("\n")}` : "", "اكتب لي الصح كامل وأطبّقه."].filter(Boolean).join("\n"); }
+    await dmC([corr && /^تمام\.?$/.test(reply) ? "" : reply || (ask || corr ? "" : "تمام."), now, ask].filter(Boolean).join("\n\n")); return true;
+  }
+  // (3.7.0) الحارس — الفحص الثاني (المراجع). (3.7.1) الافتراضي «مراقب بس»: ينحفظ بفحص الكود والمراجع يقول رأيه بعدها. وضع on: قبل الحفظ، وما اتفق → اقتراح ينتظر «ايوه»
+  const gActs = GON ? actions.filter(a => BOARD_ACTS.has(a.type) && !check(a)) : [];
+  const gIds = [...new Set(gActs.flatMap(a => [a.doctor_id, a.until_return_of]).filter(Boolean))];
+  let shArgs = null;
+  if (gActs.length && !out.use_proposal && !yesToAsk) {
+    const rargs = { text, quoted: [quoted, corr?.orig || ""].filter(Boolean).join("\n"), by: "أنس", who: "خاص المشرف أنس", lines: gActs.map(describe), ids: gIds, risky: gActs.some(a => a.type !== "status") || gActs.length > 1 || gFixed.length > 0 };
+    if (reviewMode() === "on") {
+      const rv = await review(rargs);
+      if (rv.v === "wrong" || rv.v === "unsure") {
+        proposal = { at: Date.now(), actions, summary: actions.map(describe).join("\n") }; persist();
+        logMsg({ by: BY, text, res: "ما حفظت — المراجعة الثانية: " + (rv.why || rv.v), k: "asked" });
+        await dmC(`${reply}\n\n🔎 ما حفظت لسى — المراجعة الثانية ${rv.v === "unsure" ? "مو متأكدة" : "ما اتفقت"}: ${rv.why || "—"}${rv.v === "wrong" && rv.right ? "\nتشوف إن الصح: " + rv.right : ""}\n\nاللي كنت بسويه:\n${proposal.summary}\n\nأطبّق؟ («ايوه» أو اكتب الصح)`);
+        return true;
+      }
+    } else shArgs = rargs;
+  }
+  const gSnap = gIds.length ? await snapshotFresh(gIds) : null;
   proposal = null; persist();
   const lines = await execute(actions, pclar, pdocs);
+  const okSave = lines.some(l => /^✅/.test(String(l)));
+  // (3.7.1) تصحيح عام وانطبق → اللي ما يخصه التصحيح يرجع زي ما كان محفوظ
+  if (corr) corrKept = await endCorrection(corr, gIds, okSave).catch(() => []);
+  // (3.7.0) بعد الحفظ: «المحفوظ الآن» مقري من الجدول نفسه (مو كلام البوت عن نفسه) + نسخة للتراجع
+  let gSaved = "";
+  if (gSnap && okSave) {
+    const gcode = "U" + Math.random().toString(36).slice(2, 5).toUpperCase();
+    saveUndo(gcode, { by: BY, text, snap: gSnap, what: gActs.map(describe).join(" | ") });
+    const showIds = [...new Set([...gIds, ...(corr?.ids || [])])];
+    const sv = await readSaved(showIds, [...gActs.map(a => ({ doctor_id: a.doctor_id, kind: a.type === "status" ? "starts_at" : a.type === "vacation" || a.type === "end_vacation" || a.type === "cancel_vacation" ? "vacation" : "schedule_change" })), ...(corr ? corr.ids.map(id => ({ doctor_id: id, kind: "vacation" })) : [])]).catch(() => []);
+    if (sv.length) gSaved = `📋 المحفوظ الآن في الجدول:\n${sv.join("\n")}\n↩️ غلط؟ اكتب «تراجع»  #${gcode}`;
+    logMsg({ by: BY, text, res: lines.join(" | ").slice(0, 280), saved: sv, code: gcode, k: "applied" });
+    if (shArgs) shadowReview(shArgs, gcode);
+  } else if (corr) {                                                                // تراجعنا وما انحفظ شي جديد → يشوف الجدول الحين
+    const sv = await readSaved(corr.ids, corr.ids.map(id => ({ doctor_id: id, kind: "vacation" }))).catch(() => []);
+    if (sv.length) gSaved = `📋 الجدول الحين (بعد التراجع):\n${sv.join("\n")}`;
+  }
   // (2.19.4) رسالة جاهزة + فعل ما انطبق → تنبيه فوق الرسالة (عشان ما تنسخ تغيير ما صار)
   const bad = lines.filter(l => /^(⚠️ ما طبّقت|❌)/.test(String(l).trim()));
   const warn = bad.length && String(reply).length > 150 && /السلام عليكم|جاهز|للنسخ|تعميم|تنبيهات|تغييرات/.test(reply) ? `⚠️ انتبه: الرسالة الجاهزة تحت فيها تغيير ما انطبق — لا تنسخها قبل ما تعدّله:\n${bad.map(l => "• " + String(l).replace(/^(⚠️ ما طبّقت: |❌ )/, "")).join("\n")}` : "";
-  await A.dmAdmin([warn, reply, lines.join("\n"), ask].filter(Boolean).join("\n\n"));
+  await dmC([warn, reply, lines.join("\n"), gSaved, ask].filter(Boolean).join("\n\n"));
   // (3.5.0) «لا …» بعد رد البوت وانطبق تصحيح فعلي → درس (الطلب الأصلي ← المقصود بكلام أنس)
   try {
     if (!learned && NO && nt.split(" ").length >= 3 && !forwarded && lines.some(l => /✅/.test(String(l)))) {
@@ -791,7 +889,7 @@ function check(a) {
   if (a.type === "schedule" && a.mode === "week") return !docOf(a.doctor_id) ? `ما لقيت الطبيب (${a.doctor_id || "—"}) في الجدول` : (a.groups || []).length >= 2 && a.groups.every(g => (g.days || []).length && (g.shifts || []).length) ? null : "الجدول ناقص (أيام أو أوقات)";
   { const w = AS?.checkAct(a); if (w != null) return w; }
   const d = a.doctor_id ? docOf(a.doctor_id) : null, t = A.nowR();
-  if (["status", "cancel_plan", "schedule", "info", "vacation", "end_vacation", "remove_doctor", "alias", "remove_alias", "move_doctor", "branch_day"].includes(a.type) && !d) return `ما لقيت الطبيب (${a.doctor_id || "—"}) في الجدول`;
+  if (["status", "cancel_plan", "schedule", "info", "vacation", "end_vacation", "cancel_vacation", "remove_doctor", "alias", "remove_alias", "move_doctor", "branch_day"].includes(a.type) && !d) return `ما لقيت الطبيب (${a.doctor_id || "—"}) في الجدول`;
   if (a.type === "status") {
     const date = ISO(a.date) ? a.date : t.iso;
     if (date < t.iso && !(date === A.isoPlus(t.iso, -1) && a.until_next_day)) return `التاريخ ${a.date} فات`;
@@ -808,6 +906,8 @@ function check(a) {
   if (a.type === "end_vacation" && !ISO(a.return_date)) return "ناقص يوم المباشرة";
   if (a.type === "add_doctor" && !String(a.name || "").trim()) return "ناقص اسم الطبيب";
   if (a.type === "branch_day" && !a.clear && !String(a.branch || "").trim()) return "ناقص اسم الفرع";
+  if (a.type === "branch_day" && !a.clear && !realBranch(a.branch)) return `د. ${A.shortName(d.name)}: أي فرع؟ اكتب اسم الفرع (الصفا، السليمانية، الحرمين…) — ما حفظت شي`;   // (3.7.2) «فرع» لحالها مو اسم
+  if (a.type === "cancel_vacation" && !(a.__vac || []).length && !vacPick(a.doctor_id).length) return `د. ${A.shortName(d.name)} ما عليه إجازة مسجلة الحين — ما فيه شي ينلغي`;
   if (a.type === "branch_day" && !(a.days || []).length && !ISO(a.date)) return "يوم واحد (date) ولا كل أسبوع (days)؟";
   if (a.type === "restore_doctor" && !a.doctor_id) return "ناقص الطبيب";
   if (a.type === "add_doctor" && !A.findDep(a.dept)) return `ناقص القسم${a.dept ? " («" + a.dept + "» مو من أقسام الجدول)" : ""} — وش قسمه؟`;
@@ -829,6 +929,7 @@ function describe(a) {
     case "info": return `• ${n} — ${[a.fee ? "كشفية " + a.fee : "", a.room ? "غرفة " + a.room : "", a.ext ? "تحويلة " + a.ext : ""].filter(Boolean).join(" · ")}`;
     case "vacation": { const r = ISO(a.end_date) ? returnDay(docOf(a.doctor_id), a.end_date, A.isoPlus) : ""; return `• ${n} — إجازة من ${dmy(a.start_date)} ${ISO(a.end_date) ? "لين " + dmy(a.end_date) + (r ? ` (يرجع ${dayName(r)} ${dmy(r)})` : "") : "مفتوحة (حتى إشعار آخر)"}`; }
     case "end_vacation": return `• ${n} — يباشر ${dayName(a.return_date)} ${dmy(a.return_date)}`;
+    case "cancel_vacation": { const V = (a.__vac || []).length ? a.__vac : vacPick(a.doctor_id); return `• ${n} — إلغاء إجازته كاملة${V.length ? " (كانت " + V.map(v => dmy(v.start) + " ← " + (v.end ? dmy(v.end) : "مفتوحة")).join("، ") + ")" : ""}`; }
     case "add_doctor": return `• إضافة د. ${a.name} — ${a.dept || "—"}${f != null && u != null ? " · " + H(f) + " – " + H(u) : ""}${a.days?.length ? " · " + a.days.map(i => WD[i]).join("،") : ""}`;
     case "move_doctor": return `• نقل ${n} لقسم ${a.dept}`;
     case "restore_doctor": return `• رجّعت د. ${a.__name || a.doctor_id} للجدول`;
@@ -977,6 +1078,12 @@ async function run(a, t, pclar, pdocs) {
     await A.apply([{ doctor_id: id, name: A.shortName(d.name), kind: "vacation", start_date: a.start_date, end_date: a.end_date }], { text: "", by: BY, rep: [], confirmed: true, admin: true });
     await sleep(1000); const { b } = await readBoardDoc();
     return { ok: (b.vacations || []).some(v => v.doctorId === id && v.start <= a.start_date && (ISO(a.end_date) ? (!v.end || v.end >= a.end_date) : !v.end)) };
+  }
+  if (a.type === "cancel_vacation") {                                             // (3.7.2)
+    const gone = await A.cancelVacations([{ d }], { by: BY });
+    await sleep(1000); const { b } = await readBoardDoc(); const t0 = A.nowR().iso, tm0 = A.isoPlus(t0, 1);
+    const left = (b.vacations || []).filter(v => (v.doctorId === id || (d.code && String(v.code) === String(d.code))) && (!v.end || v.end >= t0) && v.start <= tm0);
+    return { ok: gone.length > 0 && !left.length, note: gone.length ? "" : "ما لقيت عليه إجازة" };
   }
   if (a.type === "end_vacation") {
     await A.endVacations([{ d, day: a.return_date }], { by: BY });
