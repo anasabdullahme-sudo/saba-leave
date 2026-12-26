@@ -721,9 +721,11 @@ ${AI_KEYS.join(", ")}, document_kind, quality.`;
    • /cfg/queue = "rtdb" والنبض حي → من النسخة. غير كذا (النسخة واقفة، ما فيه صلاحية، أي خطأ) → Firestore لحاله، بدون ما الموظف يحس.
    • قبل التحويل: اللوحة تقارن النسختين بهدوء وتكتب النتيجة في /diag — البوت ما يحوّل إلا لو متطابقة.
    rt = { on(path, cb, err) → unsub, set(path, val) → Promise, offset() → فرق ساعة السيرفر بالملّي } */
-export const LQ_VERSION = "3.5.2";
+// (3.5.3 — 25/12) السبب اللي خلّى القائمة السريعة ما تشتغل ولا يوم من 18/12: timers.clear كانت clearTimeout نفسها، والمتصفح يرفضها لو انّادت كدالة تابعة لكائن
+// («Illegal invocation») — فكل مقارنة تطيح قبل ما تبدأ، وولا لوحة «تأكدت»، والبوت ناطر للأبد. (في Node ما تطلع، عشان كذا عدّت الاختبارات.) الحل: دوال صغيرة تنادي الأصلية.
+export const LQ_VERSION = "3.5.3";
 export const LQ_FIELDS = ["status", "openedBy", "holdReason", "branch", "type", "patientName", "idNumber", "leaveStart", "leaveEnd", "visitDate", "sehaRef", "reopenN"];
-export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.now, timers = { set: (f, ms) => setTimeout(f, ms), clear: clearTimeout, every: (f, ms) => setInterval(f, ms), stop: clearInterval }, STALE = 150000, WAIT = 4000, log = () => {} }) {
+export function liveQueue({ rt, fsWatch, devId = "", version = "", now = Date.now, timers = { set: (f, ms) => setTimeout(f, ms), clear: id => clearTimeout(id), every: (f, ms) => setInterval(f, ms), stop: id => clearInterval(id) }, STALE = 150000, WAIT = 4000, log = () => {} }) {
   const S = { boot: false, wake: false, fsOff: false, recheck: null, every: null, modeCbs: new Set(), cfg: null, hb: 0, restart: 0, bot: null, q: null, qAt: 0, mode: "", cb: null, onErr: null, fsUn: null, fsList: null, fsAt: 0, fsFresh: false, seen: new Set(), first: true, rtErr: "", ok: 0, bad: 0, fail: 0, last: "", runs: 0, sched: 0, skip: "", fsN: 0, fsOkN: 0, pN: 0, rN: 0, bits: "", cmpAt: 0, cbErr: "", diagAt: 0, un: [], tick: null, wait: null, cmp: null, botCbs: new Set() };
   const over = new Map();                                                   // تعديل محلي لين توصل النسخة (id → { patch | null=انشال, at })
   const sNow = () => now() + (rt.offset?.() || 0);
