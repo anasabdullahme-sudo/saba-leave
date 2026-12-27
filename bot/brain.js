@@ -7,7 +7,9 @@
 import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap } from "./week.js";
 import { ai, aiReady } from "./ai.js";
 import { block as changeLog } from "./changelog.js";
-import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName, deniesVacation, realBranch } from "./rules.js";
+import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName, deniesVacation, realBranch, coverWord, standingCover, coverPairs, saidYesRemove } from "./rules.js";
+import { mentioned } from "./who.js";
+import { coverSchedule, world } from "./understand.js";
 import { lessonsBlock, lessonCmd, addFix } from "./lessons.js";
 import { guardOn, gateActions, review, BOARD_ACTS, snapshotFresh, saveUndo, readSaved, logMsg, sayDo, sayKind, namedList, corrTarget, beginCorrection, endCorrection, reviewMode, shadowReview, gstat } from "./guard.js";   // (3.7.0) الحارس · (3.7.1) إصلاحات الخاص
 let A = null;                                   // أدوات group.js (تنمرّر من initBrain)
@@ -280,13 +282,13 @@ async function buildCtx(text = "") {
 }
 // (3.0.0) قواعد ثابتة بعد الذكاء (rules.js)
 // (3.7.2) إجازات الطبيب اللي يقصدها «مو في إجازة»: اللي تغطي اليوم أو تبدأ اليوم/بكرة — ولو ما فيه وعنده إجازة جاية وحدة بس فهي المقصودة
-export function vacPick(id, iso = A.nowR().iso) {
+export function vacPick(id, iso = A.nowR().iso, nowOnly = false) {                   // nowOnly: «ماهي في إجازة» = الحالية بس، ما تنشال إجازة بعد شهر
   const d = docOf(id), tm = A.isoPlus(iso, 1);
   const L = (A.getBoard()?.vacations || []).filter(v => (v.doctorId === id || (d?.code && String(v.code) === String(d.code))) && v.start && (!v.end || v.end >= iso));
   const near = L.filter(v => v.start <= tm);
-  return near.length ? near : L.length === 1 ? L : [];
+  return near.length || nowOnly ? near : L.length === 1 ? L : [];
 }
-const YES_RM = /^(نعم|ايوه|ايوا|اي|ايه|اشيله|شيله|احذفه|تمام|اوكي|ok|okay|موافق|يلا|اعتمد|صح|ابشر)(\s|$|[،,.!])/i;
+const YES_RM = { test: t => saidYesRemove(A.norm(t)) };                         // (3.8.0) نفس قاعدة القروب: «تمام خله» / «اوكي لا تشيله» = يبقى
 function guardActs(list, T2, txt = "", quoted = "") {
   const t = A.nowR(); let out = [];
   const askedRm = /اشيله من الجدول/.test(nn(quoted)), yesRm = YES_RM.test(nn(txt).trim());   // (3.7.2) رد على سؤال البوت نفسه «أشيله من الجدول؟»
@@ -295,7 +297,11 @@ function guardActs(list, T2, txt = "", quoted = "") {
     if (a.type === "vacation" && isOpenEnded(T2) && (!ISO(a.end_date) || a.end_date === a.start_date)) { const { end_date, ...r } = a; a = { ...r, __open: true }; }
     // الشيل النهائي بكلام صريح بس — «في الصفا» = يوم في فرع ثاني
     // (3.7.2) «نعم» على سؤال البوت «أشيله من الجدول؟» = هو التأكيد الصريح — ما يتحول ليوم في فرع (26/12: رامي انحفظ «في فرع فرع»). وغير «نعم» = ما ينشال
-    if (a.type === "remove_doctor" && askedRm) { if (!yesRm && !isPermanentLeave(txt)) a = { ...a, __bad: "ما رديت «نعم» على سؤال الشيل — ما شلته من الجدول" }; }
+    if (a.type === "remove_doctor" && askedRm) {
+      const dR = docOf(a.doctor_id), asked = A.norm(String(quoted).split(/بيروح من الفرع/)[0]);   // (3.8.0) الطبيب اللي سأل عنه السؤال نفسه، مو طبيب ثاني مكتوب في الرسالة المنقولة
+      if (!yesRm && !isPermanentLeave(txt)) a = { ...a, __bad: "ما رديت «نعم» على سؤال الشيل — ما شلته من الجدول" };
+      else if (dR && !asked.includes(A.norm(A.shortName(dR.name)))) a = { ...a, __bad: `السؤال مو عن د. ${A.shortName(dR.name)} — ما شلته` };
+    }
     else if (a.type === "remove_doctor" && !isPermanentLeave(T2)) {
       const br = branchIn(T2);
       if (br) a = { type: "branch_day", doctor_id: a.doctor_id, branch: br, date: ISO(a.start_date) ? a.start_date : t.iso };
@@ -304,10 +310,10 @@ function guardActs(list, T2, txt = "", quoted = "") {
     out.push(a);
   }
   // (3.7.2) «فلان مو في إجازة / ليس إجازة / إجازته غلط» (بدون يوم محدد) → إجازته المسجلة تنلغي كلها، وما تنحفظ إجازة من كلام ينفيها
-  if (deniesVacation(txt)) {
+  if (deniesVacation(txt) && mentioned(txt, A.docs()).length <= 1) {               // (3.8.0) «هند مو في إجازة، ريم اللي في إجازة» = طبيبين → للذكاء
     const ids = [...new Set(out.filter(a => ["status", "vacation", "end_vacation", "cancel_vacation"].includes(a.type) && !a.__bad).map(a => a.doctor_id).filter(Boolean))];
     for (const id of ids.length === 1 ? ids : []) {                                // طبيب واحد بس — رسالة فيها أكثر من طبيب تبقى للذكاء (ما نعرف النفي لمين)
-      const V = vacPick(id, t.iso);
+      const V = vacPick(id, t.iso, !/(^|\s)(الغ|الغي|الغاء|شيل|شيلي|شل|احذف|امسح|كنسل)(\s|$)/.test(nn(txt)));
       if (!V.length) { out = out.map(a => a.doctor_id === id && a.type === "vacation" ? { ...a, __bad: "كلامك يقول إنه مو في إجازة — ما حفظت عليه إجازة" } : a).filter(a => !(a.doctor_id === id && a.type === "cancel_vacation")); continue; }
       const at = out.findIndex(a => a.doctor_id === id);
       out = out.filter(a => !(a.doctor_id === id && ["vacation", "end_vacation", "cancel_vacation"].includes(a.type)));
@@ -316,9 +322,15 @@ function guardActs(list, T2, txt = "", quoted = "") {
   }
   out = out.map(a => a.type === "cancel_vacation" && !a.__vac ? { ...a, __vac: vacPick(a.doctor_id, t.iso).map(v => ({ start: v.start, end: v.end || "" })) } : a);
   // «فلان بدل فلان» → البديل ياخذ شفتات الغايب لين يرجع (لو الذكاء نساها)
-  for (const { subName, absName } of substitutions(T2)) {
+  // (3.8.0) + «وسيكون بديلها فلان بنفس الشفت». سؤال أو نفي أو «اليوم بس» = ما نسوي دوام مؤقت
+  const off = id => (A.getBoard()?.vacations || []).some(v => v.doctorId === id && (!v.end || v.end >= t.iso)) || out.some(a => a.type === "vacation" && a.doctor_id === id);
+  const pairs = coverPairs(T2, idsIn).map(p => p.amb && !off(p.abs) && off(p.sub) ? { sub: p.abs, abs: p.sub } : p).map(p => ({ sub: docOf(p.sub), abs: docOf(p.abs) })).filter(p => p.sub && p.abs);
+  if (!standingCover(T2)) return tidy(out);
+  for (const { sub, abs } of pairs) out = out.map(a => a.type === "schedule" && a.doctor_id === sub.id && !ISO(a.end_date) && !a.until_return_of && !PERMW.test(nn(txt))
+    ? { ...a, until_return_of: abs.id, ...((shiftsOf(a) || []).length ? {} : { mode: "all_days", shifts: (abs.shifts || []).map(x => ({ start_time: hh(x.s), end_time: hh(x.e) })) }) } : a);
+  for (const { subName, absName, sub: s0, abs: a0 } of [...pairs, ...(pairs.length ? [] : substitutions(T2))]) {
     const pre = x => { const w = String(x).split(/\s+/); for (let k = Math.min(3, w.length); k >= 1; k--) { const d = resolveName(w.slice(0, k).join(" "), A.docs(), A.norm); if (d) return d; } return null; };   // (3.0.1) اسم الغايب من أول كلماته
-    const sub = resolveName(subName, A.docs(), A.norm) || findDocLoose(subName), abs = resolveName(absName, A.docs(), A.norm) || pre(absName) || findDocLoose(absName);
+    const sub = s0 || resolveName(subName, A.docs(), A.norm), abs = a0 || resolveName(absName, A.docs(), A.norm) || pre(absName);   // (3.8.0) بدون بحث بجزء من الاسم: «مين بدل فلان» كانت تلقط طبيب ما انذكر
     if (!sub || !abs || sub.id === abs.id) continue;
     if (out.some(a => a.type === "schedule" && a.doctor_id === sub.id)) continue;
     const sh = (abs.shifts || []).map(x => ({ start_time: hh(x.s), end_time: hh(x.e) }));
@@ -328,12 +340,22 @@ function guardActs(list, T2, txt = "", quoted = "") {
     if (!vac) continue;                       // الغايب مو في إجازة = تبديل ليوم واحد → الذكاء يتعامل معه، ما نسوي دوام مؤقت
     out.push({ type: "schedule", doctor_id: sub.id, mode: "all_days", shifts: sh, start_date: vac && vac.start > t.iso ? vac.start : t.iso, until_return_of: abs.id, __auto: "بدل" });
   }
-  return out;
+  return tidy(out);
+}
+// الإجازة تنحفظ قبل دوام البديل (البديل مربوط برجوع صاحب الإجازة)
+const tidy = L => L.some(a => a.until_return_of) ? [...L.filter(a => a.type === "vacation"), ...L.filter(a => a.type !== "vacation")] : L;
+/** الأطباء المكتوبين في نص، بترتيب كتابتهم */
+function idsIn(t) {
+  const w = String(t || "").split(/\s+/).filter(Boolean), out = []; if (!w.length) return out;
+  for (let k = 1; k <= w.length; k++) for (const d of mentioned(w.slice(0, k).join(" "), A.docs())) if (!out.includes(d.id)) out.push(d.id);
+  const all = new Set(mentioned(t, A.docs()).map(d => d.id)); return out.filter(id => all.has(id));
 }
 // الأفعال من رد الذكاء + تعبئة الناقص من الكلام نفسه (الرسالة المقتبسة، ردّه، وفهمه)
 function prepActs(o, txt, quoted) {
   const R = [o.understood, o.reply].filter(Boolean).join("\n"), T2 = [quoted, txt].filter(Boolean).join("\n");
-  return guardActs(uniq((Array.isArray(o.actions) ? o.actions : []).map(normA).map(a => fillDept(a, o.reply, txt)).map((a, i, all) => fillTimes(a, R, T2, all.filter(NEEDS_T).length > 1)).map(a => fillShifts(a, T2, R)).map(a => lineTimes(a, T2)).map(a => fixAmPm(a, T2)).map(a => fillBack(a)).map(a => fillVac(a, R, T2)).map(a => fillDate(a, o.reply, txt))).filter(a => !a.__drop), T2, txt, quoted);
+  // (3.8.0) كتب وقت بنفسه؟ الأوقات تنقرا من كلامه هو بس — كان يسحب التقرير ويكتب وقت جديد، والكود يرجّع الوقت القديم المكتوب في التقرير
+  const own = lat(txt).replace(/\d{1,4}\s*[\/-]\s*\d{1,2}(\s*[\/-]\s*\d{2,4})?/g, " "), TT = timesIn(own).length || /(^|\s)(من|الى|إلى|الي|لين|الين|الساعه|الساعة|ل)\s*\d{1,2}(?!\d)/.test(own) ? txt : T2;
+  return guardActs(uniq((Array.isArray(o.actions) ? o.actions : []).map(normA).map(a => fillDept(a, o.reply, txt)).map((a, i, all) => fillTimes(a, R, TT, all.filter(NEEDS_T).length > 1)).map(a => fillShifts(a, TT, R)).map(a => lineTimes(a, TT)).map(a => fixAmPm(a, TT)).map((a, i, all) => fillBack(a, all)).map(a => fillVac(a, R, T2)).map(a => fillDate(a, o.reply, txt))).filter(a => !a.__drop), T2, txt, quoted);
 }
 
 export async function handle(m, text, { forwarded = false } = {}) {
@@ -430,13 +452,15 @@ export async function handle(m, text, { forwarded = false } = {}) {
   // (2.19.0) تغيير دوام بدون مدة (لا ثابت ولا يوم ولا مدة) → نسأله «لمدة كم؟» بخيارات بدل ما نطبّقه ثابت
   let held = [];
   if (!out.use_proposal) {
-    const ctxT = nn([quoted, text, ...chat.filter(x => x.role === "user" && Date.now() - x.at < 20 * 60e3).slice(-3).map(x => x.text)].join("\n"));
+    // (3.8.0) «ثابت» تنقرا من كلام عن نفس الطبيب بس: كانت كلمة «ثابت» في رسالة عن طبيب ثاني (أو «دوامه الثابت» في تقرير البوت) تخلي التغيير دايم
+    const past = chat.filter(x => x.role === "user" && Date.now() - x.at < 20 * 60e3).slice(-4, -1).map(x => x.text), clean = x => String(x || "").replace(/دوامه الثابت[^\n]*/g, "");
+    const ctxFor = id => nn([clean(quoted), text, ...past.filter(x => { const L = mentioned(x, A.docs()); return !L.length || L.some(d => d.id === id); }).map(clean)].join("\n"));
     const dur = shortMsg(text) ? durOf(text, null) : null;                    // (2.19.6) رسالة طويلة فيها تواريخ كثيرة (تعميم) → ما ناخذ منها «مدة»
     actions = actions.map(a => {
       if (a.type !== "schedule" || a.mode === "only_days" || a.mode === "week" || ISO(a.end_date) || a.until_return_of || check(a)) return a;
       if (dur) return { ...a, ...(dur.start && !ISO(a.start_date) ? { start_date: dur.start } : {}), ...(dur.until ? { end_date: dur.until } : {}), ...(dur.back ? { until_return_of: dur.back } : {}) };
       const d = docOf(a.doctor_id);
-      if (PERMW.test(ctxT) || (d && !d.tmp && sameSh(shiftsOf(a), d.shifts))) return a;
+      if (PERMW.test(ctxFor(a.doctor_id)) || (d && !d.tmp && sameSh(shiftsOf(a), d.shifts))) return a;
       held.push(a); return null;
     }).filter(Boolean);
   }
@@ -505,7 +529,7 @@ export async function handle(m, text, { forwarded = false } = {}) {
   await dmC([warn, reply, lines.join("\n"), gSaved, ask].filter(Boolean).join("\n\n"));
   // (3.5.0) «لا …» بعد رد البوت وانطبق تصحيح فعلي → درس (الطلب الأصلي ← المقصود بكلام أنس)
   try {
-    if (!learned && NO && nt.split(" ").length >= 3 && !forwarded && lines.some(l => /✅/.test(String(l)))) {
+    if (!learned && corr && /^(لا|لاء|غلط|خطا|مو|مش|قصدي|اقصد)(\s|$|[،,.!])/.test(nt) && nt.split(" ").length >= 3 && !forwarded && lines.some(l => /✅/.test(String(l)))) {
       const u = chat.filter(x => x.role === "user"), prevU = u[u.length - 2], prevM = [...chat].reverse().find(x => x.role === "model" && prevU && x.at >= prevU.at);
       if (prevU && Date.now() - prevU.at < 30 * 60e3) addFix({ said: String(prevU.text).replace(/^\[يرد على: «[\s\S]*?»\]\n/, ""), wrong: String(prevM?.text || "").split("\n")[0].slice(0, 160), right: text, src: "خاص" });
     }
@@ -597,6 +621,9 @@ async function durPre(text, quoted) {
   const qc = /#([A-Z]\d{2}|[A-Z][A-Z0-9]{2})\b/.exec(quoted || "")?.[1], lo = lastModel();
   // 1) سؤال «لمدة كم؟» من الخاص
   if (durQ && Date.now() - durQ.at < 24 * 3600e3 && (qc ? qc === durQ.code : lo.includes("#" + durQ.code))) {
+    // (3.8.0) رسالة عن طبيب ثاني أو طلب جديد (إجازة/وقف/غايب) مو جواب على «لمدة كم؟» — كانت تنبلع ويضيع الطلب الجديد
+    const ids = durQ.acts.map(a => a.doctor_id), tq = A.norm(text), back = /(^|\s)(يرجع|ترجع|رجوع|عوده)/.test(tq);
+    if (!back && !pickOpt(text, durQ.opts) && (mentioned(text, A.docs()).some(d => !ids.includes(d.id)) || /(^|\s)[وب]?(ال)?(اجازه|اجازته|اجازتها|غايب|غايبه|غياب|وقف|اوقف|متاخر|متاخره|فاضي|فاضيه|بديل|بديله|مواعيد)(\s|$)/.test(tq) || tq.split(" ").length > 14)) return null;
     const o = pickOpt(text, durQ.opts), dur = o ? null : durOf(text, durQ.start);
     if (o || dur) { const acts = withDur(durQ.acts, o, dur); durQ = null; persist(); const out = (await execute(acts, [], [])).join("\n"); await AS.after(acts); return out; }
     return null;
@@ -638,8 +665,10 @@ const monthNum = w => { const n = String(w || "").toLowerCase().replace(/[أإآ
 const mkISO = (y, m, d) => { if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y > 2000)) return ""; const x = new Date(Date.UTC(y, m - 1, d)); return x.getUTCMonth() === m - 1 ? x.toISOString().slice(0, 10) : ""; };
 function guessY(m, d, ref) {                                                   // بدون سنة: هالسنة، ولو فات بأكثر من شهرين → السنة الجاية
   const y = +ref.slice(0, 4), a = mkISO(y, m, d); if (!a) return "";
-  return a < A.isoPlus(ref, -60) ? mkISO(y + 1, m, d) : a;
+  const p = mkISO(y - 1, m, d);                                                  // (3.8.0) «28/12» مكتوبة يوم 2 يناير = اللي راحت، مو بعد سنة
+  return a < A.isoPlus(ref, -60) ? mkISO(y + 1, m, d) : p && p >= A.isoPlus(ref, -60) ? p : a;
 }
+const afterY = (m, d, start) => { for (let y = +start.slice(0, 4); y < +start.slice(0, 4) + 3; y++) { const x = mkISO(y, m, d); if (x && x >= start) return x; } return ""; };   // أول تاريخ بهاليوم والشهر بعد البداية
 function toISO(v, ref) {
   if (v == null || v === "") return "";
   ref = ref || A.nowR().iso;
@@ -690,7 +719,7 @@ function rangeIn(txt, ref) {
   let start = "", end = "";
   if (full.length < 2) {                                                     // «من 23/11 الى 2/12» (بدون سنة)
     const part = [...t.matchAll(/(?<![\d\/.-])(\d{1,2})[\/.-](\d{1,2})(?![\d\/.-])/g)].map(x => guessY(+x[2], +x[1], ref)).filter(Boolean);
-    if (part.length >= 2 && !full.length) { start = part[0]; end = part[1] < part[0] ? guessY(+part[1].slice(5, 7), +part[1].slice(8, 10), A.isoPlus(ref, 300)) : part[1]; }
+    if (part.length >= 2 && !full.length) { start = part[0]; end = part[1] < part[0] ? afterY(+part[1].slice(5, 7), +part[1].slice(8, 10), part[0]) : part[1]; }
   }
   if (start && end) { /* خلاص */ }
   else if (full.length >= 2) { start = full[0]; end = full[1]; }
@@ -701,7 +730,7 @@ function rangeIn(txt, ref) {
     if (!M2) { M1 = M2 = +ref.slice(5, 7); if (+m[1] < +ref.slice(8, 10) - 3 && +m[3] < +ref.slice(8, 10) - 3) { M1 = M2 = M1 % 12 + 1; } }
     if (+m[3] < +m[1] && M1 === M2) M2 = M1 % 12 + 1;                          // «من 28 إلى 3» → الشهر اللي بعده
     start = guessY(M1, +m[1], today); end = guessY(M2, +m[3], today);
-    if (start && end && end < start) end = guessY(M2, +m[3], A.isoPlus(today, 300));
+    if (start && end && end < start) end = afterY(M2, +m[3], start);
   } else if (full.length === 1) start = full[0];
   if (!start && ret) { const lone = /(?<![\d:])(\d{1,2})(?![\d:])/.exec(t.slice(0, ret.index)); if (lone) { const cm = +ref.slice(5, 7); start = guessY(+lone[1] < +ref.slice(8, 10) - 3 ? cm % 12 + 1 : cm, +lone[1], ref); } }
   if (!end && ret) { const r = toISO(/[-\/.]/.test(ret[1]) ? ret[1] : ret[1] + (monthNum(ret[2]) ? " " + ret[2] : "-" + (start ? +start.slice(5, 7) : +ref.slice(5, 7))), ref); if (r) end = A.isoPlus(r, -1); }
@@ -745,7 +774,7 @@ function timesIn(txt) {
   for (const m of t.matchAll(/(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*(?:ال?ساعه|الساعة)?\s*(صباحاً|صباحا|مساءً|مساء|الصبح|بالصبح|الصباح|الفجر|فجراً|فجرا|الظهر|ظهراً|ظهرا|العصر|عصراً|عصرا|المغرب|الليل|بالليل|ليلاً|ليلا|ص|م|am|pm)?(?![\d:])/gi)) {
     if (!m[2] && !m[3]) continue;                                           // رقم بدون : ولا ص/م (تاريخ/عدد) → نتجاهله
     let h = +m[1]; if (h > 24) continue; const ap = m[3] || "";
-    if (/^(م|pm|مساء|العصر|عصر|المغرب|الليل|بالليل|ليل)/i.test(ap) && h < 12 && !(/ليل/.test(ap) && h <= 4)) h += 12; if (/^(ص|am|صباح|الصبح|بالصبح|الصباح|الفجر|فجر)/i.test(ap) && h === 12) h = 0; if (/ظهر/.test(ap) && h < 6) h += 12;
+    if (/^(م|pm|مساء|العصر|عصر|المغرب|الليل|بالليل|ليل)/i.test(ap) && h < 12 && !(/ليل/.test(ap) && h <= 4)) h += 12; else if (/ليل/.test(ap) && h === 12) h = 0; if (/^(ص|am|صباح|الصبح|بالصبح|الصباح|الفجر|فجر)/i.test(ap) && h === 12) h = 0; if (/ظهر/.test(ap) && h < 6) h += 12;
     out.push(String(h % 24).padStart(2, "0") + ":" + (m[2] || "00"));
   }
   return [...new Set(out)];
@@ -777,7 +806,7 @@ function lineTimes(a, user) {
   const d = docOf(a.doctor_id); if (!d) return a;
   const segs = segsFor(d, user); if (!segs.length) return a;
   const line = segs[0][0] || "";
-  if (SAMEW.test(A.norm(line))) return { ...a, __drop: true };                 // «د اشرف نفس دوامه (1ص – 9ص)» → ولا شي
+  if (SAMEW.test(A.norm(line)) && !a.until_return_of && !String(user).split(/[\n،,؛]+/).some(c => SAMEW.test(A.norm(c)) && coverWord(c))) return { ...a, __drop: true };   // (3.8.0) «وبديلها ريم بنفس الشفت» = ياخذ شفت الغايبة، مو «ما تغيّر شي»                 // «د اشرف نفس دوامه (1ص – 9ص)» → ولا شي
   if (a.type === "status" && a.kind !== "starts_at") return a;
   const ts = timesIn(line); if (ts.length !== 2) return a;
   if (a.type === "schedule" && (shiftsOf(a) || []).length > 1) return a;
@@ -836,15 +865,22 @@ function fillShiftsIn(a, d, user) {
 }
 // «لين يرجع أكرامي»: الذكاء ممكن يكتب الاسم بدل الـ id
 const findDocLoose = v => { if (!v) return null; const x = docOf(v); if (x) return x; const n = A.norm(String(v).replace(/^(د|دكتور|دكتوره)\.?\s+/, "")); return n.length < 3 ? null : A.docs().find(d => A.norm(A.shortName(d.name)).includes(n) || (d.aliases || []).some(y => A.norm(y).includes(n)) || nameKeys(d).some(k => nameHit(n.split(" ")[0], k))) || null; };
-function fillBack(a) {
+function fillBack(a, all = []) {
   if (a.type !== "schedule" || !a.until_return_of) return a;
   const d = findDocLoose(a.until_return_of);
   if (d && d.id === a.doctor_id) { const { until_return_of, ...rest } = a; return rest; }   // (2.19.4) «لين يرجع» نفس الطبيب = غلط من الذكاء → نشيلها
   // (2.19.5) «لين يرجع فلان» وفلان مو في إجازة يوم بداية التغيير (راجع قبلها أو نفس اليوم) = ما لها معنى → نشيلها
-  if (d) { const st = ISO(a.start_date) ? a.start_date : A.nowR().iso; const away = (A.getBoard()?.vacations || []).some(v => (v.doctorId === d.id || (d.code && String(v.code) === String(d.code))) && v.start <= st && (!v.end || v.end >= st)); if (!away) { const { until_return_of, ...rest } = a; return rest; } }
+  if (d) { const st = ISO(a.start_date) ? a.start_date : A.nowR().iso; const away = (A.getBoard()?.vacations || []).some(v => (v.doctorId === d.id || (d.code && String(v.code) === String(d.code))) && v.start <= st && (!v.end || v.end >= st)) || all.some(x => x.type === "vacation" && x.doctor_id === d.id); if (!away) { const { until_return_of, ...rest } = a; return rest; } }
   return d ? { ...a, until_return_of: d.id } : { ...a, __bad: `«لين يرجع ${a.until_return_of}» — ما عرفت مين الطبيب` };
 }
-const backInfo = id => { const v = (A.getBoard()?.vacations || []).filter(x => x.doctorId === id && (!x.end || x.end >= A.nowR().iso)).sort((p, q) => p.start.localeCompare(q.start))[0]; return v ? (v.end ? `يرجع ${dayName(A.isoPlus(v.end, 1))} ${dmy(A.isoPlus(v.end, 1))}` : "إجازته مفتوحة") : "مو مسجّل عليه إجازة"; };
+/** (3.8.0) بديل ياخذ دوام الغايب نفسه؟ → أيام الغايب بشفتاته، وباقي أيام البديل على دوامه (كان ياخذ شفت الغايب كل الأيام حتى لو الغايب يداوم يومين) */
+function coverOf(a) {
+  if (a.type !== "schedule" || !a.until_return_of || a.mode === "only_days" || a.mode === "week" || ISO(a.end_date)) return null;
+  const t = A.nowR(), W = world({ board: A.getBoard(), today: null, iso: t.iso, m: t.m }), ab = W.byId(a.until_return_of), d = W.byId(a.doctor_id); if (!ab || !d || ab.id === d.id) return null;
+  if (!a.__auto && !sameSh(shiftsOf(a), ab.shifts)) return null;                  // قال وقت غير دوام الغايب → وقته هو
+  const c = coverSchedule(ab, d, W, ISO(a.start_date) && a.start_date > t.iso ? a.start_date : t.iso); return c?.shifts?.length ? { ...c, absDays: ab.workdays || [], absShifts: ab.shifts || [] } : null;
+}
+const backInfo = id => { const v = (A.getBoard()?.vacations || []).filter(x => x.doctorId === id && (!x.end || x.end >= A.nowR().iso)).sort((p, q) => p.start.localeCompare(q.start))[0]; return v ? (v.end ? (r => `يرجع ${dayName(r)} ${dmy(r)}`)(returnDay(docOf(id), v.end, A.isoPlus) || A.isoPlus(v.end, 1)) : "إجازته مفتوحة") : "مو مسجّل عليه إجازة"; };
 const tmpLabel = a => ISO(a.end_date) ? `مؤقت لين ${dayName(a.end_date)} ${dmy(a.end_date)}` : a.until_return_of ? `مؤقت لين يرجع د. ${A.shortName(docOf(a.until_return_of)?.name || "—")} (${backInfo(a.until_return_of)})` : "";
 // القسم ناقص في نقل/إضافة → من رد الذكاء («لقسم الأطفال») أو من كلام أنس
 function fillDept(a, reply, user) {
@@ -903,6 +939,7 @@ function check(a) {
   if (a.type === "schedule" && ISO(a.end_date) && a.end_date < (ISO(a.start_date) ? a.start_date : t.iso)) return `د. ${A.shortName(d.name)}: نهاية المؤقت (${a.end_date}) قبل بدايته`;
   if (a.type === "schedule" && a.until_return_of && a.until_return_of === a.doctor_id) return "لين يرجع مين؟ (نفس الطبيب)";
   if (a.type === "vacation" && (!ISO(a.start_date) || (!ISO(a.end_date) && !a.__open))) return `د. ${A.shortName(d.name)}: من متى لين متى الإجازة؟ (مثلاً «من 23 لين 25»)`;
+  if (a.type === "vacation" && ISO(a.end_date) && a.end_date < a.start_date) return `د. ${A.shortName(d.name)}: نهاية الإجازة (${dmy(a.end_date)}) قبل بدايتها (${dmy(a.start_date)})`;   // (3.8.0)
   if (a.type === "end_vacation" && !ISO(a.return_date)) return "ناقص يوم المباشرة";
   if (a.type === "add_doctor" && !String(a.name || "").trim()) return "ناقص اسم الطبيب";
   if (a.type === "branch_day" && !a.clear && !String(a.branch || "").trim()) return "ناقص اسم الفرع";
@@ -924,7 +961,8 @@ function describe(a) {
   switch (a.type) {
     case "status": return `• ${n} — ${when}: ` + ({ starts_at: `دوام من ${f != null ? H(f) : "؟"}${u != null ? " لين " + uTxt : ""}`, present: `موجود${u != null ? " لين " + uTxt : ""}`, leaves_at: `يطلع ${uTxt || (at != null ? H(at) : "")}`, late: `متأخر${at != null ? " يوصل " + H(at) : a.delay_minutes ? " " + a.delay_minutes + " دقيقة" : ""}`, stop: `وقف استقبال${at != null ? " الساعة " + H(at) : ""}`, free: "فاضي — دخّلوا له", appointments_only: `مواعيد فقط${at != null ? " من " + H(at) : ""}`, busy: "زحمة", absent_today: "غير متواجد", clear: "شلت حالته — يرجع لجدوله" }[a.kind] || a.kind);
     case "cancel_plan": return `• ${n} — ألغيت المحفوظ ليوم ${dayName(a.date || date)} ${dmy(a.date || date)}`;
-    case "schedule": { if (a.mode === "week") return `• ${n} — دوام ثابت${ISO(a.start_date) ? " من " + dayName(a.start_date) + " " + dmy(a.start_date) : ""}:\n   ${weekTxt(weekSch(a.groups))}`;
+    case "schedule": { { const c = coverOf(a); if (c) return `• ${n} — بديل د. ${A.shortName(docOf(a.until_return_of).name)}: ياخذ دوامه (${c.absShifts.map(x => H(x.s) + " – " + H(x.e)).join(" و ")}${c.absDays.length && c.absDays.length < 6 ? " أيام " + c.absDays.map(i => WD[i]).join("، ") + "، وباقي أيامه على دوامه" : ""})${ISO(a.start_date) && a.start_date > A.nowR().iso ? " من " + dayName(a.start_date) + " " + dmy(a.start_date) : ""} — ${tmpLabel(a).replace(/^مؤقت /, "")}، وبعدها يرجع لدوامه`; }
+      if (a.mode === "week") return `• ${n} — دوام ثابت${ISO(a.start_date) ? " من " + dayName(a.start_date) + " " + dmy(a.start_date) : ""}:\n   ${weekTxt(weekSch(a.groups))}`;
       const sh = shiftsOf(a), tl = tmpLabel(a); return `• ${n} — ${tl ? "دوام مؤقت" : "دوام ثابت"}: ${a.mode === "only_days" ? "كل " + (a.days || []).map(i => WD[i]).join(" و") + " " : a.mode === "set_days" ? "أيامه " + (a.days || []).map(i => WD[i]).join("، ") + " " : "كل أيامه "}${sh ? sh.map(x => H(x.s) + " – " + H(x.e)).join(" و ") : ""}${ISO(a.start_date) ? " (من " + dayName(a.start_date) + " " + dmy(a.start_date) + ")" : ""}${tl ? " — " + tl.replace(/^مؤقت /, "") + "، وبعدها يرجع لدوامه الثابت" : ""}`; }
     case "info": return `• ${n} — ${[a.fee ? "كشفية " + a.fee : "", a.room ? "غرفة " + a.room : "", a.ext ? "تحويلة " + a.ext : ""].filter(Boolean).join(" · ")}`;
     case "vacation": { const r = ISO(a.end_date) ? returnDay(docOf(a.doctor_id), a.end_date, A.isoPlus) : ""; return `• ${n} — إجازة من ${dmy(a.start_date)} ${ISO(a.end_date) ? "لين " + dmy(a.end_date) + (r ? ` (يرجع ${dayName(r)} ${dmy(r)})` : "") : "مفتوحة (حتى إشعار آخر)"}`; }
@@ -1053,6 +1091,17 @@ async function run(a, t, pclar, pdocs) {
     const days = (a.days || []).filter(x => x >= 0 && x <= 6 && x !== 5);
     const sch = a.mode === "only_days" ? { days, shifts, altOnly: true } : a.mode === "set_days" ? { days, shifts } : { days: [], shifts };
     const from0 = ISO(a.start_date) && a.start_date > t.iso ? a.start_date : t.iso;
+    const cov = coverOf(a);
+    if (cov) {
+      const sc = { days: cov.days, shifts: cov.shifts, ...(cov.alts?.length ? { alts: cov.alts } : {}), tmp: { from: from0, until: "", back: a.until_return_of } }, K = x => JSON.stringify(weekMap(x)), want = K({ workdays: cov.days, shifts: cov.shifts, alts: cov.alts || [] });
+      if (from0 > t.iso) {
+        await A.db.doc("board/bawadi_plan").set({ items: A.FieldValue.arrayUnion({ id: A.uid(), date: from0, doctorId: id, kind: "set_schedule", sch: sc, by: BY }), at: Date.now() }, { merge: true });
+        await sleep(800); return { ok: (await readPlan()).some(i => i.doctorId === id && i.date === from0 && i.kind === "set_schedule" && i.sch?.tmp?.back === a.until_return_of), note: "ينطبق يومها" };
+      }
+      await A.updateSchedules([{ d, sch: sc }], { by: BY });
+      await sleep(1000); const { x } = await readBoardDoc(); if (!x) return { ok: false, why: "ما لقيته" };
+      return { ok: x.tmp?.back === a.until_return_of && K(x) === want, why: "المحفوظ ما يطابق دوام الغايب" };
+    }
     if (a.mode !== "only_days" && (ISO(a.end_date) || a.until_return_of)) sch.tmp = { from: from0, until: ISO(a.end_date) ? a.end_date : "", back: ISO(a.end_date) ? "" : a.until_return_of };
     // نفس دوامه المسجّل بالضبط (وثابت) → ما نلمس شي
     if (!sch.tmp && !d.tmp && !sch.altOnly && sameSh(shifts, d.shifts) && (!days.length || JSON.stringify([...days].sort()) === JSON.stringify([...(d.workdays || [])].sort()))) return { ok: true, note: "نفس دوامه المسجّل — ما تغيّر شي" };
@@ -1075,9 +1124,11 @@ async function run(a, t, pclar, pdocs) {
     return { ok: !!x && ["room", "ext", "fee"].every(k => !sch[k] || String(x[k]) === sch[k]) };
   }
   if (a.type === "vacation") {
-    await A.apply([{ doctor_id: id, name: A.shortName(d.name), kind: "vacation", start_date: a.start_date, end_date: a.end_date }], { text: "", by: BY, rep: [], confirmed: true, admin: true });
+    // (3.8.0) أنس قال النهاية بنفسه = هي بالضبط: تقصير أو تمديد أو إقفال إجازة مفتوحة ينحفظ فعلاً (كان يقول «انحفظ» والقديمة على حالها)
+    await A.apply([{ doctor_id: id, name: A.shortName(d.name), kind: "vacation", start_date: a.start_date, end_date: a.end_date || "", __set: true }], { text: "", by: BY, rep: [], confirmed: true, admin: true });
     await sleep(1000); const { b } = await readBoardDoc();
-    return { ok: (b.vacations || []).some(v => v.doctorId === id && v.start <= a.start_date && (ISO(a.end_date) ? (!v.end || v.end >= a.end_date) : !v.end)) };
+    const V = (b.vacations || []).filter(v => (v.doctorId === id || (d.code && String(v.code) === String(d.code))) && v.start <= a.start_date), hit = V.find(v => (v.end || "") === (ISO(a.end_date) ? a.end_date : ""));
+    return { ok: !!hit, why: hit ? "" : `المسجّل: ${V.map(v => `${dmy(v.start)} لين ${v.end ? dmy(v.end) : "مفتوحة"}`).join("، ") || "ما فيه إجازة"}` };
   }
   if (a.type === "cancel_vacation") {                                             // (3.7.2)
     const gone = await A.cancelVacations([{ d }], { by: BY });

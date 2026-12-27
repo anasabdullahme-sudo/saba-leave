@@ -30,13 +30,14 @@ import { selfTest, localTest, setAssist } from "./brain.js";
 import { initRelay, relayOn, isAdminPhone, looksOther, looksLeave, openFor, relayToAdmin, handleAdminRelay, relayCmd, flushRelay } from "./relay.js";
 import { startMirror, queueCmd } from "./mirror.js";
 import { startBackup } from "./backup.js";
+import { uHealth, uSelfTest } from "./umode.js";                                           // (3.8.0) القارئ الجديد
 import { guardDm, guardHealth, guardSelfTest } from "./guard.js";                             // (3.7.0) الحارس
 import { runReadTest, READTEST_RE } from "./readtest.js";
 import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.7.5";
+const VERSION = "3.8.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1902,12 +1903,13 @@ async function main() {
       if (ais && !ais.claude) alerts.push("الفهم نازل على Gemini (سقف Claude الشهري أو المفتاح) — الفهم أضعف");
       const old = (() => { try { return oldToolStats(); } catch { return null; } })();
       await db.doc("public/health").set({ ai: ais, oldTool: old, at: Date.now(), version: VERSION, fails, okAt, last, alerts, quota: q ? { read: q.read, write: q.write, del: q.delete, day: q.day } : null,
-        mirror: mir, guard: (() => { try { return guardHealth(); } catch { return null; } })(), backup: bk ? { at: bk.lastAt, n: bk.n, kb: bk.kb, files: bk.files, err: bk.err } : null, errs: ERRS.slice(-8), wa: connected ? "connected" : "off", queue: [...reqMem.values()].filter(x => x.status === "pending").length }, { merge: false });
+        mirror: mir, guard: (() => { try { return guardHealth(); } catch { return null; } })(), reader: (() => { try { return uHealth(); } catch { return null; } })(), backup: bk ? { at: bk.lastAt, n: bk.n, kb: bk.kb, files: bk.files, err: bk.err } : null, errs: ERRS.slice(-8), wa: connected ? "connected" : "off", queue: [...reqMem.values()].filter(x => x.status === "pending").length }, { merge: false });
     } catch (e) { log.warn({ err: String(e?.message || e) }, "health"); }
   };
   setTimeout(health, 90000); setInterval(health, 20 * 60000);
   // (3.7.0) اختبار الحارس الذاتي بعد كل نسخة جديدة (مرة وحدة: فحص الكود + ٣ أسئلة للمراجع) — النتيجة في public/health
   for (const ms of [4 * 60000, 15 * 60000]) setTimeout(() => guardSelfTest(VERSION).then(r => { if (r) health(); }).catch(e => log.warn({ err: String(e?.message || e) }, "اختبار الحارس")), ms);
+  for (const ms of [6 * 60000, 18 * 60000]) setTimeout(() => uSelfTest(VERSION).then(r => { if (r) health(); }).catch(e => log.warn({ err: String(e?.message || e) }, "اختبار القارئ الجديد")), ms);   // (3.8.0) رسايل صعبة على جدول وهمي بالذكاء الحقيقي
 
   startTrackSync();
   // (3.5.0) القائمة الحيّة في Realtime Database + النسخة الاحتياطية الليلية

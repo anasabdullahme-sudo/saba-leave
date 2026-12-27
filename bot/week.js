@@ -56,7 +56,8 @@ const OFF = /(^|\s)(اجازه|اجازة|off|اوف|راحه|ما يداوم|م
 const DAYRX = "(سبت|احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس)";
 const dayIdx = k => DAYW.find(([x]) => x === k)[1];
 const PERM = /(^|\s)(ثابت|ثابته|دائم|دائمه|دايم|دايمه|من الحين|من اليوم وطالع|ابتداء|ابتدا|اعتبارا|بدايه من|بداية من|كل اسبوع|الاسبوع الجاي|الاسبوع القادم|الاسبوع الياي|الاسبوع اللي بعده|والاسبوع الجاي|والاسبوع القادم)(\s|$)/;
-const TEMPW = /(^|\s)(هالاسبوع|هذا الاسبوع|الاسبوع هذا|بس|فقط|مؤقت|مؤقتا|لمده)(\s|$)/;
+const ONLYW = /(^|\s)(بس|فقط)(\s|$)/;                                     // (3.8.0) «بس من 5 إلى 7» مو مدة: ما تصير مؤقت لين الخميس
+const TEMPW = /(^|\s)(هالاسبوع|هذا الاسبوع|الاسبوع هذا|مؤقت|مؤقتا|لمده)(\s|$)/;
 const SKIP = /(اجاز|يغطي|تغطي|بدال|مكان|عيادته|عيادتها)/;
 
 // التواريخ تتحوّل لـ «ت٢٤ت١١ت» قبل قراءة الأوقات (عشان «٢٤/١١ لين ٢٦/١١» ما تنقرا وقت)
@@ -66,7 +67,7 @@ function mkDate(today, wd) {
   const plus = k => { const x = new Date(today + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); };
   return {
     plus,
-    dm: (d, mo) => { d = +d; mo = +mo; if (!(d >= 1 && d <= 31 && mo >= 1 && mo <= 12)) return null; let y = +today.slice(0, 4), iso = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`; if (iso < plus(-60)) iso = `${y + 1}${iso.slice(4)}`; return iso; },
+    dm: (d, mo) => { d = +d; mo = +mo; if (!(d >= 1 && d <= 31 && mo >= 1 && mo <= 12)) return null; let y = +today.slice(0, 4), iso = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`; if (iso < plus(-60)) iso = `${y + 1}${iso.slice(4)}`; else if (`${y - 1}${iso.slice(4)}` >= plus(-60)) iso = `${y - 1}${iso.slice(4)}`; return iso; },   // (3.8.0) «28/12» مكتوبة في أول يناير = اللي راحت، مو بعد سنة
     day: (k, next) => { const i = dayIdx(k); let k2 = (i - wd + 7) % 7; if (next && !k2) k2 = 7; return plus(k2); },
     thu: () => plus((4 - wd + 7) % 7),                                   // نهاية الأسبوع (الخميس)
     sat: () => plus(((6 - wd + 7) % 7) || 7),                             // السبت الجاي
@@ -117,6 +118,7 @@ export function planOf(text, today, wd, hour = 12) {
     const bare = p.replace(FROMX, " ").replace(UNTILX, " ");             // الأيام اللي برا «من…» و«لين…»
     const isDay = x => new RegExp("^(يوم\\s+)?(ال)?" + DAYRX).test(x);
     const isTmp = r.length && !PERM.test(p) && (TEMPW.test(p) || (un && !isDay(un[1])) || (fr && !isDay(fr[1])));
+    if (!isTmp && r.length && ONLYW.test(p) && !PERM.test(p) && !daysIn(bare).length) return null;
     if (isTmp) {
       if (!fr && !un && /(^|\s)(اليوم|الليله|بكره|بكرا|غدا|باكر)(\s|$)/.test(p) && !/(هالاسبوع|هذا الاسبوع|الاسبوع هذا|لمده)/.test(p)) return null;   // (3.0.1) «اليوم بس من 5 الى 10» = يوم واحد (كان يصير مؤقت لين الخميس)
       if (SKIP.test(p)) return null;                                      // تغطية/إجازة → الطريقة العادية
@@ -152,7 +154,7 @@ export function planOf(text, today, wd, hour = 12) {
   const G = groups.filter(g => g.days.length).map(g => ({ days: [...new Set(g.days)].sort((a, b) => a - b), shifts: g.shifts }));
   let week = null;
   if (G.length >= 2 || (G.length === 1 && tmp && PERM.test(n0))) {
-    if (!tmp && !PERM.test(n0) && TEMPW.test(n0)) return null;            // «هالأسبوع بس…» بدون فترة واضحة → الطريقة العادية
+    if (!tmp && !PERM.test(n0) && (TEMPW.test(n0) || ONLYW.test(n0))) return null;            // «هالأسبوع بس…» بدون فترة واضحة → الطريقة العادية
     const wt = weekTxt.join("\n").replace(new RegExp("(^|\\s)من\\s+(يوم\\s+)?(ال)?" + DAYRX + "\\s+(لين|الين|الى|الي|حتى|لحد|ل)\\s+(يوم\\s+)?(ال)?" + DAYRX, "g"), " ");   // «من السبت لين الأربعاء» = أيام، مو بداية
     let start = startOf(wt.replace(/ت(\d{1,2})ت(\d{1,2})ت/g, "$1/$2"), today, wd);
     if (tmp && (!start || start <= tmp.until)) { start = isoAdd(tmp.until, 1); if (new Date(start + "T12:00:00Z").getUTCDay() === 5) start = isoAdd(start, 1); }   // الثابت يبدأ بعد المؤقت (المؤقت يخلص الخميس → السبت، مو الجمعة)

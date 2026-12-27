@@ -6,6 +6,7 @@ import path from "path";
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "saba-guard-"));
 process.env.STORE_DIR = TMP; process.env.GUARD_ASK_WAIT_MIN = "0";
 process.env.REVIEW = "on";                                                    // الأقسام ١–١٠: المراجع يوقف قبل الحفظ (الوضع الكامل). الأقسام ١١+ تجرّب الافتراضي الجديد «مراقب بس»
+process.env.UNDERSTAND = "old";                                               // هذا اختبار الطريقة الحالية — القارئ الجديد له test/group.new.test.mjs
 delete process.env.ANTHROPIC_API_KEY; delete process.env.GEMINI_API_KEY;
 
 const { fakeDb, fakeSock, quietLog, tick } = await import("./fake.mjs");
@@ -13,6 +14,7 @@ const { _setAiMock, _setStrongMock } = await import("../ai.js");
 const { initPolls, firePoll } = await import("../polls.js");
 const G = await import("../group.js");
 const GD = await import("../guard.js");
+const UM = await import("../umode.js");
 
 const ADMIN = "500000001", GROUP = "120363000000000001@g.us";
 const db = fakeDb(), sock = fakeSock();
@@ -95,7 +97,23 @@ const send = async (text, o) => { const m = gmsg(text, o); const at = sock.sent.
   ok(/تراجعت/.test(toAdmin(at2).map(txt).join("\n")), "رد التراجع وصل أنس", toAdmin(at2).map(txt).join("\n"));
 }
 
-/* ---------- ٣) تغيير على طبيب ما انذكر أبداً → ينمنع وينسأل كاتب الرسالة ---------- */
+/* ---------- ٣أ) (3.8.0، أنس 28/12) كل الأسئلة لأنس بس، لين يقول غير كذا ---------- */
+{
+  const T = "خلاص وقفوا عنده الحالات الحين";
+  script.set(T, [{ doctor_id: D("وائل عبدالله").id, name: "", kind: "stop" }]);
+  const { at } = await send(T, { by: "Noura", phone: "522222222" });
+  ok(!sock.sent.slice(at).some(x => x.jid !== adminJid), "كاتبة الرسالة ما وصلها شي، ولا القروب", sock.sent.slice(at).map(x => x.jid).join(" "));
+  const q = toAdmin(at).map(txt).join("\n"); ok(/ما سجّلتها/.test(q) && /\[تصويت\]/.test(q), "السؤال وصل أنس ومعه تصويت", q);
+  const at2 = sock.sent.length; for (const p of Object.values(GD._guard.state.pend)) p.at -= 2 * 3600e3;
+  await GD.sweep(); await GD.sweep(); await tick(40);
+  const h = +new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Riyadh", hour: "2-digit", hourCycle: "h23" }).format(new Date());
+  ok(toAdmin(at2).filter(x => /باقي سؤال ما جاوبت/.test(txt(x))).length === (h >= 8 ? 1 : 0), "ما جاوب من ساعة → تذكير واحد بس (وما فيه إزعاج قبل 8 الصبح)", toAdmin(at2).map(txt).join("\n"));
+  const at3 = sock.sent.length; await G.handleAdminMessage({ key: { remoteJid: adminJid, id: "Q1" }, message: { conversation: "الأسئلة لكاتب الرسالة" } }, "0" + ADMIN, "الأسئلة لكاتب الرسالة"); await tick(40);
+  ok(UM.askWriter() && /يسأل كاتب رسالة القروب/.test(toAdmin(at3).map(txt).join("")), "أمر أنس يرجّع السؤال لكاتب الرسالة");
+  for (const p of Object.values(GD._guard.state.pend)) p.done = 1;
+}
+
+/* ---------- ٣) (لو أنس شغّلها) تغيير على طبيب ما انذكر أبداً → ينمنع وينسأل كاتب الرسالة ---------- */
 {
   const T = "خلاص وقفوا عنده الحالات";
   script.set(T, [{ doctor_id: D("وائل عبدالله").id, name: "", kind: "stop" }]);

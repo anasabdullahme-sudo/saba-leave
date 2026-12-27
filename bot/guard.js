@@ -42,7 +42,7 @@ function save() {
     const now = Date.now();
     for (const [k, v] of Object.entries(S.undo)) if (now - (v.at || 0) > 48 * 3600e3) delete S.undo[k];
     const uk = Object.keys(S.undo); if (uk.length > 80) for (const k of uk.sort((a, b) => S.undo[a].at - S.undo[b].at).slice(0, uk.length - 80)) delete S.undo[k];
-    for (const [k, v] of Object.entries(S.pend)) if (now - (v.at || 0) > 12 * 3600e3) delete S.pend[k];
+    for (const [k, v] of Object.entries(S.pend)) if (now - (v.at || 0) > (v.to === "admin" && !v.done ? 36 : 12) * 3600e3) delete S.pend[k];
     try { fs.mkdirSync(STORE, { recursive: true }); fs.writeFileSync(FILE + ".tmp", JSON.stringify(S)); fs.renameSync(FILE + ".tmp", FILE); } catch (e) { A?.log?.warn?.({ err: String(e?.message || e) }, "الحارس: الحفظ"); }
   }, 400);
   saveT.unref?.();
@@ -66,6 +66,8 @@ export function initGuard(api) {
   if (!api.noTimers) { const t = setInterval(() => sweep().catch(e => A.log?.warn?.({ err: String(e?.message || e) }, "الحارس: المتابعة")), 5 * 60000); t.unref?.(); }
   return S;
 }
+let writer = () => false;                                                  // (3.8.0) الأسئلة لكاتب الرسالة؟ الافتراضي لا: كلها لأنس (umode.js)
+export const setAskWriter = fn => { writer = fn; };
 export const gstat = (k, n = 1) => stat(k, n);
 export const guardOn = () => !!A && S.on && String(process.env.GUARD || "on").toLowerCase() !== "off" && !inCompare();
 export const _guard = { get state() { return S; }, get log() { return LOG; }, reset() { S = { on: true, pend: {}, undo: {}, stats: {}, night: null, shadow: [], perm: null, rmode: "" }; LOG = []; } };
@@ -476,7 +478,7 @@ function buildSnap(ids, b, td, pl) {
     planIds: (pl.items || []).map(i => i.id),
     planMine: (pl.items || []).filter(i => ids.includes(i.doctorId)).map(clone),
     docs: Object.fromEntries(ids.map(id => [id, clone(rawDoc(b, id))])),
-    vacs: (b.vacations || []).filter(v => ids.includes(v.doctorId)).map(clone) };
+    away: (b?.awayDays || []).filter(x => ids.includes(x.doctorId)).map(x => ({ ...x })), vacs: (b.vacations || []).filter(v => ids.includes(v.doctorId)).map(clone) };
 }
 export function snapshot(ids) { return buildSnap(ids, A.getBoard(), A.getToday(), A.getPlan()); }
 /**
@@ -527,6 +529,7 @@ async function applySnap(snap, ids, mode = "undo") {
     for (const p of next.departments || []) for (let i = 0; i < (p.doctors || []).length; i++) { const d = p.doctors[i], was = snap.docs?.[d.id]; if (ids.includes(d.id) && was && J(d) !== J(was)) { p.doctors[i] = was; ch = true; } }
     const mine = (next.vacations || []).filter(v => ids.includes(v.doctorId)), want = (snap.vacs || []).filter(v => ids.includes(v.doctorId));
     if (J(mine) !== J(want)) { next.vacations = (next.vacations || []).filter(v => !ids.includes(v.doctorId)).concat(want); ch = true; }
+    if (snap.away) { const K = L => J((L || []).filter(x => ids.includes(x.doctorId) && x.date >= t.iso)); if (K(next.awayDays) !== K(snap.away)) { next.awayDays = (next.awayDays || []).filter(x => !ids.includes(x.doctorId)).concat(snap.away.filter(x => ids.includes(x.doctorId))); ch = true; } }   // (3.8.0) «يوم في فرع ثاني» يرجع مع التراجع
     if (!ch) return;
     next.log = [{ at: Date.now(), by: mode === "undo" ? "البوت (تراجع)" : "البوت (تصحيح)", what: mode === "undo" ? `تراجع عن تغيير ${names.join("، ")}` : `رجّعت تغيير ${names.join("، ")} (ما يخصه التصحيح)` }, ...(cur.log || [])].slice(0, 60);
     next.updatedAt = Date.now(); next.updatedBy = "البوت";
@@ -555,7 +558,15 @@ const COR_ANY = /(?:^|\s)(غلط|غلطان|غلطت|خطا|مو كذا|مش ك�
 const NEG_G = /(?:^|\s)(?:مو|مش|موب|مب|ماهو|مهو|ما هو|ليس)\s+((?:\S+\s+){0,3}\S+)/g;
 // «لا» لحالها بعد «↩️ غلط؟» = «لا، مو غلط» — و«لا خلاص / لا عادي / لا تنسى…» كلام عادي مو تصحيح
 const NOT_COR = /^(?:لا+|لاء)(?:\s+(?:خلاص|عادي|تمام|مشكله|مشكل|باس|شكرا|يهمك|تنس\S*|صح|صحيح|زين|حلو|كويس|مضبوط|ولا شي|شي|يعطيك\S*)(?:\s.*)?)?[\s،,.!]*$/;
-const GEN_NEG = /(?:^|\s)(?:مو|مش|موب|مب|ماهو|مهو|ليس)\s+\S/;                       // «بعد بكرة مو بكرة» / «8 مش 9» — تنحسب تصحيح بس لو سحب تقرير التغيير نفسه
+// (3.8.0) كلام عادي بعد التقرير ما يرجّع التغيير: «مو غلط» / «ما فيه غلط» / «لا تتراجع» / «لا ما عليك» / «لا كذا تمام»
+const POLITE = /(?:^|\s)(?:مو|مش|موب|مب|ماهو|مهو|ما\s*في|ما\s*فيه|مافي|مافيه|بدون|ليس|ولا)\s+(?:اي\s+)?(?:غلط|غلطان|غلطانه|غلطت|خطا|مشكله|مشكل|لازم|مهم|ضروري|شي)(?=\s|$)|(?:^|\s)(?:لا\s+تتراجع|لا\s+ترجع|لا\s+ترجعه|لا\s+ترجعها|ما\s+(?:ابي|ابغي|ابغا|ابيك|ودي)\s+(?:ا|ت)تراجع)(?=\s|$)/;
+const POLITE_NO = /^(?:لا+|لاء)\s+(?:ما\s+عليك|ما\s+عليه|كذا|كده|كدا|هيك|الله|بارك|مشكور|تسلم|حبيبي|ابد|ابدا|بس\s+(?:حبيت|كنت|ابي\s+اتاكد)|خليه|خله|خلها|خليها|انا|احنا|يا)(?:\s|$)/;
+// «لا أحد يدخل لدكتور فلان» / «لا يستقبل» / «لا تحولون له» = طلب جديد، مو تصحيح للي قبله
+const NEW_ORDER = /^(?:لا+|لاء)\s+(?:احد|حد|يوجد|(?:ي|ت)(?:دخل|ستقبل|حول|اخذ|رسل|حجز|عطي|داوم|جي)\S*)(?:\s|$)/;
+// فيه شي يتصحح؟ وقت أو يوم أو حالة أو كلمة خطأ صريحة — «لا» لحالها مع كلام عام ما تكفي
+const HAS_FIX = /\d|(?:^|\s)[وبل]?(?:اليوم|بكره|بكرا|بكري|غدا|باكر|امس|بعده|(?:ال)?(?:سبت|احد|اثنين|ثلاثاء|ثلاثا|ثلوث|اربعاء|اربعا|ربوع|خميس|جمعه)|الاسبوع|الصبح|الظهر|العصر|المغرب|الليل|صباح\S*|مساء\S*|اجازه|اجازته|اجازتها|موجود|موجوده|متواجد|متواجده|غايب|غايبه|وقف|فاضي|فاضيه|متاخر|متاخره|مواعيد|زحمه|دوام|دوامه|دوامها|ثابت|مؤقت|موقت|بديل|بديله|بديلها|فرع|يرجع|ترجع|يطلع|تطلع)(?=\s|$)/;
+const HARD_ERR = /(?:^|\s)(?:غلط|غلطان|غلطت|خطا|مو كذا|مو كدا|مو كده|مش كذا|مش كده|مش كدا|مو صح|مش صح|ماهو صح|مهو صح|موب صح|قصدي|اقصد|المقصود|صحح\S*|ما قلت|ماقلت|ليش (?:حطيت|سجلت|حفظت|غيرت|سويت))(?=\s|$)/;
+const GEN_NEG = /(?:^|\s)(?:مو|مش|موب|مب|ماهو|مهو|ليس)\s+(?:يوم\s+|في\s+|من\s+|الساعه\s+)?(?:\d|اليوم|بكره|بكرا|غدا|باكر|امس|(?:ال)?(?:سبت|احد|اثنين|ثلاثاء|ثلاثا|ثلوث|اربعاء|اربعا|ربوع|خميس|جمعه)|الصبح|الظهر|العصر|المغرب|الليل|ثابت|وقف|اجازه)/;                       // «بعد بكرة مو بكرة» / «8 مش 9» — تنحسب تصحيح بس لو سحب تقرير التغيير نفسه
 /**
  * هل كلام أنس تصحيح لتغيير انحفظ؟ (بالكود، مو بيد الذكاء)
  *  - سحب تقرير التغيير (فيه #رمز) وكتب كلمة تصحيح («لا…»، «غلط»، «قصدي…»، «مو فلان…»)
@@ -566,10 +577,19 @@ export function corrTarget({ text = "", quoted = "", lastBot = "", hasProposal =
   if (!A || !guardOn()) return null;
   const n = A.norm(text).trim();
   if (!n || /^تراجع/.test(n) || NOT_COR.test(n)) return null;
-  const qc = undoCodeIn(quoted);
+  const nf = A.norm(String(text).replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^\p{L}\p{N}\s:]/gu, " ").replace(/\s+/g, " ").trim();   // (3.8.0)
+  if (NEW_ORDER.test(nf) || (POLITE.test(nf) && !HARD_ERR.test(nf.replace(new RegExp(POLITE.source, "g"), " "))) || (POLITE_NO.test(nf) && !HAS_FIX.test(nf) && !HARD_ERR.test(nf))) return null;
+  const qc = undoCodeIn(quoted), CT = ctxOf(text), namesDoc = L => L.some(d => namedIn(d, CT));
   let code = "";
   if (qc) code = qc;
-  else if (!quoted && !hasProposal) { const lu = lastUndo(30 * 60e3); if (lu && String(lastBot || "").includes("#" + lu)) code = lu; }
+  else if (!quoted && !hasProposal) {
+    const lu = lastUndo(30 * 60e3); if (lu && String(lastBot || "").includes("#" + lu)) code = lu;
+    // (3.8.0) آخر تقرير من القروب، وأنس كان قبلها حافظ شي من الخاص: «لا بعد بكرة» = عن كلامه هو. ما نرجّع تغيير القروب إلا لو ذكر طبيبه
+    if (code.startsWith("R")) {
+      const mine = Object.entries(S.undo).filter(([k, v]) => k.startsWith("U") && !v.undone && Date.now() - v.at < 30 * 60e3).sort((a, b) => b[1].at - a[1].at)[0]?.[0], docsOf = c => A.docs().filter(d => S.undo[c].snap.ids.includes(d.id));
+      if (mine && !namesDoc(docsOf(code))) { if (!HAS_FIX.test(nf) && !namesDoc(docsOf(mine))) return null; code = mine; }
+    }
+  }
   const u = code && S.undo[code];
   if (!u || u.undone) return null;
   const left = u.snap.ids.filter(id => !(u.gone || []).includes(id)), L = A.docs().filter(d => left.includes(d.id));
@@ -577,8 +597,12 @@ export function corrTarget({ text = "", quoted = "", lastBot = "", hasProposal =
   const neg = [];
   for (const m of n.matchAll(NEG_G)) { const C = ctxOf(m[1].replace(/^(?:د|دكتور|دكتوره|الدكتور|الدكتوره)\.?\s+/, "")); for (const d of L) if (namedIn(d, C) && !neg.includes(d.id)) neg.push(d.id); }
   const isQ = /[؟?]\s*$/.test(String(text).trim()) && !COR_START.test(n) && !neg.length;   // سؤال («ليش حطيتها كذا؟») مو تصحيح
-  if (isQ || !(COR_START.test(n) || COR_ANY.test(n) || neg.length || (!!qc && GEN_NEG.test(n)))) return null;
+  if (isQ || !(COR_START.test(n) || COR_ANY.test(n) || neg.length || (!!qc && GEN_NEG.test(nf) && !/^و/.test(nf) && !/(^|\s)(بعد|كمان|برضو|ايضا)$/.test(nf)))) return null;
+  // (3.8.0) لازم فيه شي يتصحح: كلمة خطأ صريحة، أو اسم طبيب، أو وقت/يوم/حالة
+  if (!HARD_ERR.test(nf) && !neg.length && !HAS_FIX.test(nf) && !namesDoc(A.docs())) return null;
   const C = ctxOf(text), named = L.filter(d => namedIn(d, C)).map(d => d.id), only = [...new Set([...neg, ...named])];
+  // (3.8.0) «هند غير متواجدة» وبعدها «لا ريم» = الطبيب نفسه كان غلط: هند ترجع مثل ما كانت وما ينعاد عليها التغيير
+  if (!only.length && left.length === 1 && namesDoc(A.docs())) neg.push(left[0]);
   return { code, only: only.length ? only : left, all: !only.length, neg };
 }
 /** يبدأ التصحيح: ياخذ نسخة من «بعد التغيير» (عشان اللي ما يخصه التصحيح يرجع زي ما انحفظ) ثم يتراجع. يرجّع بيانات التصحيح أو null */
@@ -631,12 +655,13 @@ function stTxt(v) {
   if (v.kind === "busy") return `زحمة${v.count ? " (" + v.count + " انتظار)" : ""}`;
   return (ST_AR[v.kind] || v.kind) + (v.off ? " (خلص دوامه)" : "");
 }
+const backTxt = tp => { const b = tp?.back && A.docs().find(x => x.id === tp.back); return b ? ` (بديل د. ${A.shortName(b.name)} لين يرجع)` : ""; };
 function planTxt(i) {
-  if (i.kind === "set_schedule") { const x = i.sch || {}; return `${x.tmp ? "دوام مؤقت" : "دوام ثابت جديد"} ${x.week ? "(أسبوع كامل)" : shTxt(x.shifts)}${x.days?.length ? " — " + x.days.map(k => DAYN[k]).join("، ") : ""}${x.tmp?.until ? " لين " + dmy(x.tmp.until) : ""}`; }
+  if (i.kind === "set_schedule") { const x = i.sch || {}; return `${x.tmp ? "دوام مؤقت" : "دوام ثابت جديد"} ${x.week ? "(أسبوع كامل)" : shTxt(x.shifts)}${x.days?.length ? " — " + x.days.map(k => DAYN[k]).join("، ") : ""}${x.tmp?.until ? " لين " + dmy(x.tmp.until) : backTxt(x.tmp)}`; }
   const a = i.at_min ?? toMin(i.at_time), u = i.until_min ?? toMin(i.until_time);
   return `${PLAN_AR[i.kind] || i.kind}${a != null ? " من " + A.hm(a) : ""}${u != null ? " إلى " + A.hm(u) : ""}`;
 }
-const schedTxt = d => `${(d.workdays || []).map(i => DAYN[i]).join("، ") || "—"} · ${shTxt(d.shifts)}${(d.alts || []).length ? " · + أيام بدوام مختلف" : ""}${d.tmp ? " · مؤقت" + (d.tmp.until ? " لين " + dmy(d.tmp.until) : "") : ""}`;
+const schedTxt = d => `${(d.workdays || []).map(i => DAYN[i]).join("، ") || "—"} · ${shTxt(d.shifts)}${(d.alts || []).length ? " · + أيام بدوام مختلف" : ""}${d.tmp ? " · مؤقت" + (d.tmp.until ? " لين " + dmy(d.tmp.until) : backTxt(d.tmp)) : ""}`;
 /** سطور «المحفوظ الآن» لأطباء التغيير. R = { td, pl, b } قراءات طازجة من القاعدة (الناقص ينقرا من نسخة البوت الحيّة) */
 export function savedLines(ids, R = {}, evs = []) {
   const t = A.nowR(), td = R.td || A.getToday() || {}, items = (R.pl || A.getPlan() || {}).items || [], b = R.b || A.getBoard() || {};
@@ -649,14 +674,15 @@ export function savedLines(ids, R = {}, evs = []) {
     if (st[id]) L.push("اليوم: " + stTxt(st[id]));
     for (const i of items.filter(i => i.doctorId === id && i.date > t.iso).sort((x, y) => x.date.localeCompare(y.date)).slice(0, 3)) L.push(`${DAYN[wdOf(i.date)]} ${dmy(i.date)}: ${planTxt(i)}`);
     for (const v of (b.vacations || []).filter(v => v.doctorId === id && (!v.end || v.end >= t.iso)).slice(0, 2)) L.push(`إجازة ${dmy(v.start)} → ${v.end ? dmy(v.end) : "مفتوحة"}`);
-    if (perm || !L.length) L.push((L.length || perm ? "دوامه الثابت: " : "ما عليه حالة اليوم — على جدوله: ") + schedTxt(raw || d));
+    for (const x of (b.awayDays || []).filter(x => x.doctorId === id && x.date >= t.iso).slice(0, 2)) L.push(`${x.date === t.iso ? "اليوم" : DAYN[wdOf(x.date)] + " " + dmy(x.date)}: في فرع ${x.branch}`);
+    if (perm || !L.length) L.push((L.length || perm ? (raw?.tmp ? "دوامه الحين: " : "دوامه الثابت: ") : "ما عليه حالة اليوم — على جدوله: ") + schedTxt(raw || d));
     out.push(`• د. ${A.shortName((raw || d).name)} — ${L.join(" · ")}`);
   }
   return out;
 }
 /** قراءة طازجة من القاعدة للي نحتاجه بس (اليوم + الخطط دايم، والجدول لو التغيير يمسّه) */
 export async function readSaved(ids, evs = [], have = {}) {
-  const needB = Array.from(evs || []).some(e => ["vacation", "returns", "schedule_change", "info_change", "new_doctor"].includes(e.kind) || e.__week || e.__tmp);
+  const needB = Array.from(evs || []).some(e => ["vacation", "returns", "schedule_change", "info_change", "new_doctor"].includes(e.kind) || e.__week || e.__tmp || e.__branch || e.__unvac);
   const R = { ...have };
   try {
     if (!R.td) R.td = (await A.db.doc("board/bawadi_today").get()).data() || {};
@@ -675,7 +701,7 @@ const NONE_L = "❌ ولا شي — تجاهلوها", WRITE_L = "✍️ ولا 
  * الفحصين ما اتفقوا → ما انحفظ شي. نرسل لكاتب الرسالة بالخاص: رسالته + تصويت بالمعاني الممكنة.
  * opts: [{ label, evs }] · يرجّع "author" | "admin" | ""
  */
-export async function askAuthor({ m, text, quoted = "", by, why = "", opts = [], forceAdmin = false }) {
+export async function askAuthor({ m, text, quoted = "", by, why = "", opts = [], forceAdmin = false, part = false }) {
   const id = "G" + code3(), key = m?.key ? { remoteJid: m.key.remoteJid, id: m.key.id, participant: m.key.participant || "" } : null;
   const au = forceAdmin ? {} : await A.authorOf(m).catch(() => ({})), jid = au.jid || "";
   const uniq = []; for (const o of opts.filter(Boolean)) { const l = labelOf(o.label); if (!uniq.some(x => x.label === l)) uniq.push({ label: l, evs: clone(Array.from(o.evs || [])) }); }
@@ -688,7 +714,7 @@ export async function askAuthor({ m, text, quoted = "", by, why = "", opts = [],
     if (sent) { stat("ask_author"); return "author"; }
     S.pend[id].to = "admin"; S.pend[id].esc = Date.now(); save();
   }
-  await A.dmAdmin(`🤔 ${by}: «${one(text, 220)}»  #${id}\nما سجّلتها: ${why || "الفحصين ما اتفقوا"}.\nاختر من التصويت، أو اسحب الرسالة واكتب المقصود.`);
+  await A.dmAdmin(`🤔 ${by}: «${one(text, 220)}»  #${id}\n${part ? "حفظت الواضح منها، وباقي" : "ما سجّلتها"}: ${why || "الفحصين ما اتفقوا"}.\nاختر من التصويت، أو اسحب الرسالة واكتب المقصود.`);
   await A.askPollAdmin(`وش المقصود؟ #${id}`, labels, "gq", { id });
   stat("ask_admin");
   return "admin";
@@ -704,9 +730,28 @@ export async function onGuardVote(opt, c, { say }) {
   p.done = Date.now(); save();
   const r = await A.applyConfirmed(o.evs, { text: p.text, quoted: p.quoted, by: p.by + (p.to === "author" && !p.esc ? " (أكّدها بنفسه)" : " (تأكيد)"), key: p.key, note: p.to === "author" && !p.esc ? `🗳 ${p.by} أكّد قصده بنفسه` : "" }).catch(e => ({ ok: false, why: String(e?.message || e).slice(0, 140) }));
   stat(r.ok ? "confirmed" : "confirm_fail");
-  await say(r.ok ? "✅ تم — انحفظت في الجدول. شكراً 🌷" : `❌ ما انحفظت${r.why ? ": " + r.why : ""} — بحوّلها للمشرف.`);
+  await say(r.ok ? (p.to === "admin" ? "✅ تم، انحفظت." : "✅ تم — انحفظت في الجدول. شكراً 🌷") : `❌ ما انحفظت${r.why ? ": " + r.why : ""}${p.to === "admin" ? ". اكتب لي المقصود بجملة وحدة، أو عدّلها من صفحة الأطباء." : " — بحوّلها للمشرف."}`);
   if (!r.ok && p.to === "author") await A.dmAdmin(`❌ ${p.by}: «${one(p.text, 200)}»\nأكّد قصده («${o.label}») بس ما انحفظت${r.why ? ": " + r.why : ""}. عدّلها من صفحة الأطباء.`);
 }
+/**
+ * (3.8.0) أنس جاوب على سؤال مفتوح بالكتابة بدل الضغط: سحب السؤال (#رمزه)، أو ضغط «بكتب المقصود»، أو كتب رقم/اسم خيار وفيه سؤال واحد قريب.
+ * يرجّع { p, opt } (اختار خيار) أو { p, write: true } (كتب المقصود) أو null (الكلام مو عن السؤال)
+ */
+const NUMW = { "1": 1, "الاول": 1, "الاولي": 1, "2": 2, "الثاني": 2, "الثانيه": 2, "3": 3, "الثالث": 3, "الثالثه": 3, "4": 4, "الرابع": 4, "5": 5, "الخامس": 5, "6": 6 };
+export function pickAnswer(text, quoted = "") {
+  if (!A) return null;
+  const open = Object.values(S.pend).filter(p => !p.done && p.to === "admin" && !p.apoll && Date.now() - p.at < 36 * 3600e3).sort((a, b) => b.at - a.at);
+  const qid = (/#(G[A-Z0-9]{3})(?![A-Z0-9])/.exec(String(quoted)) || [])[1], n = fold(text);
+  const p = qid ? open.find(x => x.id === qid) : quoted ? null : open.find(x => x.wantText && Date.now() - x.wantText < 30 * 60e3) || (open.length && Date.now() - open[0].at < 30 * 60e3 && (open.length === 1 || Date.now() - open[1].at > 30 * 60e3) ? open[0] : null);
+  if (!p || !n) return null;
+  if (/^(تجاهل|تجاهلها|تجاهلوها|ولا شي|ولاشي|خلها|اتركها)$/.test(n)) return { p, opt: NONE_L };
+  const k = NUMW[n.replace(/^(الخيار|خيار|رقم)\s+/, "")]; if (k && p.opts[k - 1]) return { p, opt: p.opts[k - 1].label };
+  if (p.opts.length === 1 && /^(نعم|ايوه|ايوا|اي|ايه|صح|صحيح|تمام|اوكي|ok|طبق|طبقها)$/.test(n)) return { p, opt: p.opts[0].label };
+  const w = n.split(" ").filter(x => !STOPW.has(x)).map(deAl);                       // «معتوق» / «احمد التركيبات» = الخيار الوحيد اللي فيه كل كلمات الرد
+  if (w.length && w.length <= 4 && w.every(x => x.length >= 3)) { const c = p.opts.filter(o => { const L = fold(o.label).split(/[^\p{L}\p{N}]+/u).map(deAl); return w.every(x => L.includes(x)); }); if (c.length === 1 && p.opts.length > 1) return { p, opt: c[0].label }; }
+  return qid || p.wantText ? { p, write: true } : null;
+}
+export const closePend = id => { if (S.pend[id]) { S.pend[id].done = Date.now(); save(); } };
 /** رد نصي من كاتب رسالة عنده سؤال مفتوح → نعيد قراءة قصده (مع رسالته الأصلية) بنفس مسار القروب. true لو كانت له */
 export async function guardDm(m, jid, text, phone = "") {
   if (!A || !jid || !text) return false;
@@ -731,6 +776,12 @@ export async function sweep() {
     if (p.apoll) await A.askPollAdmin(p.apoll.question, p.apoll.labels, p.apoll.kind, p.apoll.pctx).catch(() => {});
     else await A.askPollAdmin(`وش المقصود؟ #${p.id}`, [...p.opts.map(o => o.label), WRITE_L, NONE_L], "gq", { id: p.id }).catch(() => {});
   }
+  // (3.8.0) سؤال لأنس بدون جواب من ساعة (من 8 الصبح): تذكير واحد بس، برسالة وحدة لكل الأسئلة — كان ينتهي بعد 12 ساعة وتضيع الرسالة
+  { const t = A.nowR(), old = Object.values(S.pend).filter(p => !p.done && p.to === "admin" && !p.rem && !p.apoll && Date.now() - p.at > 60 * 60e3);
+    if (old.length && t.m >= 480) {
+      for (const p of old) p.rem = Date.now(); save(); stat("reminded", old.length);
+      await A.dmAdmin([`⏰ باقي ${old.length === 1 ? "سؤال ما جاوبت عليه" : old.length + " أسئلة ما جاوبت عليها"} (ما انحفظت لين تجاوب):`, ...old.slice(0, 6).map(p => `• ${p.by}: «${one(p.text, 120)}» — ${p.why || "وش المقصود؟"}  #${p.id}`), "جاوب من التصويت، أو اسحب السؤال واكتب المقصود."].join("\n"));
+    } }
   await nightly().catch(e => A.log?.warn?.({ err: String(e?.message || e) }, "الحارس: مراجعة الليل"));
   await permDaily().catch(e => A.log?.warn?.({ err: String(e?.message || e) }, "الحارس: سطر الثابت"));
 }
@@ -850,6 +901,7 @@ export async function nightly(force = false) {
     if (guardOn() && sh.length) S.night.send = [`🔎 المراجع الثاني (مراقب بس — ما وقف شي) أمس ${DAYN[wdOf(yday)]} ${dmy(yday)}: راجع ${nAll} تغيير، وافق على ${ys.sh_ok || 0}، واعترض على ${sh.length}:`,
       ...sh.slice(-6).map((q, i) => `\n${i + 1}) ${q.by}: «${one(q.text, 130)}»\n   انحفظ: ${one(q.did, 120)}\n   رأيه: ${q.why || (q.v === "unsure" ? "مو متأكد" : "غلط")}${q.right ? " — الأقرب: " + one(q.right, 110) : ""}${q.code ? "  #" + q.code : ""}`), "\nلو واحد منها فعلاً غلط: اسحب تقريره واكتب «تراجع» أو اكتب الصح."].join("\n");
     save(); }
+  { const x = await A.extraNight?.(yday).catch(() => ""); if (x) { S.night.send = [S.night.send, x].filter(Boolean).join("\n\n"); save(); } }   // (3.8.0) ملخص القارئ الجديد
   if (!rows.length || !guardOn() || !strongReady() || reviewMode() === "off") return S.night;
   const issues = [];
   for (let i = 0; i < rows.length; i += 30) {
@@ -905,7 +957,7 @@ export function guardCmd(text) {
     const w = rm[1] || rm[2];
     if (/^(وقف|اوقف|طفي)$/.test(w)) { S.rmode = "off"; save(); return "⏸ وقفت المراجع الثاني — البوت على فحص الكود (قفل الاسم) بس."; }
     if (/^(مراقب|يراقب|مراقبه)$/.test(w)) { S.rmode = "shadow"; save(); return "👀 المراجع الثاني «مراقب بس»: يراجع بعد الحفظ ويسجّل رأيه، ما يوقف شي ولا يسأل أحد. ملخصه يوصلك 8 الصبح لو اعترض على شي."; }
-    S.rmode = "on"; save(); return "🔎 المراجع الثاني صار يراجع قبل الحفظ: لو ما اتفق ما ينحفظ شي وينسأل كاتب الرسالة. ترجّعه مراقب بـ «المراجع مراقب».";
+    S.rmode = "on"; save(); return `🔎 المراجع الثاني صار يراجع قبل الحفظ: لو ما اتفق ما ينحفظ شي و${writer() ? "ينسأل كاتب الرسالة" : "أسألك أنت"}. ترجّعه مراقب بـ «المراجع مراقب».`;
   }
   const m = CMD.exec(A.norm(text)); if (!m) return "";
   if (/^(وقف|اوقف|طفي)$/.test(m[1] || "")) { S.on = false; save(); return "⏸ وقفت الحارس — البوت رجع يشتغل مثل قبل (يسألك أنت). يرجع بـ «شغل الحارس»."; }

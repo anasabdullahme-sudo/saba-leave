@@ -100,7 +100,7 @@ export function onPlan(prev, cur) {
   } catch (e) { C.log.warn?.({ err: String(e?.message || e) }, "سجل التغييرات: الخطط"); }
 }
 export function planWhat(i) {
-  if (i.kind === "set_schedule" && i.sch) return `${i.sch.tmp ? "دوام مؤقت" : "دوام ثابت"} ${i.sch.days?.length ? daysTxt(i.sch.days) + " " : ""}${shTxt(i.sch.shifts)}${i.sch.tmp?.until ? " لين " + dmy(i.sch.tmp.until) : ""}`;
+  if (i.kind === "set_schedule" && i.sch) return `${i.sch.tmp ? "دوام مؤقت" : "دوام ثابت"} ${i.sch.days?.length ? daysTxt(i.sch.days) + " " : ""}${shTxt(i.sch.shifts)}${i.sch.tmp?.until ? " لين " + dmy(i.sch.tmp.until) : i.sch.tmp?.back ? " (بديل، لين يرجع الطبيب الغايب)" : ""}`;
   const a = i.at_min ?? null, u = i.until_min ?? null;
   return `${PLAN_AR[i.kind] || i.kind}${a != null ? " من " + hh(a) : i.at_time ? " من " + i.at_time : ""}${u != null ? " لين " + hh(u) : i.until_time ? " لين " + i.until_time : ""}`;
 }

@@ -47,13 +47,15 @@ function tmpDue(d, today) {
   if (tp.until) return today > tp.until;
   if (tp.back) {
     const x = C.docs().find(y => y.id === tp.back); if (!x) return true;          // الطبيب انشال
-    const vs = vacsOf(x).filter(v => !v.end || v.end >= (tp.from || today));
+    const vs = vacsOf(x).filter(v => !v.end || v.end >= (tp.from || today)).sort((a, b) => a.start.localeCompare(b.start));
     if (!vs.length) return true;                                                  // إجازته خلصت/انشالت
-    if (vs.some(v => !v.end)) return false;                                       // مفتوحة → ننتظر
-    return today > vs.map(v => v.end).sort().pop();
+    // (3.8.0) الإجازة اللي هو بديل فيها + تمديدها على طول — إجازة ثانية بعد شهر ما تخلي البديل يكمل
+    let end = vs[0].end; for (const v of vs.slice(1)) if (end && v.start <= C.isoPlus(end, 1)) end = !v.end ? "" : v.end > end ? v.end : end;
+    return end ? today > end : false;                                             // مفتوحة → ننتظر
   }
   return false;
 }
+export const _shifts = { tmpDue: (...a) => tmpDue(...a) };                   // للاختبار
 async function revert(d) {
   let done = null;
   await C.db.runTransaction(async tx => {

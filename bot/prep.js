@@ -138,7 +138,8 @@ function fitRange(d, wd, a, b) {
   for (const f of a) for (const t0 of b) for (const t of [t0, t0 + 1440]) {
     const dur = t - f; if (dur < 60 || dur > 16 * 60) continue;
     const ov = sh.reduce((n, [s, e]) => n + Math.max(0, Math.min(e, t) - Math.max(s, f)), 0);
-    const sc = ov * 10 - (t >= 1440 && !sh.some(([, e]) => e > 1440) ? 500 : 0) - Math.min(...sh.map(([s]) => Math.abs(s - f)), 0);
+    // (3.8.0) اللي برا دوامه ينقص من النتيجة: «من ٥ إلى ٩» لطبيب مسائي = ٥م–٩م (كانت تطلع ٥ الفجر–٩ بالليل لأنها «تغطي» كل دوامه)
+    const sc = ov * 10 - (dur - ov) * 6 - (t >= 1440 && !sh.some(([, e]) => e > 1440) ? 500 : 0) - (f < 420 && !sh.some(([s]) => s < 420) ? 3000 : 0);
     if (!best || sc > best.sc) best = { f, t, sc };
   }
   return best;

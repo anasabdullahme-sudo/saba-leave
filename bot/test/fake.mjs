@@ -40,3 +40,8 @@ export function fakeSock() {
 }
 export const quietLog = { info() {}, warn() {}, error() {}, debug() {}, child() { return quietLog; } };
 export const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
+/** يثبّت ساعة الاختبار على وقت محدد (الساعة تمشي عادي من عنده) — نتيجة الاختبار ما تتغيّر حسب وقت تشغيله */
+export function fixClock(isoTime) {
+  const Real = globalThis.Date, off = Real.parse(isoTime) - Real.now();
+  globalThis.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + off); } static now() { return Real.now() + off; } };
+}

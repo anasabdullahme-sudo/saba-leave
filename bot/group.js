@@ -6,16 +6,20 @@ import { initBrain, handle as brainHandle, noteOut, bootFixes, setAssist } from 
 import { initShifts } from "./shifts.js";
 import { initPrep, prepApplied, prepList, scanHours } from "./prep.js";
 import { can } from "./perms.js";
-import { altsOf, shiftsFor as shFor, setAlts, putDays, planOf, weekSch, startOf, weekTxt, weekMap, shTxt } from "./week.js";
+import { altsOf, shiftsFor as shFor, setAlts, putDays, planOf, weekSch, startOf, weekTxt, weekMap, shTxt, sameShifts } from "./week.js";
 import { ai, aiReady, aiStats } from "./ai.js";
 import { initMenu, sendMenu, MENU_RE } from "./menu.js";
 import { readStats } from "./store.js";
 import { nowMs } from "./clock.js";
-import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid, deniesVacation } from "./rules.js";
+import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid, deniesVacation, saidYesRemove, saidKeep } from "./rules.js";
 import { sendPoll, onPoll, setPollCc } from "./polls.js";
 import { lessonsBlock, addFix, initLessons } from "./lessons.js";
 import { aiStrong, strongReady } from "./ai.js";
-import { initGuard, guardOn, gstat, gateEvents, review, isRisky, snapshot, snapshotFresh, saveUndo, undo as guardUndo, undoCodeIn, lastUndo, readSaved, askAuthor, onGuardVote, arbiter, choose, pollPre, pollCc, logMsg, guardCmd, reviewMode, shadowReview, dayWordHit } from "./guard.js";   // (3.7.0) الحارس · (3.7.1) المراجع «مراقب بس»
+import { initGuard, guardOn, gstat, gateEvents, review, isRisky, snapshot, snapshotFresh, saveUndo, undo as guardUndo, undoCodeIn, lastUndo, readSaved, askAuthor, onGuardVote, arbiter, choose, pollPre, pollCc, logMsg, guardCmd, reviewMode, shadowReview, dayWordHit, pickAnswer, closePend, setAskWriter } from "./guard.js";   // (3.7.0) الحارس · (3.7.1) المراجع «مراقب بس»
+
+import { initUmode, uMode, uCmd, readNew, noteShadow, judge as judgeNew, askWriter } from "./umode.js";       // (3.8.0) القارئ الجديد
+import { sigOf, world } from "./understand.js";
+import { resolve as whoIs } from "./who.js";
 
 const GROUP_NAME = process.env.GROUP_NAME || "For information saba 1";
 // (3.7.0) الحارس شغال لهالتطبيق؟ (مو لزر الطبيب، ولا قائمة أنس، ولا خطة محفوظة ينطبق يومها — هذي مؤكدة أصلاً)
@@ -90,10 +94,12 @@ export function initGroup(opts) {
   admins = String(opts.admin || "").split(/[,\s]+/).map(p => latin(p).replace(/\D/g, "").replace(/^(00)?966/, "").replace(/^0/, "")).filter(p => /^5\d{8}$/.test(p));
   majed = latin(String(opts.majed || "")).replace(/\D/g, "").replace(/^(00)?966/, "").replace(/^0/, "");   // ماجد: نسأله بس عن رسايله اللي ما فهمناها
   try { initLessons({ log }); } catch (e) { log.warn({ err: String(e?.message || e) }, "الدروس"); }                 // (3.5.0) قواعد أنس وتصحيحاته
+  initUmode({ log, models, nowR, norm, dm: t => dmAdmin(t) });                    // (3.8.0) القارئ الجديد: مراقب / شغال / موقّف
+  setAskWriter(askWriter);
   initChangelog({ log, docs: () => docs(), shortName });                       // (3.4.0) سجل التغييرات (أسبوعين)
   // (3.7.0) الحارس: فحصين قبل أي حفظ + السؤال لكاتب الرسالة + تقرير مقري من الجدول + تراجع
   initGuard({ log, db, docs, shortName, norm, hm, nowR, isoPlus, getBoard: () => board, getToday: () => today, getPlan: () => planCur, matchDoctor, dmAdmin, askPollAdmin: askPoll,
-    sendText: (jid, text) => getSock().sendMessage(jid, { text }).then(() => true), sendPollTo: (jid, q, o, kind, c) => sendPoll(jid, q, o, kind, c), authorOf, applyConfirmed, reprocess });
+    sendText: (jid, text) => getSock().sendMessage(jid, { text }).then(() => true), sendPollTo: (jid, q, o, kind, c) => sendPoll(jid, q, o, kind, c), authorOf, applyConfirmed, reprocess, extraNight: day => judgeNew(day) });
   onPoll("gq", onGuardVote); setPollCc(pollCc, pollPre);
   db.doc("board/bawadi").onSnapshot(d => {
     const prevB = board;
@@ -557,26 +563,33 @@ function fitMin(m, d, wd) {
 const PLAN_KINDS = ["starts_at", "absent_today", "late", "leaves_at", "appointments_only", "stop", "present"];
 // الأحداث المجدولة ليومها (اليوم أو اللي فات) → تتطبّق على حالات اليوم وتنشال من الخطة
 async function applyPlans() {
-  const t = nowR(), ref = db.doc("board/bawadi_plan");
+  const t = nowR(), ref = db.doc("board/bawadi_plan"); let pending = [];
   try {
     const due = await db.runTransaction(async tx => {
       const items = (await tx.get(ref)).data()?.items || [];
       const now = items.filter(i => i.date <= t.iso), keep = items.filter(i => i.date > t.iso);
       if (!now.length) return [];
       tx.set(ref, { items: keep, at: Date.now() });
-      return now.filter(i => i.date === t.iso);                                     // اللي فات يومه ينشال بس
+      return now.filter(i => i.date === t.iso || (i.kind === "set_schedule" && !(i.sch?.tmp?.until && i.sch.tmp.until < t.iso)));   // اللي فات يومه ينشال بس · (3.8.0) الدوام الجديد/المؤقت يتطبّق ولو البوت كان طافي يومها
     });
     // (3.0.0) الشيل المجدول ما ينفذ لحاله أبداً — يسأل أنس باستطلاع وقتها (أمينة الحلواني انشالت بالغلط)
     for (const i of due.filter(i => i.kind === "remove_doctor")) { const d = docs().find(x => x.id === i.doctorId); if (d) await askPoll(`👋 اليوم موعد شيل د. ${shortName(d.name)} من الجدول نهائياً (اتفقنا عليه قبل). أشيله الحين؟`, ["✅ نعم، شيله نهائياً", "❌ لا، خله في الجدول"], "rm_doctor", { id: d.id }); }
+    pending = due;
     const sets = due.filter(i => i.kind === "set_schedule").map(i => ({ d: docs().find(x => x.id === i.doctorId), sch: i.sch })).filter(x => x.d && x.sch);
     if (sets.length) await updateSchedules(sets, { by: "القروب (مجدول)" });
+    pending = pending.filter(i => i.kind !== "set_schedule" && i.kind !== "remove_doctor");
     for (const i of due.filter(i => i.kind !== "remove_doctor" && i.kind !== "set_schedule")) {
       const ex = i.at_min != null || i.until_min != null;          // (2.10.0) أوقات محسوبة جاهزة من الخاص (مع الدوام اللي يعدّي نص الليل)
       await apply([{ kind: i.kind, doctor_id: i.doctorId, name: "", ...(ex ? { at_min: i.at_min ?? null, until_min: i.until_min ?? null } : { at_time: i.at_time, until_time: i.until_time }), delay_minutes: i.delay_minutes }], { text: "", by: (i.by || "القروب") + " (مجدول)", planned: true, exact: ex, confirmed: true });
+      pending = pending.filter(x => x !== i);
     }
     if (due.length) log.info({ n: due.length }, "طبّقنا أحداث اليوم المجدولة");
     await midnightReport(t, due).catch(e => log.warn({ err: String(e?.message || e) }, "رسالة الساعة 12"));
-  } catch (e) { log.warn({ err: String(e?.message || e) }, "الأحداث المجدولة"); await dmAdmin(`⚠️ الساعة 12: ما قدرت أطبّق المحفوظ لليوم — ${String(e?.message || e).slice(0, 120)}`).catch(() => {}); }
+  } catch (e) { log.warn({ err: String(e?.message || e) }, "الأحداث المجدولة");
+    // (3.8.0) كانت تنحذف من الخطة قبل ما تتطبّق، ولو صار خطأ تضيع → نرجّع اللي ما تطبّق ونحاول بعد دقيقة (3 مرات)
+    if (pending.length) await ref.set({ items: FieldValue.arrayUnion(...pending), at: Date.now() }, { merge: true }).catch(() => {});
+    if (++planTries < 3) { plansDay = ""; return; }
+    await dmAdmin(`⚠️ الساعة 12: ما قدرت أطبّق المحفوظ لليوم بعد 3 محاولات — ${String(e?.message || e).slice(0, 120)}`).catch(() => {}); }
 }
 // (3.4.0) الساعة 12 بالليل: وش تطبّق اليوم (المحفوظ من القروب/الخاص) + اللي يبدأ أو يخلص اليوم لحاله — رسالة وحدة لأنس
 async function midnightReport(t, due) {
@@ -615,9 +628,10 @@ async function midnightReport(t, due) {
   if (bad.length) parts.push(`⚠️ ما زبط:\n${bad.join("\n")}`);
   await dmAdmin(parts.join("\n\n"));
 }
-let plansDay = "";
+let plansDay = "", planTries = 0, planTryDay = "";
 async function resetExpired() {
-  const tt = nowR(); if (plansDay !== tt.iso) { plansDay = tt.iso; await applyPlans(); }
+  const tt = nowR(); if (planTryDay !== tt.iso) { planTryDay = tt.iso; planTries = 0; }
+  if (plansDay !== tt.iso) { plansDay = tt.iso; await applyPlans(); }
   if (!today) return;
   const t = nowR(), now = Date.now();
   if (today.date === t.iso && !Object.values(today.st || {}).some(v => (v.exp && v.exp <= now) || fixable(today, v))) return;
@@ -631,9 +645,10 @@ async function resetExpired() {
   } catch (e) { log.warn({ err: String(e?.message || e) }, "تصفير الحالات"); }
 }
 
+const srcOf = ctx => String(ctx?.src || ctx?.text || "");                        // الرسالة الأصلية (القارئ الجديد يطبّق بدون ما يرجع يقرا النص)
 async function apply(evs, ctx) {
   const t = nowR(), applied = [];
-  const inbox = [], vacs = [], upd = [], newDocs = [], plans = [], backs = [], leavers = [], heres = [], asks = [], hourAsks = [], durAsks = [], whoAsks = [];
+  const inbox = [], vacs = [], upd = [], newDocs = [], plans = [], backs = [], leavers = [], heres = [], aways = [], unvacs = [], asks = [], hourAsks = [], durAsks = [], whoAsks = [];
   await db.runTransaction(async tx => {
     const ref = db.doc("board/bawadi_today");
     const cur = fresh((await tx.get(ref)).data(), t.iso);
@@ -641,15 +656,16 @@ async function apply(evs, ctx) {
       let d = (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
       if ((e.kind === "new_doctor" || e.kind === "schedule_change") && d && e.name && !sameName(e.name, d)) d = strictFind(e.name);  // ما نعدّل دوام طبيب ثاني بالغلط
       // (3.0.0) اسم ما تطابق مع طبيب واحد بالضبط، بس فيه أطباء بنفس الاسم الأول (اشرف السنجيدي / اشرف الامير) → استطلاع مين، مو «طبيب جديد»
-      if (!d && e.name) { const c = nameCandidates(e.name, docs(), norm); if (c.length) { if (!whoAsks.some(w => w.e === e)) whoAsks.push({ e, cands: c.slice(0, 10) }); continue; } }
+      if (!d && e.name && !e.__new) { const c = nameCandidates(e.name, docs(), norm); if (c.length) { if (!whoAsks.some(w => w.e === e)) whoAsks.push({ e, cands: c.slice(0, 10) }); continue; } }
       // (2.9.13) «دوام اليوم» بدون ولا وقت → ما نطبقه (كان يمسح «موجود» ويحط حالة فاضية)
       if (d && e.kind === "starts_at" && e.at_min == null && !String(e.at_time || "").trim() && !String(e.until_time || "").trim()) { (ctx.rep ||= []).push(`🤔 د. ${shortName(d.name)} — «دوام اليوم» بدون وقت: ما طبّقته`); continue; }
       if (e.__tmp && d) {                                                          // (2.21.1) دوام مؤقت لفترة (من… لين…) ويرجع لحاله بعدها
-        const x = e.__tmp, sch = { days: [], shifts: x.shifts, tmp: { from: x.from, until: x.until, back: "" } };
+        const x = e.__tmp, sch = { days: x.days || [], shifts: x.shifts, ...(x.alts?.length ? { alts: x.alts } : {}), tmp: { from: x.from, until: x.until || "", back: x.back || "" } };
         const dd = iso => `${DAYN[new Date(iso + "T12:00:00Z").getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
         if (x.from > t.iso) { plans.push({ id: uid(), date: x.from, doctorId: d.id, kind: "set_schedule", sch, by: ctx.by }); applied.push("planned"); }
         else { upd.push({ d, sch }); applied.push("schedule_change"); }
-        (ctx.rep ||= []).push(`${x.from > t.iso ? "🗓" : "✏️"} د. ${shortName(d.name)} — دوام مؤقت ${shTxt(x.shifts)} من ${dd(x.from)} لين ${dd(x.until)}، وبعدها يرجع لدوامه\n   الموقع: ${x.from > t.iso ? "يتعدّل يومها ويرجع لحاله" : "انعدّل ويرجع لحاله"}`);
+        const ab = e.__cover && docs().find(y => y.id === e.__cover);              // (3.8.0) بديل طبيب غايب: ياخذ دوامه لين يرجع
+        (ctx.rep ||= []).push(`${x.from > t.iso ? "🗓" : "✏️"} د. ${shortName(d.name)} — ${ab ? `بديل د. ${shortName(ab.name)}` : "دوام مؤقت"} ${shTxt(x.shifts)} من ${dd(x.from)} ${x.until ? "لين " + dd(x.until) : `لين يرجع د. ${shortName(ab?.name || docs().find(y => y.id === x.back)?.name || "")}`}، وبعدها يرجع لدوامه\n   الموقع: ${x.from > t.iso ? "يتعدّل يومها ويرجع لحاله" : "انعدّل ويرجع لحاله"}`);
         continue;
       }
       if (e.__week && d) {                                                         // (2.21.0) أسبوع كامل بأوقات مختلفة — واضح، ما يحتاج خيارات
@@ -660,10 +676,16 @@ async function apply(evs, ctx) {
         } else { upd.push({ d, sch }); applied.push("schedule_change"); (ctx.rep ||= []).push(`✏️ د. ${shortName(d.name)} — دوام ثابت:\n   ${weekTxt(sch)}\n   الموقع: انعدّل في الجدول`); }
         continue;
       }
+      if (e.__branch && d) {                                                       // (3.8.0) يوم في فرع ثاني → «في فرع X» بالجدول (كان ينحط ✅ وما ينحفظ شي)
+        const on = /^\d{4}-\d{2}-\d{2}$/.test(e.date || "") ? e.date : t.iso; if (on < t.iso) continue;
+        aways.push({ d, date: on, branch: e.__branch }); applied.push("away");
+        (ctx.rep ||= []).push(`📍 د. ${shortName(d.name)} — ${on === t.iso ? "اليوم" : DAYN[new Date(on + "T12:00:00Z").getUTCDay()] + " " + on.slice(8, 10) + "/" + on.slice(5, 7)} في فرع ${e.__branch}\n   الموقع: يطلع «في فرع ${e.__branch}» ذاك اليوم`); continue;
+      }
+      if (e.__unvac && d) { unvacs.push({ d, start: e.__vac || "" }); applied.push("vacation_end"); (ctx.rep ||= []).push(`🔙 د. ${shortName(d.name)} — مو في إجازة: ألغيت إجازته\n   الموقع: يطلع على دوامه العادي`); continue; }
       // تغيير دوام (ثابت، أو ليوم ثاني) → ما نطبّق لحالنا: نرسل للمسؤول خيارات ويختار
       if (d && !ctx.confirmed && !ctx.fix && !ctx.planned && admins.length && needsConfirm(e, ctx.text, t)) {
         e.__asked = true; if (!asks.some(a => a.d.id === d.id)) asks.push({ d, e: { ...e } });
-        applied.push("asked"); (ctx.rep ||= []).push(GUARD(ctx) ? `🤔 د. ${shortName(d.name)} — تغيير دوام له أكثر من معنى: يتحدد من نص الرسالة، وإلا ينسأل كاتبها` : `🤔 د. ${shortName(d.name)} — تغيير دوام: أرسلت لك خيارات تختار منها قبل ما أطبّق`); continue;
+        applied.push("asked"); (ctx.rep ||= []).push(GUARD(ctx) ? `🤔 د. ${shortName(d.name)} — تغيير دوام له أكثر من معنى: يتحدد من نص الرسالة، وإلا ينسأل ${askWriter() ? "كاتبها" : "أنس"}` : `🤔 د. ${shortName(d.name)} — تغيير دوام: أرسلت لك خيارات تختار منها قبل ما أطبّق`); continue;
       }
       if (d && ["starts_at", "present", "leaves_at"].includes(e.kind) && EVERY.test(norm(ctx.text)) && everyDays(ctx.text).length) {
         const sc0 = schedOf(ctx.text);
@@ -687,7 +709,7 @@ async function apply(evs, ctx) {
       const evDate = /^\d{4}-\d{2}-\d{2}$/.test(e.date || "") ? e.date : PLAN_KINDS.includes(e.kind) ? (() => { const fd = ctx.fixText != null ? fixDay(ctx.fixText) : null; return fd === "TODAY" ? "" : fd || textDay(ctx.text) || ""; })() : "";
       if (evDate && evDate > t.iso && PLAN_KINDS.includes(e.kind) && d && ctx.fix) { delete cur.st?.[d.id]; cur.events = (cur.events || []).filter(x => !(x.doctorId === d.id && x.kind === e.kind)); }   // تصحيح: كان مطبّق اليوم بالغلط → نشيله من اليوم
       if (evDate && evDate > t.iso && PLAN_KINDS.includes(e.kind) && d) {
-        if (evDate <= isoPlus(t.iso, 14)) {
+        if (evDate <= isoPlus(t.iso, e.__v2 ? 60 : 14)) {
           plans.push({ id: uid(), date: evDate, doctorId: d.id, kind: e.kind, at_time: e.at_time || "", until_time: e.until_time || "", delay_minutes: e.delay_minutes || 0, by: ctx.by, ...((ctx.exact || e.__exact) && (e.at_min != null || e.until_min != null) ? { at_min: e.at_min ?? null, until_min: e.until_min ?? null } : {}) }); applied.push("planned");
           // تنبيه للموظفين الحين: «🗓 بكرة: دوامه من 2م إلى 7م»
           const dl = evDate === isoPlus(t.iso, 1) ? "بكرة" : DAYN[new Date(evDate + "T12:00:00Z").getUTCDay()] + " " + evDate.slice(8, 10) + "/" + evDate.slice(5, 7);
@@ -713,7 +735,7 @@ async function apply(evs, ctx) {
       // بيروح من الفرع: ما نحذف لحالنا — نسأل المسؤول
       if ((e.kind === "leaves_branch" || (e.kind === "moved" && d)) && d) { leavers.push({ d, e }); applied.push("leaves_branch"); (ctx.rep ||= []).push(`👋 د. ${shortName(d.name)} — بيروح من الفرع: أرسلت لك تأكد قبل ما أشيله`); continue; }
       if (e.kind === "new_doctor" || e.kind === "schedule_change") {      // دوام ثابت: موجود → نعدّله، مو موجود → نسأل المسؤول
-        for (const k of ["from_time", "to_time"]) if (e[k] && !timeInText(e[k], ctx.text)) e[k] = "";   // وقت مو مكتوب → ما نستخدمه
+        if (!e.__v2) for (const k of ["from_time", "to_time"]) if (e[k] && !timeInText(e[k], ctx.text)) e[k] = "";   // وقت مو مكتوب → ما نستخدمه
         // «من يوم الأحد» = بداية التغيير، مو أيام الدوام → نشيلها قبل ما نقرا الأيام
         const tDays = norm(ctx.text).replace(/(^|\s)(من|ابتداء من|اعتبارا من|بدايه من|يباشر|سيباشر|مباشره)\s+(يوم\s+)?(ال)?(سبت|احد|اثنين|ثلاثاء|اربعاء|خميس)\S*/g, " ");
         const sc = /دوام|يداوم/.test(norm(ctx.text)) ? schedOf(tDays) : { days: [], from: null, to: null };   // «يباشر السبت» مو أيام دوام
@@ -763,9 +785,10 @@ async function apply(evs, ctx) {
       }
       // «موجود / يطلع / مداوم لين 7» (اليوم أو بكرة، قبل دوامه أو وهو فيه): البداية دايماً من الجدول، بس النهاية تتغيّر
       if (d && (["present", "leaves_at"].includes(e.kind) || (e.kind === "starts_at" && atMin == null))) {
-        const raw = e.kind === "leaves_at" ? (toMin(e.at_time) ?? toMin(e.until_time)) : toMin(e.until_time), sh0 = shiftsOn(d, t.wd)[0];
+        const x2 = e.__v2 && (e.at_min != null || e.until_min != null);              // (3.8.0) الوقت محسوب جاهز («12 بالليل» ما ترجع تنقرا الظهر)
+        const raw = x2 ? (e.kind === "leaves_at" ? e.at_min ?? e.until_min : e.until_min) : e.kind === "leaves_at" ? (toMin(e.at_time) ?? toMin(e.until_time)) : toMin(e.until_time), sh0 = shiftsOn(d, t.wd)[0];
         if (raw != null && sh0) {
-          let u = fitMin(raw, d, t.wd); if (u <= sh0.s && u + 1440 - sh0.s < 720) u += 1440;   // دوام يعدّي نص الليل
+          let u = x2 ? raw : fitMin(raw, d, t.wd); if (u <= sh0.s && u + 1440 - sh0.s < 720) u += 1440;   // دوام يعدّي نص الليل
           e.kind = "starts_at"; atMin = sh0.s; untilMin = u; e.__conv = true;
         }
       }
@@ -800,6 +823,7 @@ async function apply(evs, ctx) {
       else if (e.kind === "starts_at") { const ap = cur.scheduled.find(x => x.key === key && x.kind === "appt"); cur.st[key] = { kind: "starts", from: atMin, until: untilMin, at, by: ctx.by, ...(ap ? { apptFrom: ap.min } : {}) };
         if (untilMin != null && untilMin > t.m && untilMin < 1440) { cur.scheduled = cur.scheduled.filter(x => !(x.key === key && x.kind === "off")); cur.scheduled.push({ id: uid(), min: untilMin, key, kind: "off", name, dep, by: ctx.by }); }   // بعد نهايته: «غير متواجد»
         info = atMin != null ? `اليوم من ${hm(atMin)}${untilMin != null ? " إلى " + hm(untilMin) : ""}` : "";
+        { const ab = e.__cover && docs().find(y => y.id === e.__cover); if (ab && info) info += ` (بديل د. ${shortName(ab.name)})`; }
         // (2.19.0) «د أكرامي من 12 لين 8» بدون اليوم/ثابت/مدة → انطبق على اليوم، ونسأل أنس لمدة كم (اليوم بس / بكرة / ثابت / مدة)
         if (d && !e.__conv && atMin != null && untilMin != null && !ctx.confirmed && !ctx.fix && !ctx.planned && !ctx.admin && !ctx.exact && !e.__exact && admins.length && !noDurAsk(ctx.text) && !durAsks.some(x => x.d.id === d.id)) durAsks.push({ d, from: atMin % 1440, until: untilMin % 1440 }); }
       else if (e.kind === "present") {
@@ -834,19 +858,34 @@ async function apply(evs, ctx) {
     for (const { d, e } of vacs) {
       // نفس الإجازة مسجّلة (من الموارد البشرية أو رسالة قبل)؟ ما نكررها — بس نمدّد النهاية لو أطول
       const same = (next.vacations ||= []).find(v => v.doctorId === d.id && v.start && e.start_date && (dd(v.start, e.start_date) <= 3 || (v.start <= e.start_date && (!v.end || v.end >= e.start_date))));
-      if (same) { if (e.end_date && same.end && e.end_date > same.end) same.end = e.end_date; continue; }
+      if (same) {
+        if (e.__set) same.end = e.end_date || "";                                    // (3.8.0) نهاية مؤكدة (كانت مفتوحة، أو أنس وافق يقصّرها)
+        else if (e.end_date && (!same.end || e.end_date > same.end)) same.end = e.end_date;   // تمديد، أو كانت مفتوحة وانعرفت نهايتها
+        if (e.__v2 && e.start_date < same.start && e.start_date >= t.iso) same.start = e.start_date;
+        continue;
+      }
       next.vacations.push({ id: uid(), doctorId: d.id, code: d.code || "", name: d.name, start: e.start_date, end: e.end_date || "", type: "إجازة" });
     }
     next.log = [{ at: Date.now(), by: `البوت (${ctx.by})`, what: `إجازة ${vacs.map(v => "د. " + shortName(v.d.name)).join("، ")} من القروب` }, ...(cur.log || [])].slice(0, 60);
     next.updatedAt = Date.now(); next.updatedBy = "البوت";
     tx.set(prev, { ...cur, savedAt: Date.now(), replacedBy: "إجازة من القروب" }); tx.set(ref, next);
   });
+  if (aways.length) await db.runTransaction(async tx => {
+    const ref = db.doc("board/bawadi"), prev = db.doc("board/bawadi_prev"), cur = (await tx.get(ref)).data(); if (!cur) return;
+    const next = structuredClone(cur);
+    next.awayDays = (next.awayDays || []).filter(x => x.date >= t.iso && !aways.some(a => a.d.id === x.doctorId && a.date === x.date));
+    for (const a of aways) next.awayDays.push({ doctorId: a.d.id, date: a.date, branch: a.branch, by: `البوت (${ctx.by})` });
+    next.log = [{ at: Date.now(), by: `البوت (${ctx.by})`, what: `في فرع ثاني: ${aways.map(a => `د. ${shortName(a.d.name)} — ${a.branch} ${a.date}`).join("، ")}` }, ...(cur.log || [])].slice(0, 60);
+    next.updatedAt = Date.now(); next.updatedBy = "البوت";
+    tx.set(prev, { ...cur, savedAt: Date.now(), replacedBy: "يوم في فرع ثاني" }); tx.set(ref, next);
+  });
+  if (unvacs.length) await cancelVacations(unvacs, ctx, { now: true });
   if (inbox.length) await db.doc("board/bawadi_inbox").set({ items: FieldValue.arrayUnion(...inbox), at: Date.now() }, { merge: true });
   if (plans.length) await db.doc("board/bawadi_plan").set({ items: FieldValue.arrayUnion(...plans), at: Date.now() }, { merge: true });
   if (upd.length) await updateSchedules(upd, ctx);
   if (backs.length) await endVacations(backs, ctx);
   // (3.7.2) «موجودة ومو في إجازة / ليس إجازة» (طبيب واحد، بدون يوم محدد) → الإجازة تنلغي كلها، مو بس تتأخر لبكرة
-  if (heres.length === 1 && deniesVacation(String(ctx.text || "").split("\n")[0])) { const gone = await cancelVacations(heres, ctx); if (!gone.length) await endVacationsToday(heres, ctx); else if (!reportsOn) await dmAdmin(`🔙 د. ${gone[0].name}: جات رسالة إنه مو في إجازة — لغيت إجازته كاملة (كانت ${gone.map(v => v.start.split("-").reverse().slice(0, 2).join("/") + " ← " + (v.end ? v.end.split("-").reverse().slice(0, 2).join("/") : "مفتوحة")).join("، ")}).\n(من رسالة ${ctx.by})\n\nلو غلط رد «تراجع».`); }
+  if (heres.length === 1 && deniesVacation(String(ctx.text || "").split("\n")[0])) { const gone = await cancelVacations(heres, ctx, { now: true }); if (!gone.length) await endVacationsToday(heres, ctx); else if (!reportsOn) await dmAdmin(`🔙 د. ${gone[0].name}: جات رسالة إنه مو في إجازة — لغيت إجازته كاملة (كانت ${gone.map(v => v.start.split("-").reverse().slice(0, 2).join("/") + " ← " + (v.end ? v.end.split("-").reverse().slice(0, 2).join("/") : "مفتوحة")).join("، ")}).\n(من رسالة ${ctx.by})\n\nلو غلط رد «تراجع».`); }
   else if (heres.length) await endVacationsToday(heres, ctx);
   for (const x of leavers) await askRemove(x.d, x.e, ctx);
   for (const a of asks) await askOptions(a, ctx).catch(err => log.warn({ err: String(err?.message || err) }, "خيارات الدوام"));
@@ -919,6 +958,7 @@ const STOP_W = /(^|\s)و?(وقف|وقفوا|وقفو|اوقف|اوقفوا|وق�
 const PLURAL_FREE = /(^|\s)و?(فاضيين|فاضين|فاضيات)(\s|$)/;
 const NOBODY_IN = /(^|\s)(لحد|لا احد|لااحد|محد|ما احد|ماحد)\s+يدخل|(^|\s)لا\s+(تدخلوا|تدخلون|تدخلو)/;
 const DEPT_ST = [[/وقف(وا)?\s+(ال)?انتظار|مواعيد فقط|فقط مواعيد|بس مواعيد/, "appointments_only"], [/فاضي|فاضيه|دخلوا|حولوا/, "free"], [/وقف|لحد يدخل|محد يدخل|لا احد يدخل/, "stop"], [/زحمه|انتظار/, "busy"]];
+const OLD2NEW = { absent_today: "absent", leaves_at: "leaves", starts_at: "hours" };   // أسماء الأنواع عند محدد الاسم (who.js)
 const STATUS_W = /وقف|فاضي|فاضيه|دخلوا|حولوا|غير متواجد|مو موجود|موجود|متواجد|انتظار|مواعيد|تاخر|متاخر|اجاز|يعتذر|دوام|يباشر|رجع|خلص|انته/;
 const durMin = n => /ساعه ونص|ساعه و نص/.test(n) ? 90 : /نص ساعه|نصف ساعه/.test(n) ? 30 : /ربع ساعه/.test(n) ? 15 : /ساعتين/.test(n) ? 120 : +((/(\d{1,3})\s*(دقيقه|دقايق)/.exec(latin(n)) || [])[1] || 0) || (/(^|\s)ساعه(\s|$)/.test(n) ? 60 : 0);
 const unAl = s => norm(s).split(" ").map(w => w.startsWith("ال") && w.length > 4 ? w.slice(2) : w).join(" ");
@@ -1339,15 +1379,16 @@ async function endVacationsToday(list, ctx) {
   if (!reportsOn) for (const nm of names) await dmAdmin(`🔙 د. ${nm} كان عليه إجازة وجات رسالة إنه موجود اليوم — قفلت إجازته، وصار يطلع «موجود».\n(من رسالة ${ctx.by})\n\nلو غلط رد «تراجع».`);
 }
 // (3.7.2) إلغاء الإجازة كاملة: اللي بدأت قبل اليوم تخلص أمس (يبقى سجلها)، واللي تبدأ اليوم أو بعده تنشال. ترجّع اللي انلغى [{id,name,start,end}]
-async function cancelVacations(list, ctx) {
+// (3.8.0) now = الإجازة اللي عليه الحين بس (أو اللي تبدأ في start) — «موجود ومو في إجازة» كانت تحذف إجازته الجاية
+async function cancelVacations(list, ctx, { now = false } = {}) {
   const iso = nowR().iso, y = isoPlus(iso, -1), tm = isoPlus(iso, 1), gone = [];
   await db.runTransaction(async tx => {
     gone.length = 0;
     const ref = db.doc("board/bawadi"), prev = db.doc("board/bawadi_prev"), cur = (await tx.get(ref)).data(); if (!cur) return;
     const next = structuredClone(cur);
-    for (const { d } of list) {
+    for (const { d, start } of list) {
       const live = (next.vacations || []).filter(v => (v.doctorId === d.id || (d.code && String(v.code) === String(d.code))) && v.start && (!v.end || v.end >= iso));
-      const near = live.filter(v => v.start <= tm), hit = near.length ? near : live.length === 1 ? live : [];
+      const near = live.filter(v => v.start <= tm), hit = start ? live.filter(v => v.start === start) : now ? live.filter(v => v.start <= iso) : near.length ? near : live.length === 1 ? live : [];
       for (const v of hit) { gone.push({ id: d.id, name: shortName(d.name), start: v.start, end: v.end || "" }); if (v.start < iso) v.end = y; else v.drop = true; }
     }
     if (!gone.length) return;
@@ -1362,8 +1403,8 @@ async function cancelVacations(list, ctx) {
 async function askRemove(d, e, ctx) {
   const code = "D" + code3().slice(0, 2), ref = db.doc("bot/pending_clarify");
   const from = /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? e.start_date : "";
-  await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => Date.now() - i.at < 3 * DAY), { code, at: Date.now(), text: ctx.text.slice(0, 600), by: ctx.by, key: null, evs: [], remove: { id: d.id, name: shortName(d.name), from } }].slice(-30) }); });
-  await dmAdmin(`👋 د. ${shortName(d.name)} بيروح من الفرع؟  #${code}\nمن رسالة ${ctx.by}: «${ctx.text.slice(0, 200)}»\n\nأشيله من الجدول؟ اسحب هذي الرسالة ورد «نعم» أو «لا».`);
+  await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => Date.now() - i.at < 3 * DAY), { code, at: Date.now(), text: srcOf(ctx).slice(0, 600), by: ctx.by, key: null, evs: [], remove: { id: d.id, name: shortName(d.name), from } }].slice(-30) }); });
+  await dmAdmin(`👋 د. ${shortName(d.name)} بيروح من الفرع؟  #${code}\nمن رسالة ${ctx.by}: «${srcOf(ctx).slice(0, 200)}»\n\nأشيله من الجدول؟ اسحب هذي الرسالة ورد «نعم» أو «لا».`);
 }
 async function removeDoctor(id, by) {
   let name = "", removed = null;
@@ -1462,7 +1503,7 @@ async function askAdmin({ e, sch }, ctx) {
   const dep = findDep(e.dept);
   const like = dep ? (dep.doctors || []).find(x => x.room || x.fee) : null;            // نفس غرفة/كشفية القسم لو ما انذكرت
   const item = { code: code3(), at: Date.now(), name, dept: e.dept || "", depId: dep?.id || "", days: sch.days || [], shifts: sch.shifts || [],
-    room: sch.room || like?.room || "", ext: sch.ext || like?.ext || "", fee: sch.fee || like?.fee || "", by: ctx.by, text: ctx.text.slice(0, 300) };
+    room: sch.room || like?.room || "", ext: sch.ext || like?.ext || "", fee: sch.fee || like?.fee || "", by: ctx.by, text: srcOf(ctx).slice(0, 300) };
   const ref = db.doc("bot/pending_doctors");
   await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; const items = (c.items || []).filter(i => Date.now() - i.at < 7 * DAY && norm(i.name) !== norm(name)); items.push(item); tx.set(ref, { items }); });
   const fl = dep ? (board.floorNames?.[dep.floor] || { B: "عيادة التجميل (بيوتي)", G: "الدور الأرضي", 1: "الدور الأول", 2: "الدور الثاني", 3: "الدور الثالث", 4: "الدور الرابع", 5: "الدور الخامس" }[dep.floor] || "") : "";
@@ -1473,7 +1514,7 @@ async function askAdmin({ e, sch }, ctx) {
     `الأيام: ${item.days.length ? item.days.map(i => DAYN[i]).join("، ") : "— ما انذكرت (بحطه كل الأيام)"}`,
     `الدوام: ${item.shifts.length ? item.shifts.map(x => hm(x.s) + " – " + hm(x.e)).join(" و ") : "— ما انذكر"}`,
     item.room || item.fee ? `الغرفة: ${item.room || "—"}${item.ext ? " · ☎ " + item.ext : ""} · الكشفية: ${item.fee || "—"}${like && !sch.room ? " (نفس القسم)" : ""}` : "",
-    `من رسالة ${ctx.by}: «${ctx.text.slice(0, 120)}»`,
+    `من رسالة ${ctx.by}: «${srcOf(ctx).slice(0, 120)}»`,
     "",
     `أضيفه للجدول؟ رد «نعم» أو «لا»`,
   ].filter(x => x !== "").join("\n"));
@@ -1614,13 +1655,13 @@ async function handleClarify(m, text, who = "admin") {
     }
   }
   if (it.remove) {
-    if (/^(نعم|ايوه|ايوا|اي|ايه|اشيله|شيله|احذفه|تمام|اوكي|ok)(\s|$)/.test(n)) {
+    if (saidYesRemove(n)) {
       await db.doc("bot/pending_clarify").set({ items: items.filter(i => i.code !== it.code) });
       if (it.remove.from && it.remove.from > nowR().iso) { await db.doc("board/bawadi_plan").set({ items: FieldValue.arrayUnion({ id: uid(), date: it.remove.from, doctorId: it.remove.id, kind: "remove_doctor", by: "المسؤول" }) }, { merge: true }); await say(`تمام، بشيل د. ${it.remove.name} من الجدول يوم ${it.remove.from.split("-").reverse().slice(0, 2).join("/")}.`); }
       else { const nm = await removeDoctor(it.remove.id, "البوت (موافقة المسؤول)"); await say(nm ? `✅ شلت د. ${nm} من الجدول نهائياً. (لو غلط اكتب «رجّع د. ${nm} للجدول»)` : "ما لقيته في الجدول."); }
       return true;
     }
-    if (/^(لا|خله|خليه|اتركه)(\s|$)/.test(n)) { await db.doc("bot/pending_clarify").set({ items: items.filter(i => i.code !== it.code) }); await say(`تمام، د. ${it.remove.name} باقي في الجدول.`); return true; }
+    if (saidKeep(n)) { await db.doc("bot/pending_clarify").set({ items: items.filter(i => i.code !== it.code) }); await say(`تمام، د. ${it.remove.name} باقي في الجدول.`); return true; }
   }
   if (it.report && /^(صح|صحيح|تمام|اوكي|ok|👍)(\s|$)/.test(n)) { await say("👍"); return true; }
   const dayAns = /^(يوم\s+)?(ال)?(سبت|احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه)$|^(اليوم|بكره|بكرا|غدا)$/.test(n.trim());   // جواب «أي يوم؟» بكلمة وحدة
@@ -1712,10 +1753,19 @@ export async function handleAdminMessage(m, phone, text) {
         return true;
       }
     } }
+  { const uc = uCmd(text); if (uc) { await dmAdmin(uc); return true; } }              // (3.8.0) «الفهم الجديد» / «شغل الفهم الجديد» / «اختبار الفهم» / «الأسئلة لي»
+  // (3.8.0) جواب أنس على سؤال البوت بالكتابة (بدل الضغط على التصويت)
+  { const ciA = m.message?.extendedTextMessage?.contextInfo, qtA = ciA?.quotedMessage?.conversation || ciA?.quotedMessage?.extendedTextMessage?.text || ciA?.quotedMessage?.pollCreationMessage?.name || ciA?.quotedMessage?.pollCreationMessageV3?.name || "";
+    const ans = guardOn() && !(ciA?.isForwarded || ciA?.forwardingScore > 0) ? pickAnswer(text, qtA) : null;
+    if (ans?.opt) { await onGuardVote(ans.opt, { id: ans.p.id }, { say: t => dmAdmin(t) }); return true; }
+    if (ans?.write && !isQuestion(text)) {
+      const r = await reprocess({ text, quoted: ans.p.text, by: ans.p.by, key: ans.p.key }).catch(e => ({ ok: false, why: String(e?.message || e).slice(0, 120) }));
+      if (r.ok) { closePend(ans.p.id); await dmAdmin("✅ تم، انحفظت."); return true; }   // ما انفهمت كتوضيح → تكمل للذكاء في الخاص تحت مع كل السياق
+    } }
   if (MENU_RE.test(text || "")) { await sendMenu(m.key.remoteJid).catch(e => log.warn({ err: String(e?.message || e) }, "القائمة")); return true; }   // (3.0.0)
   // (3.7.2) «نعم / لا» رد على سؤال البوت «أشيله من الجدول؟ #D..» → الكود ينفّذ مباشرة وما يمر على الذكاء (26/12: الذكاء قال «بشيله» وانحفظ «في فرع فرع»)
   { const ciR = m.message?.extendedTextMessage?.contextInfo, qtR = ciR?.quotedMessage?.conversation || ciR?.quotedMessage?.extendedTextMessage?.text || "", nR = norm(text);
-    if (/#D[A-Z0-9]{2}(?![A-Z0-9])/.test(qtR) && /شيله من الجدول/.test(qtR) && nR.split(" ").length <= 3 && /^(نعم|ايوه|ايوا|اي|ايه|اشيله|شيله|احذفه|تمام|اوكي|ok|لا|خله|خليه|اتركه)(\s|$)/.test(nR)) {
+    if (/#D[A-Z0-9]{2}(?![A-Z0-9])/.test(qtR) && /شيله من الجدول/.test(qtR) && nR.split(" ").length <= 6 && (saidYesRemove(nR) || saidKeep(nR))) {
       try { if (await handleClarify(m, text)) return true; } catch (e) { log.warn({ err: String(e?.message || e) }, "رد سؤال الشيل"); }
     } }
   // (2.10.0) أي رسالة من أنس (رد، محوّلة، كلام عادي) → الذكاء مع كل السياق. لو الذكاء ما رد نكمل بالطريقة القديمة تحت
@@ -1835,7 +1885,17 @@ async function isOurGroup(jid) {
 }
 
 const done = new Set();
-export async function handleGroupMessage(m) {
+// (3.8.0) رسالة رسالة بالترتيب: كانت رسالة أقدم (ذكاؤها أبطأ) تنحفظ بعد الأحدث وتغلبها. رسالة علقت أكثر من دقيقتين ونص ما توقف اللي بعدها
+let gQueue = Promise.resolve();
+export function handleGroupMessage(m) {
+  const run = () => { let tm; return Promise.race([handleGroupOne(m), new Promise(r => { tm = setTimeout(() => { log.warn("رسالة قروب علقت — كملت اللي بعدها"); r(); }, 150000); tm.unref?.(); })]).finally(() => clearTimeout(tm)); };
+  const p = gQueue.then(run); gQueue = p.catch(() => {}); return p;
+}
+async function handleGroupOne(m) {
+  await groupOld(m);
+  if (m.__sh) shadowRead(m).catch(e => log.warn({ err: String(e?.message || e) }, "الفهم الجديد: المراقبة"));   // بعد ما يخلص الحالي، وما يعطّل اللي بعدها
+}
+async function groupOld(m) {
   const jid = m.key?.remoteJid || "";
   if (m.key?.id) { if (done.has(m.key.id)) return; done.add(m.key.id); if (done.size > 2000) done.clear(); }
   if (!m.__fwd && !(await isOurGroup(jid))) return;
@@ -1858,12 +1918,16 @@ export async function handleGroupMessage(m) {
   const atMs = m.messageTimestamp ? Number(m.messageTimestamp) * 1000 : Date.now();
   const rk = m.__reactKey || m.key;                                               // (3.7.0) ✅ على رسالة القروب الأصلية (حتى لو التوضيح جا من كاتبها بالخاص)
   const react = async () => { try { if (rk?.id) await getSock()?.sendMessage(rk.remoteJid || jid, { react: { text: "✅", key: rk } }); } catch {} };
+  // (3.8.0) القارئ الجديد: «شغال» = هو اللي يقرا ويحفظ (الذكاء ما رد → نكمل تحت) · «مراقب» = يقرا بعد الحالي ويسجّل بس
+  { const mode = uMode(), at = rAt(atMs), u = { text, q2, by, atMs, react, state: { board, today, iso: at.iso, m: at.m } };
+    if (mode === "new" && await readGroupNew(m, u)) return;
+    if (mode === "shadow" && !m.__fwd && !m.__guardReply) m.__sh = u; }
   const fixAll = (x, tx, qq) => quietFix(hoursFix(weekFix(fixEvents(x, tx, qq, by), tx, qq), tx, atMs), tx, qq);
   const readEvs = async strong => { let x = await aiParse(text, q2, by, { strong }); if (x == null) { if (strong) return null; x = ruleParse(text, q2); } return fixAll(x, text, q2); };
   let evs = await readEvs(false);
   // (3.7.0) الحارس — الفحص الأول (كود): الطبيب لازم مذكور في الرسالة نفسها. طبيب ما انذكر أو رسالة ما انفهمت → قراءة ثانية بالموديل الأقوى قبل أي سؤال
-  const GON = guardOn(), glog = (res, k, o = {}) => { if (GON) logMsg({ by, text, res, k, ...o }); };
-  const who = to => to === "author" ? "كاتب الرسالة" : "أنس";
+  const GON = guardOn(), glog = (res, k, o = {}) => { m.__k = k; if (GON) logMsg({ by, text, res, k, ...o }); };
+  const who = to => to === "author" ? "كاتب الرسالة" : "أنس", ASKEE = GON && askWriter() ? "كاتب الرسالة" : "أنس";   // (3.8.0) كل الأسئلة لأنس لين يقول غير كذا
   m.__q2 = q2;
   let G = null;
   if (GON) {
@@ -1874,6 +1938,17 @@ export async function handleGroupMessage(m) {
       if (e2 && !e2.unclear) { const G2 = gate(e2); if (!G2.dropped.length) { G = G2; G.reread = true; } }
     }
     if (G.dropped.length) { gstat("blocked", G.dropped.length); log.warn({ text: text.slice(0, 80), dropped: G.dropped.map(x => x.why) }, "الحارس: منع تغيير على طبيب ما انذكر في الرسالة"); }
+    // (3.8.0) نفس الاسم لأكثر من طبيب: الاسم + التخصص، وبعدها اللي متواجد بالجدول (قاعدة أنس). الاثنين متواجدين → سؤال (مو اختيار الذكاء)
+    if (G.amb.length) {
+      const at = rAt(atMs), W = world({ board, today, iso: at.iso, m: at.m }), keep = [];
+      for (const a of G.amb) {
+        const nmA = norm(a.name), bare = e => norm(String(e.name || "").replace(/^(د|دكتور|دكتوره|دكتورة)\.?\s+/, "")), e0 = G.evs.find(e => bare(e) === nmA); if (!e0) continue;
+        const r = whoIs({ who: a.name, spec: "", kind: OLD2NEW[e0.kind] || e0.kind, iso: at.iso, m: at.m, day: e0.date || "", start: e0.start_date || "", text }, W.docs.filter(d => a.ids.includes(d.id)), W.env);
+        if (r.ok && r.d) { for (const e of G.evs) if (bare(e) === nmA) { e.doctor_id = r.d.id; e.name = shortName(r.d.name); } G.ids = [...new Set(G.evs.map(e => e.doctor_id).filter(Boolean))]; if (r.note) m.__note = `«${a.name}» = د. ${shortName(r.d.name)} (${r.note})`; }
+        else keep.push({ ...a, ask: true });
+      }
+      G.amb = keep;
+    }
     if (G.fixed.length) log.warn({ text: text.slice(0, 80), fixed: G.fixed }, "الحارس: صحّح الطبيب من الاسم المكتوب");
     evs = G.evs;
   }
@@ -1884,7 +1959,7 @@ export async function handleGroupMessage(m) {
       const d0 = DAYN[tn.wd], d1 = DAYN[(tn.wd + 1) % 7], f = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
       evs.unclear = true; evs.hard = true; evs.question = `الرسالة بعد 12 بالليل وفيها «بكرة»: تقصد ${d0} ${f(tn.iso)} (اليوم اللي بدأ) ولا ${d1} ${f(isoPlus(tn.iso, 1))}؟ رد باسم اليوم.`;
     } }
-  const fromMajed = majed && (await groupSender(m).catch(() => "")) === majed;
+  const fromMajed = askWriter() && majed && (await groupSender(m).catch(() => "")) === majed;
   // القروب ما يطلع فيه إلا ✅ (بعد ما نتأكد). ما فهمنا؟ نسأل على الخاص بدون أي إيموجي في القروب
   // (3.5.0) السؤال للضرورة بس: طبيب مو في الجدول، أو تغيير ما قدرنا نحدده. سوالف القروب وتذكير بشي معروف → نسكت (تنكتب في السجل)
   if (!evs.length && evs.quiet) { noteGroup(by, text, evs.quiet); glog(evs.quiet, "quiet"); await react(); if (m.__out) m.__out.ok = true; return; }
@@ -1897,7 +1972,7 @@ export async function handleGroupMessage(m) {
       noteGroup(by, text, `ما سجّلتها — الطبيب ما انذكر باسم أعرفه: سألت ${who(to)}`); glog(`ما عرفت الطبيب — سألت ${who(to)}`, "asked"); return;
     }
     const who0 = strangerIn(text, []);
-    if (who0 && STATUS_W.test(norm(text)) && (fromMajed || admins.length)) { noteGroup(by, text, `«${who0}» مو في الجدول — سألت ${fromMajed ? "ماجد" : GON ? "كاتب الرسالة" : "أنس"}`); glog(`«${who0}» مو في الجدول — سألت`, "asked"); await askClarify(m, text, by, Object.assign(evs, { question: `ما لقيت «${who0}» في الجدول — مين تقصد؟ (أو «تجاهل»)` }), fromMajed ? "majed" : ""); return; }
+    if (who0 && STATUS_W.test(norm(text)) && (fromMajed || admins.length)) { noteGroup(by, text, `«${who0}» مو في الجدول — سألت ${fromMajed ? "ماجد" : ASKEE}`); glog(`«${who0}» مو في الجدول — سألت`, "asked"); await askClarify(m, text, by, Object.assign(evs, { question: `ما لقيت «${who0}» في الجدول — مين تقصد؟ (أو «تجاهل»)` }), fromMajed ? "majed" : ""); return; }
     noteGroup(by, text, evs.unclear || evs.unknown ? "ما فيها تغيير واضح لطبيب — تجاهلتها بدون سؤال" : "ما فيها شي عن الأطباء — تجاهلتها"); glog("تجاهلتها — مو عن حالة طبيب", "ignored"); return;
   }
   if (evs.unclear && (fromMajed || admins.length)) {
@@ -1907,7 +1982,7 @@ export async function handleGroupMessage(m) {
       const to = await askAuthor({ m, text, quoted: q2, by, why: "الرسالة بعد 12 بالليل وفيها «بكرة»", opts: [{ label: `${DAYN[tn.wd]} ${f(tn.iso)} (اليوم اللي بدأ) — ${describeEvs(evs.map(e => ({ ...e, date: "" })))}`, evs: mk(tn.iso) }, { label: `${DAYN[(tn.wd + 1) % 7]} ${f(tm)} — ${describeEvs(evs.map(e => ({ ...e, date: "" })))}`, evs: mk(tm) }] });
       noteGroup(by, text, `«بكرة» بعد 12 بالليل — سألت ${who(to)} أي يوم`); glog(`«بكرة» بعد 12 بالليل — سألت ${who(to)}`, "asked"); return;
     }
-    noteGroup(by, text, "ما فهمتها — سألت " + (fromMajed ? "ماجد" : GON ? "كاتب الرسالة" : "أنس") + (evs.question ? ": " + evs.question : "")); glog("ما فهمتها — سألت", "asked"); await askClarify(m, text, by, evs, fromMajed ? "majed" : ""); return;
+    noteGroup(by, text, "ما فهمتها — سألت " + (fromMajed ? "ماجد" : ASKEE) + (evs.question ? ": " + evs.question : "")); glog("ما فهمتها — سألت", "asked"); await askClarify(m, text, by, evs, fromMajed ? "majed" : ""); return;
   }
   if (!evs.length) { noteGroup(by, text, "ما فيها شي عن الأطباء — تجاهلتها"); glog("تجاهلتها — مو عن حالة طبيب", "ignored"); return; }
   // (3.7.0) الحارس — الفحص الثاني: المراجع (موديل أقوى) يقارن الرسالة باللي ناوي البوت يسويه. ما اتفقوا → ما ينحفظ شي وينسأل كاتب الرسالة
@@ -1918,7 +1993,7 @@ export async function handleGroupMessage(m) {
     // الاستثناء: اسم أول لأكثر من طبيب (رشا…) — لازم أحد يحسمها قبل الحفظ حتى في وضع المراقبة.
     const rargs = { text, quoted: q2, by, lines: describeEvs(evs).split("\n"), ids: gids, amb: G.amb, risky: isRisky(evs) || G.fixed.length > 0 || !!G.reread || G.amb.length > 0 };
     const enforce = reviewMode() === "on" || G.amb.length > 0;
-    const rv = enforce ? await review(rargs) : { v: "none" };
+    const rv = G.amb.some(a => a.ask) ? { v: "unsure", why: `فيه أكثر من طبيب اسمه «${G.amb[0].name}» ومتواجدين` } : enforce ? await review(rargs) : { v: "none" };
     if (!enforce) m.__shadow = rargs;
     if (rv.v === "wrong" || rv.v === "unsure") {
       const opts = [];
@@ -1940,6 +2015,7 @@ export async function handleGroupMessage(m) {
     snap = await snapshotFresh(gids);
   }
   const ctx = { text, by, rep: [], m, q2, assumed: evs.assumed || [] };
+  m.__did = JSON.parse(JSON.stringify(Array.from(evs)));                            // (3.8.0) للمقارنة مع القارئ الجديد (apply يغيّر الأحداث)
   let applied;
   try { applied = await apply(evs, ctx); }
   catch (err) {
@@ -1952,10 +2028,10 @@ export async function handleGroupMessage(m) {
   if (!applied.length) {
     const who0 = strangerIn(text, evs);
     if (ctx.rep.length || !who0) { const w0 = "ما انطبق منها شي" + (ctx.rep.length ? ": " + ctx.rep.join(" | ").replace(/\n\s*/g, " ") : " — تجاهلتها بدون سؤال"); noteGroup(by, text, w0); glog(w0, "none"); if (m.__out) m.__out.why = "ما انطبق منها شي"; if (ctx.rep.length) reportToAdmin(by, text, ctx.rep, ctx.assumed).catch(() => {}); return; }
-    noteGroup(by, text, `«${who0}» مو في الجدول — سألت ${GON ? "كاتب الرسالة" : "أنس"}`); glog(`«${who0}» مو في الجدول — سألت`, "asked"); if (admins.length) await askClarify(m, text, by, Object.assign(evs, { question: `ما لقيت «${who0}» في الجدول — مين تقصد؟ ولو طبيب جديد اكتب قسمه ودوامه (أو «تجاهل»)` })); return;
+    noteGroup(by, text, `«${who0}» مو في الجدول — سألت ${ASKEE}`); glog(`«${who0}» مو في الجدول — سألت`, "asked"); if (admins.length) await askClarify(m, text, by, Object.assign(evs, { question: `ما لقيت «${who0}» في الجدول — مين تقصد؟ ولو طبيب جديد اكتب قسمه ودوامه (أو «تجاهل»)` })); return;
   }
   if (applied.every(a => a === "known")) { noteGroup(by, text, "الطبيب معروف وما فيه شي يتغيّر — تجاهلتها بدون سؤال"); glog("معروف وما تغيّر شي", "known"); await react(); if (m.__out) m.__out.ok = true; return; }
-  if (applied.every(a => a === "asked")) { noteGroup(by, text, (GON ? "تغيير دائم — يتحدد من نص الرسالة أو من كاتبها: " : "تغيير دائم — أرسلت لأنس خيارات: ") + ctx.rep.join(" | ")); glog("تغيير دائم له أكثر من معنى — يتحدد من الرسالة أو كاتبها", "asked"); if (m.__out) m.__out.asked = true; return; }   // ✅ بعد ما يتحدد
+  if (applied.every(a => a === "asked")) { noteGroup(by, text, (GON ? `تغيير دائم — يتحدد من نص الرسالة أو من ${ASKEE}: ` : "تغيير دائم — أرسلت لأنس خيارات: ") + ctx.rep.join(" | ")); glog(`تغيير دائم له أكثر من معنى — يتحدد من الرسالة أو ${ASKEE}`, "asked"); if (m.__out) m.__out.asked = true; return; }   // ✅ بعد ما يتحدد
   // نتأكد من القاعدة إن اللي طبّقناه انحفظ فعلاً، وبعدها بس ✅
   const bad = await verifyApplied(evs, ctx).catch(err => [String(err?.message || err)]);
   if (bad.length) { noteGroup(by, text, "❌ ما انحفظت كاملة: " + bad.join("، ")); glog("❌ ما انحفظت كاملة: " + bad.join("، "), "error"); if (m.__out) m.__out.why = "ما انحفظت كاملة"; await dmAdmin(`❌ رسالة ${by} ما انحفظت كاملة:\n«${text.slice(0, 200)}»\nاللي ما لقيته في الموقع: ${bad.join("، ")}\n\nأرسلها مرة ثانية أو عدّلها من صفحة الأطباء.`).catch(() => {}); return; }
@@ -1972,9 +2048,105 @@ export async function handleGroupMessage(m) {
   if (m.__out) m.__out.ok = true;
 }
 
+/* ---------- (3.8.0) القارئ الجديد: القراءة في understand.js، والحفظ هنا ---------- */
+const DAYEV = new Set([...PLAN_KINDS, "free", "resume", "busy"]);
+/** أحداث القارئ → جاهزة لـ apply: حدث يومه راح ما ينحفظ، و«موجود/يطلع لين كذا» ليوم جاي = دوام ذاك اليوم */
+function toExec(list, iso) {
+  const t = nowR(), evs = [], late = [];
+  for (const e0 of list || []) {
+    const e = JSON.parse(JSON.stringify(e0)), day = e.__day || iso || t.iso;
+    if (e.__tmp) { if (e.__tmp.until && e.__tmp.until < t.iso) { late.push(e); continue; } if (e.__tmp.from < t.iso) e.__tmp.from = t.iso; evs.push(e); continue; }
+    if (DAYEV.has(e.kind) && !e.__week && !e.__unvac) {
+      const on = e.date || day; if (on < t.iso || (on > t.iso && !PLAN_KINDS.includes(e.kind))) { late.push(e); continue; }
+      e.date = on === t.iso ? "" : on;
+      const u = e.kind === "leaves_at" ? e.at_min ?? e.until_min : e.kind === "present" ? e.until_min : null, d = docs().find(x => x.id === e.doctor_id);
+      const s0 = e.date && u != null && d ? shiftsOn(d, new Date(e.date + "T12:00:00Z").getUTCDay())[0] : null;
+      if (s0) Object.assign(e, { kind: "starts_at", at_min: s0.s, until_min: u, at_time: hhmm(s0.s), until_time: hhmm(u) });
+    }
+    evs.push(e);
+  }
+  return { evs, late };
+}
+/** نفس المسجّل بالضبط؟ (رسالة مكررة) → ✅ بدون تقرير ثاني */
+function isKnown(e) {
+  const d = docs().find(x => x.id === e.doctor_id); if (!d) return false;
+  if (e.kind === "vacation") return (board?.vacations || []).some(v => v.doctorId === d.id && v.start <= e.start_date && (v.end || "") === (e.end_date || "") && !e.__set);
+  if (e.__week && !e.__week.altOnly && !e.start_date) return !d.tmp && JSON.stringify(weekMap(d)) === JSON.stringify(weekMap({ workdays: e.__week.days.length ? e.__week.days : d.workdays, shifts: e.__week.shifts || d.shifts, alts: e.__week.alts || [] }));
+  if (e.__cover && e.__tmp) { const same = x => x && (x.tmp?.back || "") === (e.__tmp.back || "") && (x.tmp?.until || "") === (e.__tmp.until || "") && sameShifts(x.shifts, e.__tmp.shifts); return same(d) || (planCur?.items || []).some(i => i.doctorId === d.id && i.kind === "set_schedule" && i.date === e.__tmp.from && same(i.sch)); }
+  return false;
+}
+/** يحفظ أحداث القارئ الجديد بالضبط ويتأكد من القاعدة. يرجّع { ok, why, rep, saved, snap, code, late, known } */
+async function applyExact(list, c) {
+  const { evs: all, late } = toExec(list, c.iso), evs = all.filter(e => !isKnown(e));
+  if (!evs.length) return { ok: all.length > 0, known: all.length > 0, late, why: late.length ? "اليوم المقصود راح" : "ما فيها شي ينحفظ" };
+  const ids = [...new Set(evs.flatMap(e => [e.doctor_id, e.__cover]).filter(Boolean))], snap = await snapshotFresh(ids), code = "R" + code3().slice(0, 2);
+  const cx = { text: "", src: c.text || "", by: c.by, rep: [], confirmed: true, exact: true, q2: c.quoted || "", m: c.m || null };
+  const done1 = await apply(evs, cx); if (!done1.length) return { ok: false, late, why: cx.rep.join(" ").replace(/\n\s*/g, " ").slice(0, 160) || "ما انطبق" };
+  let bad = await verifyApplied(evs, cx).catch(err => [String(err?.message || err)]);
+  if (bad.length) { await new Promise(r => setTimeout(r, 1200)); bad = await verifyApplied(evs, cx).catch(err => [String(err?.message || err)]); }
+  if (bad.length) return { ok: false, late, why: bad.join("، ").slice(0, 200) };
+  return { ok: true, evs, late, rep: cx.rep, snap, code, ids, saved: await readSaved(ids, evs, cx.__read).catch(() => []) };
+}
+const LATE_AR = r => r.late?.length ? "⏭ ما سجّلت اللي يومه راح (رسالة قديمة)" : "";
+/** يرجّع true لو تكفّل بالرسالة، و false لو الذكاء ما رد (الطريقة القديمة تكمل) */
+async function readGroupNew(m, { text, q2, by, state, react }) {
+  const r = await readNew({ text, quoted: q2, by, state }).catch(e => { log.warn({ err: String(e?.message || e) }, "الفهم الجديد"); return null; });
+  if (!r) return false;
+  const out = m.__out || {}, glog = (res, k, o = {}) => { if (guardOn()) logMsg({ by, text, res, k, ...o }); };
+  if (!r.evs.length && !r.asks.length) { noteGroup(by, text, "ما فيها تغيير على طبيب — تجاهلتها"); glog("تجاهلتها — مو عن حالة طبيب", "ignored"); out.why = "ما لقيت فيها تغيير على طبيب"; return true; }
+  let res = null;
+  if (r.evs.length) {
+    res = await applyExact(r.evs, { text, quoted: q2, by, iso: state.iso, m }).catch(e => ({ ok: false, err: true, why: String(e?.message || e).slice(0, 160) }));
+    if (res.ok && !res.known) {
+      const what = res.rep.join(" | ").replace(/\n\s*/g, " ") || r.lines.join(" ؛ ");
+      noteGroup(by, text, "✅ انطبقت: " + what); glog("✅ " + what, "applied", { saved: res.saved, code: res.code });
+      await reportToAdmin(by, text, res.rep.length ? res.rep : r.lines, [], { code: res.code, saved: res.saved, snap: res.snap, note: [m.__note, ...r.notes, LATE_AR(res)].filter(Boolean).join("\n") }).catch(() => {});
+    } else if (res.ok) { noteGroup(by, text, "مسجّلة من قبل — ما تغيّر شي"); glog("مسجّلة من قبل", "known"); }
+    else if (res.late?.length && !res.err) { noteGroup(by, text, "رسالة عن يوم راح — ما سجّلتها"); glog("رسالة عن يوم راح", "ignored"); }
+    else {
+      out.why = res.why || "ما انحفظت كاملة"; noteGroup(by, text, "❌ ما انحفظت كاملة: " + out.why); glog("❌ ما انحفظت كاملة: " + out.why, "error");
+      await dmAdmin(`❌ رسالة ${by} ما انحفظت كاملة:\n«${text.slice(0, 200)}»\nفهمتها: ${r.lines.join(" ؛ ")}\nالسبب: ${out.why}\n\nأرسلها مرة ثانية أو عدّلها من صفحة الأطباء.`).catch(() => {});
+    }
+  }
+  for (const q of r.asks) {
+    if (m.__guardReply) { out.why = q.why; continue; }                              // هذا جواب على سؤال أصلاً: ما نسأل مرة ثانية
+    const to = await askAuthor({ m, text, quoted: q2, by, why: q.why, opts: q.opts.map(o => ({ label: o.label, evs: o.evs.map(e => ({ ...e, __day: state.iso, ...(e.kind === "late" && e.at_min == null ? { at_min: state.m + (e.delay_minutes || 30), at_time: hhmm(state.m + (e.delay_minutes || 30)) } : {}) })) })), part: !!(res?.ok) });
+    noteGroup(by, text, `${res?.ok ? "حفظت الواضح منها، والباقي" : "ما سجّلتها"} — ${q.why}: سألت ${to === "author" ? "كاتب الرسالة" : "أنس"}`); glog(`${q.why} — سألت ${to === "author" ? "كاتب الرسالة" : "أنس"}`, "asked");
+  }
+  if (res?.ok && !r.asks.length) { await react(); out.ok = true; }
+  else if (r.asks.length && !m.__guardReply) out.asked = true;
+  return true;
+}
+/** أنس (أو كاتب الرسالة) اختار من التصويت → ينحفظ اللي اختاره بالضبط */
+async function confirmExact(list, c) {
+  const res = await applyExact(list, { text: c.text || "", quoted: c.quoted || "", by: c.by, iso: list[0]?.__day || "", m: c.key ? { key: c.key, __guardReply: true } : null });
+  if (!res.ok) return { ok: false, why: res.why };
+  if (!res.known) {
+    const what = res.rep.join(" | ").replace(/\n\s*/g, " ");
+    noteGroup(c.by, c.text || "", "✅ انطبقت بعد التأكيد: " + what); logMsg({ by: c.by, text: c.text || "", res: "✅ (بعد التأكيد) " + what, saved: res.saved, code: res.code, k: "applied" });
+    await reportToAdmin(c.by, c.text || "", res.rep, [], { code: res.code, saved: res.saved, snap: res.snap, note: c.note || "" }).catch(() => {});
+  }
+  if (c.key?.id) { try { await getSock()?.sendMessage(c.key.remoteJid, { react: { text: "✅", key: { ...c.key, participant: c.key.participant || undefined } } }); } catch {} }
+  return { ok: true };
+}
+/** المراقبة: نفس الرسالة ونفس الجدول اللي شافه الحالي، بدون أي حفظ أو سؤال */
+async function shadowRead(m) {
+  const u = m.__sh, did = m.__k === "applied" || m.__k === "known" ? m.__did || [] : [];
+  const r = await readNew({ watch: true, text: u.text, quoted: u.q2, by: u.by, state: u.state }).catch(() => null);
+  const iso = u.state.iso, bit = e => {                                            // حدث الحالي بنفس صيغة الجديد (الأوقات مثل ما انحفظت فعلاً)
+    const d = docs().find(x => x.id === e.doctor_id) || matchDoctor(e.name, e.dept), on = /^\d{4}-\d{2}-\d{2}$/.test(e.date || "") ? e.date : iso, wd = new Date(on + "T12:00:00Z").getUTCDay(), f0 = x => x == null ? null : fitMin(x, d, wd);
+    const at = e.at_min ?? f0(toMin(e.at_time)), un = e.until_min ?? f0(toMin(e.until_time)), x = { ...e, doctor_id: d?.id || "", date: on === iso ? "" : on, at_min: at, until_min: un };
+    if (e.kind === "vacation") Object.assign(x, { start_date: e.start_date || iso, end_date: e.end_date || "" });
+    if (e.kind === "schedule_change" && !e.__week && !e.__tmp) x.__week = { days: e.days || [], shifts: toMin(e.from_time) != null && toMin(e.to_time) != null ? [{ s: toMin(e.from_time), e: toMin(e.to_time) }] : null, alts: [] };
+    return x;
+  };
+  noteShadow({ by: u.by, text: u.text, quoted: u.q2, r, old: { sigs: did.map(e => sigOf(bit(e))), asked: m.__k === "asked", text: did.length ? describeEvs(did).replace(/^•\s*/gm, "").replace(/\n/g, " ؛ ") : m.__k === "asked" ? "يسأل" : m.__k === "error" ? "صار خطأ وما انحفظ" : "ما سوى شي" } });
+}
+
 /* ---------- (3.7.0) أدوات الحارس ---------- */
 // كاتب رسالة القروب: رقمه و JID خاصّه. لو هو أنس نفسه (أو رسالة محوّلة منه، أو توضيح جا بعد سؤال) → {} والسؤال يروح لأنس
 async function authorOf(m) {
+  if (!askWriter()) return {};                                                    // (أنس 28/12) كل الأسئلة له هو بس، لين يكتب «الأسئلة لكاتب الرسالة»
   if (!m || m.__fwd || m.__guardReply || !(m.key?.participant || m.key?.participantAlt)) return {};
   const p = await groupSender(m).catch(() => "");
   if (p && (admins.includes(p) || p === majed)) return {};
@@ -1986,6 +2158,7 @@ async function authorOf(m) {
 }
 // كاتب الرسالة (أو أنس) اختار المقصود من التصويت → نطبّق اللي اختاره بالضبط، نتأكد إنه انحفظ، ونبلّغ أنس بالمحفوظ
 async function applyConfirmed(list, c) {
+  if (Array.from(list || []).some(e => e.__v2)) return confirmExact(list, c);          // (3.8.0) أحداث القارئ الجديد جاهزة: تنحفظ بالضبط بدون ما يرجع يقرا النص
   const evs = Array.from(list || []).map(e => ({ ...e }));
   const ids = [...new Set(evs.map(e => e.doctor_id).filter(Boolean))], snap = await snapshotFresh(ids);
   const cx = { text: c.text || "", by: c.by, rep: [], confirmed: true, q2: c.quoted || "", m: c.key ? { key: c.key, __guardReply: true } : null };
@@ -2007,6 +2180,7 @@ async function reprocess({ text, quoted, by, key }) {
     message: { extendedTextMessage: { text, contextInfo: { quotedMessage: { conversation: quoted || "" } } } } });
   return { ok: !!out.ok, asked: !!out.asked, why: out.why || "" };
 }
+const V2_ST = { stop: ["stop", "stop_at"], free: ["free"], appointments_only: ["appt", "appt_at"], busy: ["busy"], absent_today: ["absent"], late: ["late"], present: ["present", "starts"], leaves_at: ["leaves", "starts"], starts_at: ["starts", "present"] };
 // بعد التطبيق: نقرا حالات اليوم والخطة (والجدول للإجازات) من القاعدة ونشيك كل طبيب
 async function verifyApplied(evs, ctx) {
   const t = nowR(), bad = [];
@@ -2019,13 +2193,14 @@ async function verifyApplied(evs, ctx) {
     const nm = "د. " + shortName(d.name), fut = /^\d{4}-\d{2}-\d{2}$/.test(e.date || "") ? (e.date > t.iso ? e.date : null) : futureDay(e, ctx.text, t);
     if (["vacation"].includes(e.kind)) {                                        // (3.0.0) التواريخ نفسها، مو بس إن فيه إجازة
       b ||= (await db.doc("board/bawadi").get()).data();
-      const ok = (b?.vacations || []).some(v => v.doctorId === d.id && (!e.start_date || v.start === e.start_date) && (e.end_date ? v.end === e.end_date : !v.end));
-      if (!ok) bad.push(nm + ` (الإجازة ${e.start_date || ""} → ${e.end_date || "مفتوحة"})`); continue;
+      const mine = (b?.vacations || []).filter(v => (v.doctorId === d.id || (d.code && String(v.code) === String(d.code))) && (!e.start_date || v.start <= e.start_date || Math.abs(Date.parse(v.start) - Date.parse(e.start_date)) <= 3 * DAY));
+      const ok = mine.some(v => e.end_date ? v.end === e.end_date : !v.end), long = !ok && e.end_date && mine.find(v => (!v.end || v.end > e.end_date) && v.start <= e.end_date);
+      if (!ok) bad.push(nm + (long ? ` (إجازته مسجّلة من قبل ${long.end ? "لين " + long.end.split("-").reverse().slice(0, 2).join("/") : "مفتوحة"} — ما قصّرتها. لو تبغاها أقصر قل لي)` : ` (الإجازة ${e.start_date || ""} → ${e.end_date || "مفتوحة"})`)); continue;
     }
     if (e.__tmp) {                                                               // (2.21.1) المؤقت انحفظ؟
       const x = e.__tmp;
-      if (x.from > t.iso) { if (!items.some(i => i.doctorId === d.id && i.date === x.from && i.kind === "set_schedule" && i.sch?.tmp?.until === x.until)) bad.push(nm + " (الدوام المؤقت)"); }
-      else { b ||= (await db.doc("board/bawadi").get()).data(); const y = (b?.departments || []).flatMap(p => p.doctors || []).find(z => z.id === d.id); if (y?.tmp?.until !== x.until) bad.push(nm + " (الدوام المؤقت)"); }
+      if (x.from > t.iso) { if (!items.some(i => i.doctorId === d.id && i.date === x.from && i.kind === "set_schedule" && i.sch?.tmp && (i.sch.tmp.until || "") === (x.until || "") && (i.sch.tmp.back || "") === (x.back || ""))) bad.push(nm + " (الدوام المؤقت)"); }
+      else { b ||= (await db.doc("board/bawadi").get()).data(); const y = (b?.departments || []).flatMap(p => p.doctors || []).find(z => z.id === d.id); if (!y?.tmp || (y.tmp.until || "") !== (x.until || "") || (y.tmp.back || "") !== (x.back || "") || !sameShifts(y.shifts, x.shifts)) bad.push(nm + " (الدوام المؤقت)"); }
       continue;
     }
     if (e.__week) {                                                              // (2.21.0) الأسبوع كامل انحفظ؟ (يوم يوم)
@@ -2033,6 +2208,15 @@ async function verifyApplied(evs, ctx) {
       if (st && st > t.iso) { if (!items.some(i => i.doctorId === d.id && i.date === st && i.kind === "set_schedule" && i.sch?.week)) bad.push(nm + " (الجدول الجديد)"); }
       else { b ||= (await db.doc("board/bawadi").get()).data(); const x = (b?.departments || []).flatMap(p => p.doctors || []).find(y => y.id === d.id);
         if (!x || JSON.stringify(weekMap(x)) !== JSON.stringify(weekMap({ workdays: e.__week.days, shifts: e.__week.shifts, alts: e.__week.alts }))) bad.push(nm + " (الجدول)"); }
+      continue;
+    }
+    if (e.__branch) { b ||= (await db.doc("board/bawadi").get()).data(); if (!(b?.awayDays || []).some(x => x.doctorId === d.id && x.date === (e.date || t.iso))) bad.push(nm + ` (يوم في فرع ${e.__branch})`); continue; }
+    if (e.__unvac) { b ||= (await db.doc("board/bawadi").get()).data(); if ((b?.vacations || []).some(v => v.doctorId === d.id && (e.__vac ? v.start === e.__vac : v.start <= t.iso && (!v.end || v.end >= t.iso)))) bad.push(nm + " (إلغاء الإجازة)"); continue; }
+    if (e.__v2 && V2_ST[e.kind] && !fut) {                                         // (3.8.0) الحالة والوقت بالضبط (لو للطبيب أكثر من حدث، الأخير هو اللي يبقى)
+      if (evs.some((y, i) => i > evs.indexOf(e) && y.doctor_id === e.doctor_id && V2_ST[y.kind] && !y.date)) continue;
+      const x = st[d.id], z = v => ((v % 1440) + 1440) % 1440;
+      if (!x || !(V2_ST[e.kind].includes(x.kind) || (e.kind === "appointments_only" && x.apptFrom != null))) bad.push(nm + " (حالة اليوم)");
+      else if (e.kind === "starts_at" && ((e.at_min != null && x.from != null && z(x.from) !== z(e.at_min)) || (e.until_min != null && x.until != null && z(x.until) !== z(e.until_min)))) bad.push(nm + " (وقت الدوام)");
       continue;
     }
     if (["returns", "info_change", "leaves_branch", "new_doctor", "moved", "schedule_change", "none"].includes(e.kind)) continue;   // لها تأكيدها الخاص
