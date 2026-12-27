@@ -784,7 +784,8 @@
     <div class="b" id="body"></div>
     <div class="ft" id="foot" hidden></div>
   </div>`;
-  try { root.querySelector("#ver").textContent = "الإصدار " + chrome.runtime.getManifest().version; } catch {}
+  try { const vv = root.querySelector("#ver"), vt = "الإصدار " + chrome.runtime.getManifest().version; vv.textContent = vt;
+    chrome.storage.local.get("sabaDevId", d => { if (d?.sabaDevId) vv.textContent = vt + " · جهاز " + String(d.sabaDevId).slice(0, 5); }); } catch {}   // (1.20.0) رمز الجهاز: نفس اللي يطلع في تقارير الاتصال المباشر
   if (TOP) { const p0 = root.querySelector("#p"), fb = root.querySelector("#flip"); globalThis.sabaMode?.(p0);                     // (1.19.0) فاتح/غامق
     for (const ev of ["pointerdown", "pointerup", "dblclick"]) fb.addEventListener(ev, e => e.stopPropagation());                   // ما يصغّر اللوحة ولا يسحبها
     fb.onclick = () => globalThis.sabaFlip?.(); }
@@ -793,7 +794,7 @@
   const COPY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
 
   let reqImg = null;                       // صورة التقرير للطلب المفتوح (تجي من لوحة الموظفين)
-  let req = null, auto = true, minimized = false, queue = [], queueAt = 0, hidden = {}, showFields = false, fixOpen = false, sehaAlert = null, fxType = null, fxChecked = [], fxNoteVal = "";
+  let req = null, auto = true, minimized = false, queue = [], queueAt = 0, queueSrc = "", hidden = {}, showFields = false, fixOpen = false, sehaAlert = null, fxType = null, fxChecked = [], fxNoteVal = "";
   const FIX_FIELDS = [
     { k: "patientName", ar: "الاسم" }, { k: "idNumber", ar: "الهوية" }, { k: "dob", ar: "الميلاد" }, { k: "phone", ar: "الجوال" },
     // تواريخ الإجازة ما يعدّلها المريض — الموظف يتأكد منها من صورة التقرير
@@ -923,14 +924,19 @@
       const free = pend.filter(q => !q.lockedBy && !q.dateLock);
       const hh = queueAt ? new Date(queueAt).toLocaleTimeString("ar-SA", { hour: "2-digit", minute: "2-digit" }) : "";
       const sameId = q => q.idNumber && queue.some(o => o.id !== q.id && o.idNumber === q.idNumber && !isHidden(o.id));
-      b.innerHTML = `${dupHtml()}${queueStale() && queueAt ? (wantAt && Date.now() - wantAt < 2500 ? `<div class="note">⏳ يحدّث القائمة…</div>` : `<div class="note w">⏳ القائمة مو محدّثة (آخر تحديث ${hh}) — الأداة تتأكد من كل طلب قبل ما تفتحه</div>`) : ""}${gateOk() ? `<div class="note">⏸ متوقفة — ما تعبّي ولا تبدّل العيادة لين تختار طلب</div>` : `<div class="gate">${GATE_TXT}</div>`}
+      // (1.20.0) القائمة مو مؤكدة (ما وصلت / قديمة): تنبيه واضح + زر يفتح لوحة الإجازات — وما نكتب «ما فيه طلبات» إلا والقائمة مؤكدة
+      const stale = queueStale(), upd = stale && !!wantAt && Date.now() - wantAt < 2500;
+      const warn = !stale ? "" : upd ? `<div class="note">⏳ يحدّث القائمة…</div>`
+        : `<div class="note w">⚠️ القائمة مو محدّثة${hh ? ` (آخر تحديث ${hh})` : ""} — ممكن فيه طلبات جديدة ما تبان هنا.${pend.length ? " الأداة تتأكد من كل طلب قبل ما تفتحه." : ""}</div><button class="btn" id="openBoard" style="flex:none">افتح لوحة الإجازات عشان تتحدّث</button>`;
+      b.innerHTML = `${dupHtml()}${warn}${gateOk() ? `<div class="note">⏸ متوقفة — ما تعبّي ولا تبدّل العيادة لين تختار طلب</div>` : `<div class="gate">${GATE_TXT}</div>`}
         ${free.length ? `<button class="btn pri" id="nextReq" style="flex:none">▶ الطلب التالي: ${esc(free[0].patientName || "")}</button>` : ""}
         <div class="qh">الطلبات اللي تنتظر الرفع (${pend.length})</div>
         <div class="ql">${pend.map(q => `<button class="qi ${q.lockedBy ? "lk" : here(q) ? "here" : ""}" data-id="${esc(q.id)}"><b>${esc(q.patientName || "—")}${q.lockedBy ? ` <i class="lkb">مفتوح عند ${esc(q.lockedBy)}</i>` : ""}${sameId(q) ? ` <i class="lkb b2">نفس المراجع — طلب ثاني</i>` : ""}${q.dateLock ? ` <i class="lkb w">تعديل تاريخ — أكّده في اللوحة</i>` : q.dateFlag ? ` <i class="lkb r">${/🙋/.test(q.dateFlag) ? "🙋 تعديل تاريخ" : "⚠ تاريخ"}</i>` : ""}</b><span>${esc(TYPE_AR[q.type] || q.type)} · ${esc(q.account?.key || q.branch || "")}${here(q) ? " · حسابك الحالي" : ""}</span></button>`).join("")
-          || `<div class="empty">${queueAt && !queueStale() ? "ما فيه طلبات تنتظر ✓" : queueAt ? "ما فيه طلبات (حسب آخر قائمة وصلت)" : "افتح لوحة الموظفين عشان تظهر الطلبات هنا، أو اضغط زر صحة من الطلب."}</div>`}</div>
-        ${queueStale() && !queueAt ? "" : queueStale() ? "" : hh ? `<div class="tiny">آخر تحديث من لوحة الموظفين: ${hh}</div>` : ""}
+          || `<div class="empty">${!stale ? "ما فيه طلبات تنتظر ✓" : upd ? "⏳ يحدّث القائمة…" : "ما أقدر أتأكد الحين إذا فيه طلبات تنتظر."}</div>`}</div>
+        ${!stale && hh ? `<div class="tiny">${queueSrc === "direct" ? "آخر تحديث (مباشر ⚡)" : "آخر تحديث من لوحة الموظفين"}: ${hh}</div>` : ""}
         <details><summary>لصق طلب يدوي</summary><textarea id="paste" placeholder="الصق هنا (Ctrl+V)"></textarea></details>`;
       const nx = $("#nextReq"); if (nx) nx.onclick = () => useReq(free[0]);
+      const ob = $("#openBoard"); if (ob) ob.onclick = () => { try { chrome.runtime.sendMessage({ type: "SABA_OPEN_BOARD" }); } catch { /* الأداة تحدّثت */ } ob.textContent = "⏳ يفتح اللوحة…"; ob.disabled = true; setTimeout(() => askQueue(), 3000); };
       root.querySelectorAll(".qi").forEach(el => el.onclick = () => {
         const q = queue.find(x => x.id === el.dataset.id); if (!q) return;
         if (q.lockedBy) return toastLocal(`🔒 هالمراجع عند ${q.lockedBy} — ينفك لحاله لو ما اشتغل عليه 5 دقايق`);   // (1.9.2) قفل: ما يفتحه إلا واحد
@@ -1194,7 +1200,7 @@
     loadUnacked();
     req = d.sabaReq || null; auto = d.sabaAuto !== false; showFields = !!d.sabaShowFields; sehaAlert = d.sabaAlert || null;
     if (TOP && d.sabaPos2) placeAt(d.sabaPos2.x, d.sabaPos2.y);
-    queue = d.sabaQueue?.items || []; queueAt = d.sabaQueue?.at || 0; hidden = d.sabaHidden || {}; chrome.storage.local.remove("sabaDoneIds");
+    queue = d.sabaQueue?.items || []; queueAt = d.sabaQueue?.at || 0; queueSrc = d.sabaQueue?.src || ""; hidden = d.sabaHidden || {}; chrome.storage.local.remove("sabaDoneIds");
     if (req && !fillActive()) { req = null; if (TOP) chrome.storage.local.remove("sabaReq"); }   // طلب قديم → نتجاهله
     setMin(!req);                                                                             // بدون طلب: اللوحة مصغّرة وما تزعج
     if (TOP) document.documentElement.append(host);
@@ -1227,7 +1233,7 @@
       const sig = () => JSON.stringify(pendingQ().map(q => [q.id, q.type, q.branch, q.patientName, q.lockedBy || ""]));
       const lk = () => req ? queue.find(q => q.id === req.id)?.lockedBy || "" : "";
       const before = sig(), wasStale = queueStale(), lkBefore = lk();
-      queue = ch.sabaQueue.newValue?.items || []; queueAt = ch.sabaQueue.newValue?.at || 0;
+      queue = ch.sabaQueue.newValue?.items || []; queueAt = ch.sabaQueue.newValue?.at || 0; queueSrc = ch.sabaQueue.newValue?.src || "";
       if (req) { updateCount(); if (lk() !== lkBefore) render(); }               // تنبيه «فلان فاتح نفس الطلب»
       else if (before === sig() && wasStale === queueStale()) updateCount();  // نبضة كل دقيقة بدون تغيير → لا نعيد الرسم
       else if (!minimized) render(); else updateCount();

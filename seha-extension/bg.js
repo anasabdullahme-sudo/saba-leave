@@ -35,22 +35,31 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   // (1.9.2) تبويب لوحة الموظفين: كروم ما يطفيه لتوفير الذاكرة (كان يطفيه والقائمة تقدم)
   if (m?.type === "SABA_BOARD_HERE" && sender?.tab?.id) chrome.tabs.update(sender.tab.id, { autoDiscardable: false }).catch(() => {});
   if (m?.type === "SABA_NEED_BOARD") ensureBoard();
+  if (m?.type === "SABA_OPEN_BOARD") openBoard();                                    // (1.20.0) زر «افتح لوحة الإجازات» في الأداة
   if (m?.type === "SABA_WAKE_BOARD") { wakeBoard().then(sendResponse, () => sendResponse({ tabs: 0 })); return true; }   // (1.15.1)
   if (m?.type === "SABA_OPEN_REQ" && m.id) openReqOnBoard(m.id);
   // (1.11.0) «افتح في صحة»: تبويب صحة اللي استلم الطلب يطلع قدام — ولو ما فيه تبويب صحة نفتح واحد (الدخول محفوظ في نفس المتصفح)
   if (m?.type === "SABA_FOCUS_ME" && sender?.tab?.id) { chrome.tabs.update(sender.tab.id, { active: true }).catch(() => {}); if (sender.tab.windowId != null) chrome.windows.update(sender.tab.windowId, { focused: true }).catch(() => {}); }
   if (m?.type === "SABA_OPEN_SEHA") chrome.tabs.create({ url: "https://www.seha.sa/#/Dashboard", active: true }).catch(() => {});
 });
-// أداة صحة ما وصلتها قائمة واللوحة مو مفتوحة أبداً → نفتحها مثبّتة بالخلفية (مرة كل دقيقتين بالكثير)
+// (1.20.0) ما عاد نفتح اللوحة مثبّتة بالخلفية لحالنا. السبب: الموظف ينقل التبويب المثبّت لصفحة ثانية (الأطباء/الأسعار) من القائمة،
+// فما تبقى لوحة، فنفتح وحدة جديدة مثبّتة… وتتكرر (٣ و٤ تبويبات للموقع). الحين: لو فيه لوحة نايمة نصحّيها بس.
+// ولو ما فيه لوحة والاتصال المباشر مو شغّال: الأداة تعرض تنبيه واضح وزر «افتح لوحة الإجازات» (الموظف هو اللي يفتحها).
 const BOARD_URL = "https://anasabdullahme-sudo.github.io/saba-leave/staff.html";
-let boardOpenedAt = 0;
+const BOARD_Q = "https://anasabdullahme-sudo.github.io/saba-leave/staff*";
 async function ensureBoard() {
-  if (Date.now() - boardOpenedAt < 120000) return;
+  try { for (const t of await chrome.tabs.query({ url: BOARD_Q })) if (t.discarded) chrome.tabs.reload(t.id).catch(() => {}); } catch { /* */ }
+}
+// الزر: ما فيه لوحة → نفتحها بالخلفية (تبويب عادي مو مثبّت؛ الموظف يبقى في صحة والقائمة توصل خلال ثواني).
+// فيه لوحة والقائمة ما وصلت (نايمة / تبغى تسجيل دخول) → نصحّيها ونوديه لها يشوف وش فيها.
+async function openBoard() {
   try {
-    const tabs = await chrome.tabs.query({ url: "https://anasabdullahme-sudo.github.io/saba-leave/staff*" });
-    if (tabs.length) { for (const t of tabs) if (t.discarded) chrome.tabs.reload(t.id).catch(() => {}); return; }
-    boardOpenedAt = Date.now();
-    await chrome.tabs.create({ url: BOARD_URL, pinned: true, active: false });
+    const tabs = await chrome.tabs.query({ url: BOARD_Q });
+    if (!tabs.length) return void (await chrome.tabs.create({ url: BOARD_URL, active: false }));
+    const t = tabs.find(x => x.active) || tabs.sort((x, y) => (y.lastAccessed || 0) - (x.lastAccessed || 0))[0];
+    if (t.discarded) await chrome.tabs.reload(t.id).catch(() => {});
+    await chrome.tabs.update(t.id, { active: true });
+    try { await chrome.windows.update(t.windowId, { focused: true }); } catch { /* */ }
   } catch { /* */ }
 }
 
@@ -139,10 +148,12 @@ chrome.runtime.onStartup.addListener(pollAlerts);
    يبقى التبويب اللي الموظف عليه الحين (أو آخر واحد استخدمه)، والباقي ينقفل — بس لو مو ظاهر قدام أحد في نافذته،
    واللوحة الزيادة ما انلمست دقيقة، وأثير/صحة الزيادة ما انلمسوا ١٠ دقايق (عشان ما يضيع نموذج نصّه معبّى).
    صحة ما نقفل منها شي وقت رفع إجازة أو بحث شغّال. جهاز الطبيب ما نلمسه. */
+const SITE_PAGE = /^\/saba-leave\/(home|doctors|prices)(\.html)?$/;        // صفحات القراءة بس — صفحة المراجع وشاشة الطبيب ما نلمسها
 const dupKind = u => {
   try {
     const x = new URL(u);
     if (x.hostname === "anasabdullahme-sudo.github.io" && /^\/saba-leave\/staff(\.html)?$/.test(x.pathname)) return "board";
+    if (x.hostname === "anasabdullahme-sudo.github.io") { const m = SITE_PAGE.exec(x.pathname); if (m) return "site:" + m[1]; }   // (1.20.0)
     if (/(^|\.)athir\.net$/.test(x.hostname)) return "athir";
     if (/(^|\.)seha\.sa$/.test(x.hostname)) return "seha";
   } catch { /* */ }
@@ -154,7 +165,7 @@ const kindsGet = async () => { try { return (await chrome.storage.session.get("s
 let kindsChain = Promise.resolve();
 const kindsSet = (id, k) => { kindsChain = kindsChain.then(async () => { const m = await kindsGet(); if (k) m[id] = k; else delete m[id]; await chrome.storage.session.set({ sabaTabKinds: m }).catch(() => {}); }); return kindsChain; };
 chrome.runtime.onMessage.addListener((m, sender) => { if (m?.type === "SABA_TAB_KIND" && sender?.tab?.id != null && !sender.frameId) { kindsSet(sender.tab.id, dupKind(m.url || "")).then(dedupSoon); } });
-chrome.tabs.onRemoved.addListener(id => kindsSet(id, ""));
+chrome.tabs.onRemoved.addListener(id => { createdAt.delete(id); kindsSet(id, ""); });
 let dupBusy = false, dupT = 0;
 const dedupSoon = () => { clearTimeout(dupT); dupT = setTimeout(dedupTabs, 5000); };
 async function dedupTabs() {
@@ -168,11 +179,12 @@ async function dedupTabs() {
     const kinds = await kindsGet();
     for (const t of await chrome.tabs.query({})) {
       const k = t.id != null && !t.incognito && (t.url ? dupKind(t.url) : kinds[t.id]);
-      if (k) (groups[k] ||= []).push(t);
+      if (k) (groups[k.startsWith("site:") ? k + "|" + t.windowId : k] ||= []).push(t);   // صفحات الموقع: كل نافذة لحالها
     }
     const score = t => (t.active && focused && t.windowId === focused.id ? 4e13 : 0) + (t.active ? 2e13 : 0) + (t.lastAccessed || 0) + t.id / 1e9;
     for (const [k, list] of Object.entries(groups)) {
       if (list.length < 2 || (k === "seha" && sehaBusy)) continue;
+      if (k.startsWith("site:")) { await dedupSite(list); continue; }
       const keep = list.reduce((a, t) => score(t) > score(a) ? t : a);
       for (const t of list) {
         if (t.id === keep.id || t.active || t.audible) continue;                     // الظاهر في نافذته ما نقفله
@@ -181,6 +193,24 @@ async function dedupTabs() {
       }
     }
   } catch { /* */ } finally { dupBusy = false; }
+}
+/* (1.20.0) صفحات الموقع (الأطباء / الأسعار / الرئيسية): في نفس نافذة كروم نفس الرابط ما يبقى مفتوح مرتين.
+   يبقى التبويب الأقدم (والمثبّت أولى). تبويب جديد توّه انفتح على نفس الرابط → ينقفل ونحوّل الموظف للموجود (زي أثير).
+   والمكرر القديم ينقفل لو مو ظاهر قدام أحد وما انلمس دقيقة. التنقل داخل نفس التبويب ما يقفله. */
+const createdAt = new Map();
+chrome.tabs.onCreated.addListener(t => { if (t.id != null) { createdAt.set(t.id, Date.now()); if (createdAt.size > 200) createdAt.delete(createdAt.keys().next().value); } });
+async function dedupSite(list) {
+  const keep = list.reduce((a, t) => (!!t.pinned !== !!a.pinned ? (t.pinned ? t : a) : (t.id < a.id ? t : a)));
+  for (const t of list) {
+    if (t.id === keep.id) continue;
+    if (Date.now() - (createdAt.get(t.id) || 0) < 60e3) {
+      if (t.active) await chrome.tabs.update(keep.id, { active: true }).catch(() => {});
+      await chrome.tabs.remove(t.id).catch(() => {});
+      continue;
+    }
+    if (t.active || t.audible || Date.now() - (t.lastAccessed || 0) < 60e3) continue;
+    await chrome.tabs.remove(t.id).catch(() => {});
+  }
 }
 chrome.tabs.onUpdated.addListener((id, ch) => { if (ch.status === "complete" || ch.url) dedupSoon(); });
 chrome.tabs.onActivated.addListener(dedupSoon);

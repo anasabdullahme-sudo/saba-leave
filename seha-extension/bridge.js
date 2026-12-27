@@ -49,7 +49,7 @@
     }
     if (m.type === "SABA_CHECK_RES" && m.at) chrome.storage.local.set({ sabaCheckRes: { at: m.at, id: m.id, status: m.status, by: m.by || "", doneAt: m.doneAt || 0, unverified: !!m.unverified } });
     if (m.type === "SABA_QUEUE" && Array.isArray(m.items)) {
-      if (!dOn()) chrome.storage.local.set({ sabaQueue: { at: Date.now(), items: m.items.slice(0, 200) } });
+      if (!dOn() && !m.paused) chrome.storage.local.set({ sabaQueue: { at: Date.now(), items: m.items.slice(0, 200) } });   // (1.20.0) اللوحة نايمة = قائمتها قديمة → ما نحسبها تحديث (كانت تبان جديدة وهي قديمة)
       else if (D?.mode === "live") { /* القائمة من الاتصال المباشر */ }
       if (D && !dOn() && D.uid && !m.paused && Date.now() - (D.at || 0) < 45000) chrome.storage.local.set({ sabaBoardQ: { at: Date.now(), items: m.items.slice(0, 200) } });   // والمباشر واقف: يقارن قائمته بقائمة اللوحة (تأكد قبل التشغيل)
     }

@@ -2167,7 +2167,7 @@ function postQueue() {
     wakeCheck();
     // (27/12) ما نرسل قائمة للأداة إلا بعد ما توصل أول قائمة من السيرفر والموظف مسجّل دخول. قبلها (اللوحة توها مفتوحة، أو على شاشة الدخول)
     // كانت ترسل قائمة فاضية والأداة تكتب «ما فيه طلبات تنتظر ✓» وفيه طلبات تنتظر.
-    if (!extVersion || !S.pending || S.liveErr || S.stale !== false || !S.me || S.me.denied || !isLeader()) return;   // قائمة قديمة/مو من السيرفر → لا نرسلها                          // القائمة قديمة → الأداة تبيّن «القائمة مو محدّثة» بنفسها
+    if (!extVersion || !S.pending || S.liveErr || S.stale !== false || !S.me || S.me.denied || api.livePaused?.() || !isLeader()) return;   // + (27/12) اللوحة نايمة = قائمتها قديمة → ما نرسلها (أول حركة على الجهاز تصحّيها وترسل الجديدة)   // قائمة قديمة/مو من السيرفر → لا نرسلها                          // القائمة قديمة → الأداة تبيّن «القائمة مو محدّثة» بنفسها
     window.postMessage({ type: "SABA_QUEUE", paused: !!api.livePaused?.(), items: S.pending.map(x => ({ ...sehaPayload(x), sentAt: 0, lockedBy: openByOther(x) })) }, location.origin);   // paused: اللوحة نايمة (قائمتها قديمة) → الأداة ما تقارن بها
   } catch (err) { /* اللوحة لسى تحمّل */ }
 }
