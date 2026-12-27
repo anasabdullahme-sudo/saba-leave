@@ -738,11 +738,15 @@ export async function sweep() {
 /* ---------- (3.7.1) «وش تغيّر في الثابت اليوم»: الدوام الثابت + الإجازات + الدوام اللي بيبدأ — من نسخة البوت الحيّة (صفر قراءات) ---------- */
 function permSnap() {
   const b = A.getBoard() || {}, pl = A.getPlan() || {}, docs = {}, vacs = {}, plan = {};
-  for (const p of b.departments || []) for (const d of p.doctors || []) docs[d.id] = { n: A.shortName(d.name), dep: p.name || "", t: schedTxt(d), k: J([d.workdays || [], d.shifts || [], d.alts || [], d.tmp || null]) };
+  for (const p of b.departments || []) for (const d of p.doctors || []) docs[d.id] = { n: A.shortName(d.name), dep: p.name || "", t: schedTxt(d), k: stableJ([d.workdays || [], d.shifts || [], d.alts || [], d.tmp || null]) };
   for (const v of b.vacations || []) vacs[v.id || `${v.doctorId}:${v.start}`] = { d: v.doctorId, s: v.start || "", e: v.end || "" };
   for (const i of (pl.items || []).filter(i => i.kind === "set_schedule" || i.kind === "remove_doctor")) plan[i.id] = { d: i.doctorId, date: i.date || "", t: planTxt(i) };
-  return { docs, vacs, plan };
+  return { ver: SNAP_VER, docs, vacs, plan };
 }
+// (3.7.5) المقارنة بالمحتوى مو بترتيب الخانات. Firestore ما يثبّت ترتيب خانات الـmap: نفس الدوام يرجع مرة {s,e} ومرة {e,s} بعد أي حفظ للجدول
+// أو إعادة تشغيل، و JSON.stringify العادي يحسبها تغيير ← 27/12 طلعت 30 سطر «الدوام صار… (كان…)» والنص قبل وبعد نفسه. الحين المفاتيح تترتب قبل المقارنة.
+const SNAP_VER = 2;
+export const stableJ = x => JSON.stringify(x ?? null, (k, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(q => [q, v[q]])) : v);
 const vTxt = v => `${dmy(v.s)} → ${v.e ? dmy(v.e) : "مفتوحة"}`;
 /** الفرق بين نسختين — سطور جاهزة (بدون أي بيانات مراجعين؛ أسماء أطباء الجدول بس، وتروح لأنس على الخاص) */
 export function permDiff(a, b, today = "") {
@@ -751,7 +755,8 @@ export function permDiff(a, b, today = "") {
   for (const id of Object.keys(a.docs)) if (!b.docs[id]) out.push(`➖ د. ${nm(id)} انشال من الجدول`);
   for (const id of Object.keys(b.docs)) { const x = a.docs[id], y = b.docs[id]; if (!x) continue;
     if (x.dep !== y.dep) out.push(`🔀 د. ${nm(id)} انتقل من ${x.dep} إلى ${y.dep}`);
-    if (x.k !== y.k) out.push(`🕘 د. ${nm(id)} — الدوام الثابت صار: ${y.t} (كان: ${x.t})`); }
+    // نسخة قديمة (قبل 3.7.5، مفتاحها بترتيب الخانات) ما نقارن دوامها بالجديدة — أول ليلة بعد التحديث تصير أساس جديد بدون سطور غلط
+    if (x.k !== y.k && a.ver === b.ver) out.push(x.t !== y.t ? `🕘 د. ${nm(id)} — الدوام الثابت صار: ${y.t} (كان: ${x.t})` : `🕘 د. ${nm(id)} — تعديل في تفاصيل الدوام (أيام بدوام مختلف / المؤقت): ${y.t}`); }
   for (const [k, v] of Object.entries(b.vacs)) { const o = a.vacs[k]; if (!o) out.push(`🏖 د. ${nm(v.d)} — إجازة جديدة ${vTxt(v)}`); else if (o.s !== v.s || o.e !== v.e) out.push(`🏖 د. ${nm(v.d)} — الإجازة تعدّلت: ${vTxt(v)} (كانت ${vTxt(o)})`); }
   for (const [k, v] of Object.entries(a.vacs)) if (!b.vacs[k] && !(today && v.e && v.e < today)) out.push(`🏖 د. ${nm(v.d)} — انشالت إجازة ${vTxt(v)}`);   // إجازة خلصت وانشالت لحالها مو تغيير
   for (const [k, v] of Object.entries(b.plan)) if (!a.plan[k]) out.push(`📅 د. ${nm(v.d)} — من ${dmy(v.date)}: ${v.t}`);

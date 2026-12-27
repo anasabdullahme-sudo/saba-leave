@@ -452,6 +452,22 @@ reviewer = async () => ({ verdict: "ok" });
   const t = GD.permDiff(P0, P1, "2026-12-28");
   ok(t.some(x => /انشال من الجدول/.test(x)) && t.some(x => /انشالت إجازة 26\/12 → 31\/12/.test(x)), "الثابت: الحذف يطلع (طبيب وإجازة)", t.join(" | "));
   ok(!GD.permDiff(P0, P1, "2027-01-05").some(x => /انشالت إجازة/.test(x)), "الثابت: إجازة خلصت وانشالت لحالها ما تنحسب تغيير");
+  // (3.7.5) 27/12: طلعت 30 سطر «الدوام صار… (كان…)» والدوام نفسه — Firestore رجّع خانات الدوام بترتيب ثاني ({s,e} ↔ {e,s}) بعد حفظ الجدول
+  await GD.permDaily(true);                                                          // أساس جديد على الوضع الحالي
+  const flip = o => Array.isArray(o) ? o.map(flip) : o && typeof o === "object" ? Object.fromEntries(Object.keys(o).reverse().map(k => [k, flip(o[k])])) : o;
+  const b2 = db.peek("board/bawadi"); for (const pp of b2.departments) pp.doctors = pp.doctors.map(d => ({ ...d, shifts: flip(d.shifts), alts: d.alts ? flip(d.alts) : d.alts, ...(d.tmp ? { tmp: flip(d.tmp) } : {}) }));
+  const before = JSON.stringify(db.peek("board/bawadi").departments.flatMap(pp => pp.doctors).map(d => d.shifts));
+  await db.doc("board/bawadi").set(b2); await tick(120);
+  ok(before !== JSON.stringify(b2.departments.flatMap(pp => pp.doctors).map(d => d.shifts)), "الثابت: (تجهيز) ترتيب خانات الدوام انقلب فعلاً");
+  const l3 = await GD.permDaily(true);
+  ok(l3.length === 0, "الثابت: نفس الدوام بترتيب خانات مختلف → ولا سطر", l3.slice(0, 3).join(" | "));
+  ok(GD.stableJ({ s: 540, e: 1020, x: [{ b: 1, a: 2 }] }) === GD.stableJ({ x: [{ a: 2, b: 1 }], e: 1020, s: 540 }) && GD.stableJ([1, 2]) !== GD.stableJ([2, 1]), "الثابت: المقارنة تتجاهل ترتيب الخانات وتحترم ترتيب القوائم");
+  const O0 = { docs: { a: { n: "أ", dep: "x", t: "9ص–5م", k: '[[0],[{"s":540,"e":1020}],[],null]' } }, vacs: {}, plan: {} };          // نسخة محفوظة من 3.7.4 (بدون ver)
+  const N0 = { ver: 2, docs: { a: { n: "أ", dep: "x", t: "9ص–5م", k: GD.stableJ([[0], [{ s: 540, e: 1020 }], [], null]) } }, vacs: {}, plan: {} };
+  ok(GD.permDiff(O0, N0, "2026-12-28").length === 0, "الثابت: أول ليلة بعد التحديث (نسخة قديمة) ما تطلع سطور دوام غلط", GD.permDiff(O0, N0, "2026-12-28").join(" | "));
+  const N1 = { ver: 2, docs: { a: { ...N0.docs.a, k: GD.stableJ([[0], [{ s: 540, e: 1020 }], [{ days: [4], shifts: [{ s: 600, e: 900 }] }], null]) } }, vacs: {}, plan: {} };
+  const l4 = GD.permDiff(N0, N1, "2026-12-28");
+  ok(l4.length === 1 && /تعديل في تفاصيل الدوام/.test(l4[0]) && !/كان:/.test(l4[0]), "الثابت: تغيير حقيقي ما يبان في النص → سطر واضح بدون «كان» مكرر", l4.join(" | "));
   await dmQ("تراجع");
 }
 
