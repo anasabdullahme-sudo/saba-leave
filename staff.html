@@ -565,6 +565,7 @@ api.onAuth(user => {
     $("#vApp").hidden = true; $("#vLogin").hidden = false;
     $("#loginErr").textContent = user?.denied ? "هذا الحساب غير مفعّل كموظف. تواصل مع المسؤول." : "";
     if (user?.denied) api.logout();
+    S.stale = true;                                                               // (27/12) طلع من الحساب → القائمة اللي عندنا ما تنرسل للأداة
     S.unsub?.(); S.unsub = null; S.inUnsub?.(); S.inUnsub = null; return;
   }
   $("#vLogin").hidden = true; $("#vApp").hidden = false;
@@ -2161,7 +2162,9 @@ try { for (const k of Object.keys(localStorage)) if (k.startsWith("saba_sd_") &&
 function postQueue() {
   try {
     wakeCheck();
-    if (!extVersion || !S.pending || S.liveErr || S.stale || !isLeader()) return;   // قائمة قديمة/مو من السيرفر → لا نرسلها                          // القائمة قديمة → الأداة تبيّن «القائمة مو محدّثة» بنفسها
+    // (27/12) ما نرسل قائمة للأداة إلا بعد ما توصل أول قائمة من السيرفر والموظف مسجّل دخول. قبلها (اللوحة توها مفتوحة، أو على شاشة الدخول)
+    // كانت ترسل قائمة فاضية والأداة تكتب «ما فيه طلبات تنتظر ✓» وفيه طلبات تنتظر.
+    if (!extVersion || !S.pending || S.liveErr || S.stale !== false || !S.me || S.me.denied || !isLeader()) return;   // قائمة قديمة/مو من السيرفر → لا نرسلها                          // القائمة قديمة → الأداة تبيّن «القائمة مو محدّثة» بنفسها
     window.postMessage({ type: "SABA_QUEUE", paused: !!api.livePaused?.(), items: S.pending.map(x => ({ ...sehaPayload(x), sentAt: 0, lockedBy: openByOther(x) })) }, location.origin);   // paused: اللوحة نايمة (قائمتها قديمة) → الأداة ما تقارن بها
   } catch (err) { /* اللوحة لسى تحمّل */ }
 }
