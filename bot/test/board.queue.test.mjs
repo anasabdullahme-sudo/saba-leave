@@ -28,5 +28,5 @@ run("مو التبويب القائد", { S: { me, stale: false, pending: two },
 run("بدون أداة", { S: { me, stale: false, pending: two }, extVersion: "" }, null);
 run("جاهزة وفيها طلبين", { S: { me, stale: false, pending: two } }, 2);
 run("جاهزة والقائمة فاضية فعلاً", { S: { me, stale: false, pending: [] } }, 0);
-run("نايمة (قائمتها تنرسل ومعها paused)", { S: { me, stale: false, pending: two }, paused: true }, 2);
+run("نايمة (قائمتها قديمة) — ما تنرسل", { S: { me, stale: false, pending: two }, paused: true }, null);
 console.log(`\n${pass}/${pass + fail}`); process.exit(fail ? 1 : 0);
