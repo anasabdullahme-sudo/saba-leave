@@ -188,16 +188,20 @@ export const fixLink = id => new URL(`./?fix=${id}`, location.href).href;
 export function fixMessage({ name, ref, type, newType, fields, note, link }) {
   const TN = { sick: "إجازة مرضية", companion: "إجازة مرافق", attendance: "مشهد حضور" };
   const t = TN[type] || "الإجازة", changed = newType && newType !== type;
+  // (26/12) الرابط فوق ومكتوب عليه «رابط التعديل»، وسطر صريح «لا تكتبها هنا» — أغلب المراجعين كانوا يكتبون البيانات في المحادثة بدل ما يضغطون الرابط
+  const what = (fields || []).map(fixLabel).join("، ");
   return [
     `السلام عليكم${name ? " " + name.split(" ")[0] : ""} 🌷`,
-    `معك فريق الموظفين بخصوص طلب رفع ${t}${ref ? " رقم " + ref : ""}.`,
-    changed ? `طلبك لازم يكون «${TN[newType]}» بدل «${t}»، ونحتاج تكمّل البيانات الناقصة.` : "",
-    `نحتاج تصحيح: ${fields.map(fixLabel).join("، ")}`,
-    note ? `ملاحظة: ${note}` : "",
+    `طلبك${ref ? " رقم " + ref : ""} يحتاج تعديل.`,
     "",
-    "عدّل بياناتك من الرابط، ونكمل رفع طلبك على طول:",
+    "👇 *رابط التعديل — اضغط عليه:*",
     link,
-  ].filter((l, i, arr) => l || i === arr.length - 3).join("\n");
+    "",
+    changed ? `طلبك لازم يكون «${TN[newType]}» بدل «${t}».` : null,
+    what ? `${changed ? "كمّل" : "عدّل"} منه: ${what}` : null,
+    note ? `ملاحظة: ${note}` : null,
+    "*لا تكتبها هنا في المحادثة.*",
+  ].filter(l => l !== null).join("\n");
 }
 
 /* ---------- تطبيع الأسماء + مطابقة الطبيب ---------- */
