@@ -78,7 +78,9 @@ export function startMirror({ db, log, project, version, envUrl = process.env.RT
     }
     return false;
   }
-  const hb = () => rdb?.ref("meta").update({ hb: ServerValue.TIMESTAMP, v: version, n: S.n, bytes: S.bytes, bot: pack(botStatus()) || {},
+  // (3.7.4) النبض يمشي بس والقائمة منسوخة وسليمة (S.ok). لو مستمع Firestore طاح (مثلاً خلصت القراءات) والبوت نفسه شغال، كان النبض يستمر
+  // والأداة/اللوحات تحسب النسخة حيّة وهي واقفة. الحين: النبض يوقف → بعد دقيقتين ونص يرجعون للطريقة القديمة لحالهم. باقي /meta (الإعدادات وحالة الواتساب) يتحدث عادي.
+  const hb = () => rdb?.ref("meta").update({ ...(S.ok ? { hb: ServerValue.TIMESTAMP } : {}), ok: !!S.ok, v: version, n: S.n, bytes: S.bytes, bot: pack(botStatus()) || {},
     cfg: { tool: S.cfg.tool === "on" ? "on" : "off", queue: S.cfg.queue || "fs", ...(S.cfg.toolMin ? { toolMin: String(S.cfg.toolMin) } : {}), ...(S.cfg.toolDev ? { toolDev: S.cfg.toolDev } : {}) } }).catch(e => warn(e, "النبض"));   // إعدادات الأداة هنا بعد (الأداة تسمع /meta و /q بس)
   async function applyMode() {
     const d = decideMode({ env: envMode, cfg: S.cfg, diag: S.diag });

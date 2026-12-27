@@ -36,7 +36,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.7.3";
+const VERSION = "3.7.4";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1491,7 +1491,7 @@ async function quotaUsage() {
     const q = new URLSearchParams({ filter: `metric.type="firestore.googleapis.com/document/${k}_count"`, "interval.startTime": new Date(start).toISOString(), "interval.endTime": new Date(end).toISOString(),
       "aggregation.alignmentPeriod": secs + "s", "aggregation.perSeriesAligner": "ALIGN_SUM", "aggregation.crossSeriesReducer": "REDUCE_SUM" });
     const r = await fetch(`https://monitoring.googleapis.com/v3/projects/${serviceAccount().project_id}/timeSeries?${q}`, { headers: { Authorization: "Bearer " + access_token } });
-    if (!r.ok) { const e = new Error(`monitoring ${r.status}`); e.status = r.status; throw e; }
+    if (!r.ok) { const body = (await r.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 300); const e = new Error(`monitoring ${r.status} ${body}`); e.status = r.status; throw e; }   // (3.7.4) نكتب رد Google في السجل (كان 403 بدون سبب)
     const j = await r.json();
     out[k] = (j.timeSeries || []).reduce((a, t) => a + (t.points || []).reduce((b, pt) => b + +(pt.value?.int64Value || 0), 0), 0);
   }
