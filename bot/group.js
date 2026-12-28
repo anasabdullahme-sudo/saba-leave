@@ -15,7 +15,7 @@ import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesI
 import { sendPoll, onPoll, setPollCc } from "./polls.js";
 import { lessonsBlock, addFix, initLessons } from "./lessons.js";
 import { aiStrong, strongReady } from "./ai.js";
-import { initGuard, guardOn, gstat, gateEvents, review, isRisky, snapshot, snapshotFresh, saveUndo, undo as guardUndo, undoCodeIn, lastUndo, readSaved, askAuthor, onGuardVote, arbiter, choose, pollPre, pollCc, logMsg, guardCmd, reviewMode, shadowReview, dayWordHit, pickAnswer, closePend, setAskWriter } from "./guard.js";   // (3.7.0) الحارس · (3.7.1) المراجع «مراقب بس»
+import { noteRemoveQ, closeRemoveQ, initGuard, guardOn, gstat, gateEvents, review, isRisky, snapshot, snapshotFresh, saveUndo, undo as guardUndo, undoCodeIn, lastUndo, readSaved, askAuthor, onGuardVote, arbiter, choose, pollPre, pollCc, logMsg, guardCmd, reviewMode, shadowReview, dayWordHit, pickAnswer, closePend, setAskWriter } from "./guard.js";   // (3.7.0) الحارس · (3.7.1) المراجع «مراقب بس»
 
 import { initUmode, uMode, uCmd, readNew, noteShadow, judge as judgeNew, askWriter } from "./umode.js";       // (3.8.0) القارئ الجديد
 import { sigOf, world } from "./understand.js";
@@ -99,7 +99,7 @@ export function initGroup(opts) {
   initChangelog({ log, docs: () => docs(), shortName });                       // (3.4.0) سجل التغييرات (أسبوعين)
   // (3.7.0) الحارس: فحصين قبل أي حفظ + السؤال لكاتب الرسالة + تقرير مقري من الجدول + تراجع
   initGuard({ log, db, docs, shortName, norm, hm, nowR, isoPlus, getBoard: () => board, getToday: () => today, getPlan: () => planCur, matchDoctor, dmAdmin, askPollAdmin: askPoll,
-    sendText: (jid, text) => getSock().sendMessage(jid, { text }).then(() => true), sendPollTo: (jid, q, o, kind, c) => sendPoll(jid, q, o, kind, c), authorOf, applyConfirmed, reprocess, extraNight: day => judgeNew(day) });
+    sendText: (jid, text) => getSock().sendMessage(jid, { text }).then(() => true), sendPollTo: (jid, q, o, kind, c) => sendPoll(jid, q, o, kind, c), authorOf, applyConfirmed, reprocess, extraNight: day => judgeNew(day), reaskRemove });
   onPoll("gq", onGuardVote); setPollCc(pollCc, pollPre);
   db.doc("board/bawadi").onSnapshot(d => {
     const prevB = board;
@@ -732,7 +732,17 @@ async function apply(evs, ctx) {
       // يرجع من الإجازة: نهاية إجازته = اليوم اللي قبل المباشرة
       if (e.kind === "returns" && d) {
         const day = /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? e.start_date : (dayOf(ctx.text) || "");
-        if (day) { backs.push({ d, day }); applied.push("returns"); (ctx.rep ||= []).push(`🔙 د. ${shortName(d.name)} — يباشر ${day.split("-").reverse().slice(0, 2).join("/")}\n   الموقع: إجازته تخلص ${isoPlus(day, -1).split("-").reverse().slice(0, 2).join("/")}`); }
+        if (day) {
+          // (3.8.3) نقول اللي بيصير فعلاً: 26/12 «يباشر الثلاثاء» وإجازته خلصت الجمعة → ما انحفظ شي والبوت كتب «إجازته تخلص…» و«انحفظ»
+          const dm = x => x.split("-").reverse().slice(0, 2).join("/"), pl = backPlan(board?.vacations || [], d, day, t.iso), head = `🔙 د. ${shortName(d.name)} — يباشر ${dm(day)}`;
+          e.__back = pl.act; e.__backDay = day;
+          if (pl.act === "cut") { backs.push({ d, day }); applied.push("returns"); (ctx.rep ||= []).push(`${head}\n   الموقع: إجازته تخلص ${dm(pl.end)}`); }
+          // سطر ℹ️ عشان يطلع في تقرير الحارس جنب «المحفوظ الآن» (التقرير يعرض سطور التنبيه بس)
+          else if (pl.act === "ext") { backs.push({ d, day }); applied.push("returns"); (ctx.rep ||= []).push(`ℹ️ د. ${shortName(d.name)} — يباشر ${dm(day)}: إجازته كانت لين ${dm(pl.from)} — مدّدتها لين ${dm(pl.end)}`); }
+          else if (pl.act === "same") { applied.push("returns"); (ctx.rep ||= []).push(`ℹ️ د. ${shortName(d.name)} — يباشر ${dm(day)}: إجازته مسجّلة لين ${dm(pl.end)} من قبل — ما تغيّر شي`); }
+          else if (day <= t.iso) (ctx.rep ||= []).push(`ℹ️ د. ${shortName(d.name)} — «يباشر ${dm(day)}»: ما عليه إجازة مسجّلة — ما تغيّر شي`);
+          else (ctx.rep ||= []).push(`🤔 د. ${shortName(d.name)} — «يباشر ${dm(day)}»: ما له إجازة مسجّلة أمدّدها — ما غيّرت شي. لو هو غايب لين يباشر اكتب لي: «د. ${shortName(d.name)} إجازة من اليوم لين ${dm(pl.end)}»`);
+        }
         continue;
       }
       // بيروح من الفرع: ما نحذف لحالنا — نسأل المسؤول
@@ -965,6 +975,9 @@ function sameAsDm(text) {
   return dmSeen.some(x => { if (Date.now() - x.at > 3 * 3600e3) return false; let c = 0; for (const w of a) if (x.tok.has(w)) c++; return c / (a.size + x.tok.size - c) >= 0.7; });
 }
 const SHIFT_END = /(انته[يت]|خلص|خلصت)\s+(دوامه|دوامها|الدوام|دوام|شفته|شفتها)|(دوامه|دوامها|شفته|شفتها)\s+(انتهي|انتهت|خلص|خلصت)/;
+// (3.8.3) «دكتورة وجدان مشيت» (26/12) انحفظت «يطلع بدري» بدون وقت — «مشى/مشت/مشيت/غادر/انصرف» بدون وقت = نفس «خلص دوامه»: طلع الحين. النفي والسؤال لا.
+const GONE_W = /(^|\s)و?(مشي|مشت|مشيت|مشوا|مشو|غادر|غادرت|انصرف|انصرفت)(\s|$)/, NOT_GONE = /(^|\s)(ما|لسا|لسه|لسي|لساته|لساتها|مو|مش|لم|باقي|باقيه)\s+(مشي|مشت|مشيت|مشوا|مشو|غادر|غادرت|انصرف|انصرفت)/;
+const shiftEnded = (n, text) => SHIFT_END.test(n) || (GONE_W.test(n) && !NOT_GONE.test(n) && !/[؟?]/.test(String(text || "")));
 const NEXT_WEEK = /الاسبوع\s+(القادم|الجاي|المقبل|الي بعده|اللي بعده)/;
 const STOP_W = /(^|\s)و?(وقف|وقفوا|وقفو|اوقف|اوقفوا|وقفي)(\s|$)/, NO_STOP = /(^|\s)(ما|لا|مو|مش|بدون)\s+(وقف|توقف|توقفوا|توقفون|يوقف)/;
 const PLURAL_FREE = /(^|\s)و?(فاضيين|فاضين|فاضيات)(\s|$)/;
@@ -999,7 +1012,7 @@ function quietFix(evs, text, quoted, at = Date.now()) {
   const loose = keep.unclear || !out.length;                // الذكاء مو متأكد أو ما طلّع شي → نكمّل من القواعد
   try {
     // ١) «انتهى/خلص دوامه» بدون وقت = تذكير (بعد وقته المسجّل: ولا شي — قبله: خلص الحين)
-    if (SHIFT_END.test(n) && !/\d/.test(latin(text))) {
+    if (shiftEnded(n, text) && !/\d/.test(latin(text))) {
       const ds = [...new Map([...out.map(who), fuzzyPick(text), quoted ? fuzzyPick(quoted) : null].filter(Boolean).map(d => [d.id, d])).values()];
       if (ds.length) {
         dropFor(ds.map(d => d.id)); out = out.filter(e => who(e));
@@ -1353,20 +1366,38 @@ async function updateSchedules(list, ctx) {
 }
 
 // يرجع من إجازة: نقفل الإجازة المفتوحة/الحالية يوم قبل المباشرة
+/* (3.8.3) وش يصير لإجازات الطبيب لما ينكتب «يباشر يوم كذا» (end = اليوم اللي قبل المباشرة):
+   cut  = إجازة تتعدى end → تتقصّر لين end (القديم)
+   same = إجازة تخلص end بالضبط → ولا شي
+   ext  = ما فيه إجازة شغّالة، بس آخر إجازة خلصت قريب (آخر 7 أيام) و end اليوم أو بعده → تتمدد لين end («يباشر الثلاثاء» وإجازته المسجّلة خلصت الجمعة)
+   none = ما له إجازة تتعلق بهذا — ما ينحفظ شي (وما نقول «انحفظ») */
+const BACK_EXT_DAYS = 7;
+function backPlan(vacations, d, day, today) {
+  const end = isoPlus(day, -1), mine = (vacations || []).filter(v => v.doctorId === d.id || (d.code && String(v.code) === String(d.code)));
+  const vs = mine.filter(v => v.start <= end && (!v.end || v.end > end));
+  if (vs.length) return { act: "cut", end, vs };
+  if (mine.some(v => v.start <= end && v.end === end)) return { act: "same", end };
+  const last = mine.filter(v => v.end && v.end < end && v.start <= end && v.end >= isoPlus(today, -BACK_EXT_DAYS)).sort((a, b) => b.end.localeCompare(a.end))[0];
+  if (last && end >= today) return { act: "ext", end, from: last.end, v: last };
+  return { act: "none", end };
+}
 async function endVacations(list, ctx) {
+  let res = [];
   await db.runTransaction(async tx => {
     const ref = db.doc("board/bawadi"), prev = db.doc("board/bawadi_prev"), cur = (await tx.get(ref)).data(); if (!cur) return;
-    const next = structuredClone(cur); let n = 0;
+    const next = structuredClone(cur); let n = 0; res = [];
     for (const { d, day } of list) {
-      const end = isoPlus(day, -1);
-      const vs = (next.vacations || []).filter(v => (v.doctorId === d.id || (d.code && String(v.code) === String(d.code))) && v.start <= end && (!v.end || v.end > end));   // كل إجازاته المفتوحة
-      for (const v of vs) { v.end = end; n++; }
+      const pl = backPlan(next.vacations || [], d, day, nowR().iso);
+      res.push({ id: d.id, act: pl.act, end: pl.end, ...(pl.from ? { from: pl.from } : {}) });
+      if (pl.act === "cut") for (const v of pl.vs) { v.end = pl.end; n++; }                // كل إجازاته المفتوحة
+      else if (pl.act === "ext") { pl.v.end = pl.end; n++; }
     }
     if (!n) return;
     next.log = [{ at: Date.now(), by: `البوت (${ctx.by})`, what: "نهاية إجازة من القروب" }, ...(cur.log || [])].slice(0, 60);
     next.updatedAt = Date.now(); next.updatedBy = "البوت";
     tx.set(prev, { ...cur, savedAt: Date.now(), replacedBy: "نهاية إجازة" }); tx.set(ref, next);
   });
+  return res;
 }
 // «موجود» وهو في إجازة: الإجازة اللي بدأت قبل اليوم تخلص أمس، واللي تبدأ اليوم تتأخر لبكرة (أو تنشال لو هي يوم واحد)
 const HERE_KINDS = new Set(["present", "starts_at", "late", "free", "resume", "busy", "appointments_only", "leaves_at", "stop"]);
@@ -1417,6 +1448,14 @@ async function askRemove(d, e, ctx) {
   const from = /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? e.start_date : "";
   await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => Date.now() - i.at < 3 * DAY), { code, at: Date.now(), text: srcOf(ctx).slice(0, 600), by: ctx.by, key: null, evs: [], remove: { id: d.id, name: shortName(d.name), from } }].slice(-30) }); });
   await dmAdmin(`👋 د. ${shortName(d.name)} بيروح من الفرع؟  #${code}\nمن رسالة ${ctx.by}: «${srcOf(ctx).slice(0, 200)}»\n\nأشيله من الجدول؟ اسحب هذي الرسالة ورد «نعم» أو «لا».`);
+  noteRemoveQ({ code, id: d.id, name: shortName(d.name), from, by: ctx.by, text: srcOf(ctx) });      // (3.8.3) ما انرد عليه → يتكرر كل ليلة (كان ينسأل مرة وينتسى)
+}
+/** (3.8.3) تذكير الليل بسؤال شيل ما انرد عليه: نرجّع السؤال في قائمة الانتظار (عشان الرد عليه يشتغل) ونرسله من جديد بنفس الرمز */
+async function reaskRemove(q, last = false) {
+  const ref = db.doc("bot/pending_clarify");
+  await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => i.code !== q.code && Date.now() - i.at < 3 * DAY), { code: q.code, at: Date.now(), text: String(q.text || "").slice(0, 600), by: q.by || "", key: null, evs: [], remove: { id: q.id, name: q.name, from: q.from || "" } }].slice(-30) }); });
+  const since = new Date(q.at + 3 * 3600e3).toISOString().slice(5, 10).split("-").reverse().map(Number).join("/");
+  await dmAdmin(`👋 تذكير: د. ${q.name} بيروح من الفرع؟  #${q.code}\nمن رسالة ${q.by || "القروب"} (${since}): «${String(q.text || "").slice(0, 200)}»\nسألتك وما جاني رد، وهو لسى في الجدول.\n\nأشيله من الجدول؟ اسحب هذي الرسالة ورد «نعم» أو «لا».${last ? "\n(آخر تذكير — بعده ما أسأل عنه)" : ""}`);
 }
 async function removeDoctor(id, by) {
   let name = "", removed = null;
@@ -1668,12 +1707,13 @@ async function handleClarify(m, text, who = "admin") {
   }
   if (it.remove) {
     if (saidYesRemove(n)) {
+      closeRemoveQ(it.code);
       await db.doc("bot/pending_clarify").set({ items: items.filter(i => i.code !== it.code) });
       if (it.remove.from && it.remove.from > nowR().iso) { await db.doc("board/bawadi_plan").set({ items: FieldValue.arrayUnion({ id: uid(), date: it.remove.from, doctorId: it.remove.id, kind: "remove_doctor", by: "المسؤول" }) }, { merge: true }); await say(`تمام، بشيل د. ${it.remove.name} من الجدول يوم ${it.remove.from.split("-").reverse().slice(0, 2).join("/")}.`); }
       else { const nm = await removeDoctor(it.remove.id, "البوت (موافقة المسؤول)"); await say(nm ? `✅ شلت د. ${nm} من الجدول نهائياً. (لو غلط اكتب «رجّع د. ${nm} للجدول»)` : "ما لقيته في الجدول."); }
       return true;
     }
-    if (saidKeep(n)) { await db.doc("bot/pending_clarify").set({ items: items.filter(i => i.code !== it.code) }); await say(`تمام، د. ${it.remove.name} باقي في الجدول.`); return true; }
+    if (saidKeep(n)) { closeRemoveQ(it.code); await db.doc("bot/pending_clarify").set({ items: items.filter(i => i.code !== it.code) }); await say(`تمام، د. ${it.remove.name} باقي في الجدول.`); return true; }
   }
   if (it.report && /^(صح|صحيح|تمام|اوكي|ok|👍)(\s|$)/.test(n)) { await say("👍"); return true; }
   const dayAns = /^(يوم\s+)?(ال)?(سبت|احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه)$|^(اليوم|بكره|بكرا|غدا)$/.test(n.trim());   // جواب «أي يوم؟» بكلمة وحدة
@@ -2231,6 +2271,12 @@ async function verifyApplied(evs, ctx) {
       else if (e.kind === "starts_at" && ((e.at_min != null && x.from != null && z(x.from) !== z(e.at_min)) || (e.until_min != null && x.until != null && z(x.until) !== z(e.until_min)))) bad.push(nm + " (وقت الدوام)");
       continue;
     }
+    if (e.kind === "returns" && e.__backDay && ["cut", "ext", "same"].includes(e.__back)) {   // (3.8.3) المباشرة: إجازته لازم تخلص اليوم اللي قبلها، وما فيه إجازة تغطي يوم المباشرة
+      b ||= (await db.doc("board/bawadi").get()).data();
+      const mine = (b?.vacations || []).filter(v => v.doctorId === d.id || (d.code && String(v.code) === String(d.code))), end = isoPlus(e.__backDay, -1);
+      if (!mine.some(v => v.end === end) || mine.some(v => v.start <= e.__backDay && (!v.end || v.end >= e.__backDay))) bad.push(nm + ` (المباشرة ${e.__backDay.split("-").reverse().slice(0, 2).join("/")} — الإجازة ما تعدّلت)`);
+      continue;
+    }
     if (["returns", "info_change", "leaves_branch", "new_doctor", "moved", "schedule_change", "none"].includes(e.kind)) continue;   // لها تأكيدها الخاص
     if (fut && PLAN_KINDS.includes(e.kind)) { if (!items.some(i => i.doctorId === d.id && i.date === fut)) bad.push(nm + " (حالة " + DAYN[new Date(fut + "T12:00:00Z").getUTCDay()] + ")"); continue; }
     if (e.kind === "resume") { if (st[d.id]?.kind === "stop") bad.push(nm + " (رجع يستقبل)"); continue; }
@@ -2262,4 +2308,4 @@ export async function understandGroup(text, quoted = "", by = "القروب", at
 export const boardDocs = () => docs();
 export const boardRaw = () => board;                                         // (3.5.0) للنسخة الاحتياطية
 export const findDoc = (name, dept) => matchDoctor(name, dept);
-export const _g = { quietFix: (...a) => quietFix(...a), ruleParse: (...a) => ruleParse(...a), sameAsDm, noteDm, strangerIn, setBoard: (b, td) => { board = b; today = td || null; }, apply: (...a) => apply(...a), fixEvents: (...a) => fixEvents(...a), verifyApplied: (...a) => verifyApplied(...a), matchDoctor: (...a) => matchDoctor(...a) };   // (3.0.0) للاختبار
+export const _g = { backPlan: (...a) => backPlan(...a), endVacations: (...a) => endVacations(...a), askRemove: (...a) => askRemove(...a), quietFix: (...a) => quietFix(...a), ruleParse: (...a) => ruleParse(...a), sameAsDm, noteDm, strangerIn, setBoard: (b, td) => { board = b; today = td || null; }, apply: (...a) => apply(...a), fixEvents: (...a) => fixEvents(...a), verifyApplied: (...a) => verifyApplied(...a), matchDoctor: (...a) => matchDoctor(...a) };   // (3.0.0) للاختبار

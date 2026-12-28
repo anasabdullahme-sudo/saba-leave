@@ -20,7 +20,7 @@ const ASK_WAIT = +(process.env.GUARD_ASK_WAIT_MIN || 30) * 60000;         // ك�
 const SCOPE = () => String(process.env.REVIEW_SCOPE || "all").toLowerCase(); // all = كل تغيير · risky = الدائم والإجازات والرسايل اللي فيها أكثر من طبيب
 
 let A = null;                                                              // أدوات group.js (تنحقن في initGuard)
-let S = { on: true, pend: {}, undo: {}, stats: {}, night: null, shadow: [], perm: null, rmode: "" };
+let S = { on: true, pend: {}, undo: {}, stats: {}, night: null, shadow: [], perm: null, rmode: "", rmq: {} };
 let LOG = [];
 let saveT = null, logT = null;
 
@@ -33,7 +33,7 @@ const one = (s, n = 200) => String(s || "").replace(/\s*\n\s*/g, " ⏎ ").slice(
 
 /* ---------- الحفظ على القرص ---------- */
 function load() {
-  try { const x = JSON.parse(fs.readFileSync(FILE, "utf8")); if (x && typeof x === "object") S = { on: x.on !== false, pend: x.pend || {}, undo: x.undo || {}, stats: x.stats || {}, night: x.night || null, self: x.self || null, shadow: Array.isArray(x.shadow) ? x.shadow : [], perm: x.perm || null, rmode: x.rmode || "" }; } catch { /* أول مرة */ }
+  try { const x = JSON.parse(fs.readFileSync(FILE, "utf8")); if (x && typeof x === "object") S = { on: x.on !== false, pend: x.pend || {}, undo: x.undo || {}, stats: x.stats || {}, night: x.night || null, self: x.self || null, shadow: Array.isArray(x.shadow) ? x.shadow : [], perm: x.perm || null, rmode: x.rmode || "", rmq: x.rmq && typeof x.rmq === "object" ? x.rmq : {} }; } catch { /* أول مرة */ }
   try { const l = JSON.parse(fs.readFileSync(LOGF, "utf8")); if (Array.isArray(l)) LOG = l; } catch { LOG = []; }
 }
 function save() {
@@ -70,7 +70,7 @@ let writer = () => false;                                                  // (3
 export const setAskWriter = fn => { writer = fn; };
 export const gstat = (k, n = 1) => stat(k, n);
 export const guardOn = () => !!A && S.on && String(process.env.GUARD || "on").toLowerCase() !== "off" && !inCompare();
-export const _guard = { get state() { return S; }, get log() { return LOG; }, reset() { S = { on: true, pend: {}, undo: {}, stats: {}, night: null, shadow: [], perm: null, rmode: "" }; LOG = []; } };
+export const _guard = { get state() { return S; }, get log() { return LOG; }, reset() { S = { on: true, pend: {}, undo: {}, stats: {}, night: null, shadow: [], perm: null, rmode: "", rmq: {} }; LOG = []; NAMES.clear(); } };
 /**
  * (3.7.1) وضع المراجع الثاني:
  *   shadow (الافتراضي) = «مراقب بس»: التغيير ينحفظ بفحص الكود، والمراجع يراجع بعد الحفظ ويسجّل رأيه — ما يوقف شي ولا يسأل أحد.
@@ -480,12 +480,16 @@ function buildSnap(ids, b, td, pl) {
     docs: Object.fromEntries(ids.map(id => [id, clone(rawDoc(b, id))])),
     away: (b?.awayDays || []).filter(x => ids.includes(x.doctorId)).map(x => ({ ...x })), vacs: (b.vacations || []).filter(v => ids.includes(v.doctorId)).map(clone) };
 }
-export function snapshot(ids) { return buildSnap(ids, A.getBoard(), A.getToday(), A.getPlan()); }
+// (3.8.3) آخر اسم معروف لكل طبيب: «المحفوظ الآن» بعد حذف طبيب كان يكتب رقمه الخام «(d12ab) — مو موجود في الجدول». النسخة تنأخذ قبل أي تغيير، فالاسم ينحفظ هنا قبل الحذف.
+const NAMES = new Map();
+const remember = () => { try { for (const d of A.docs()) if (d?.id && d.name) NAMES.set(d.id, A.shortName(d.name)); if (NAMES.size > 600) NAMES.clear(); } catch { /* */ } };
+export function snapshot(ids) { remember(); return buildSnap(ids, A.getBoard(), A.getToday(), A.getPlan()); }
 /**
  * (3.7.1) نفس النسخة لكن من نسخة المخزن (store.js) اللي تتحدّث لحظة الكتابة نفسها — صفر قراءات من Firebase.
  * نسخة group.js (board/today/planCur) تتأخر جزء من الثانية بعد أي كتابة؛ ولو أخذنا منها مباشرة بعد «تراجع» طلعت النسخة قديمة.
  */
 export async function snapshotFresh(ids) {
+  remember();
   try {
     const [b, td, pl] = await Promise.all(["board/bawadi", "board/bawadi_today", "board/bawadi_plan"].map(p => A.db.doc(p).get().then(d => (d.exists === false ? null : d.data()) || null)));
     return buildSnap(ids, b, td, pl);
@@ -668,7 +672,11 @@ export function savedLines(ids, R = {}, evs = []) {
   const st = td.date === t.iso ? td.st || {} : {}, out = [];
   for (const id of [...new Set(ids || [])]) {
     const raw = rawDoc(b, id), d = A.docs().find(x => x.id === id);
-    if (!raw && !d) { out.push(`• (${id}) — مو موجود في الجدول`); continue; }
+    if (!raw && !d) {                                                            // (3.8.3) انشال من الجدول → اسمه، مو رقمه الخام
+      const nm = NAMES.get(id) || String(Array.from(evs || []).find(e => e.doctor_id === id && e.name)?.name || "").replace(/^د\.?\s*/, "").trim();
+      out.push(nm ? `• د. ${nm} — انشال من الجدول (مو موجود فيه الحين)` : "• طبيب انشال من الجدول (مو موجود فيه الحين)"); continue;
+    }
+    NAMES.set(id, A.shortName((raw || d).name));
     const mine = Array.from(evs || []).filter(e => e.doctor_id === id), perm = mine.some(e => ["schedule_change", "info_change", "new_doctor"].includes(e.kind) || e.__week || e.__tmp);
     const L = [];
     if (st[id]) L.push("اليوم: " + stTxt(st[id]));
@@ -784,6 +792,34 @@ export async function sweep() {
     } }
   await nightly().catch(e => A.log?.warn?.({ err: String(e?.message || e) }, "الحارس: مراجعة الليل"));
   await permDaily().catch(e => A.log?.warn?.({ err: String(e?.message || e) }, "الحارس: سطر الثابت"));
+  await removeDaily().catch(e => A.log?.warn?.({ err: String(e?.message || e) }, "الحارس: تذكير سؤال الشيل"));
+}
+
+/* ---------- (3.8.3) «أشيله من الجدول؟» بدون رد: يتكرر كل ليلة لين ينرد عليه ----------
+   11/12 ماجد كتب إن طبيب رجع لفرعه، البوت سأل أنس مرة وما جاه رد، والسؤال انتهى بعد ساعات — والطبيب بقي في الجدول أسبوعين.
+   الحين السؤال ينحفظ هنا (قرص Railway، صفر قراءات): كل ليلة من 10 ينرسل من جديد لين يجي «نعم» أو «لا»، أو الطبيب ينشال من الجدول بأي طريقة. الحد 7 تذكيرات. */
+const RM_MAX = 7;
+export function noteRemoveQ(q) {
+  if (!q?.code || !q.id) return;
+  S.rmq ||= {};
+  for (const [c, x] of Object.entries(S.rmq)) if (x.id === q.id) delete S.rmq[c];   // سؤال أقدم لنفس الطبيب → الجديد يكفي
+  S.rmq[q.code] = { code: q.code, id: q.id, name: q.name || "", from: q.from || "", by: q.by || "", text: one(q.text || "", 300), at: Date.now(), n: 0, last: "" };
+  save();
+}
+export function closeRemoveQ(code) { if (S.rmq?.[code]) { delete S.rmq[code]; save(); } }
+export async function removeDaily(force = false) {
+  if (!A?.reaskRemove) return [];
+  const t = A.nowR(); if (!force && t.m < 22 * 60) return [];
+  const here = new Set(A.docs().map(d => d.id)), sent = []; let dirty = false;
+  for (const q of Object.values(S.rmq || {})) {
+    if (!here.has(q.id) || q.n >= RM_MAX) { delete S.rmq[q.code]; dirty = true; continue; }   // انشال (بأي طريقة) أو خلصت التذكيرات
+    if (q.last === t.iso || Date.now() - q.at < 6 * 3600e3) continue;              // مرة باليوم، وما نذكّر بسؤال توّه انسأل
+    q.last = t.iso; q.n++; dirty = true; save();
+    try { await A.reaskRemove(q, q.n >= RM_MAX); sent.push(q.code); stat("rm_remind"); }
+    catch (e) { q.last = ""; q.n--; A.log?.warn?.({ err: String(e?.message || e) }, "الحارس: إعادة سؤال الشيل"); }
+  }
+  if (dirty) save();
+  return sent;
 }
 
 /* ---------- (3.7.1) «وش تغيّر في الثابت اليوم»: الدوام الثابت + الإجازات + الدوام اللي بيبدأ — من نسخة البوت الحيّة (صفر قراءات) ---------- */

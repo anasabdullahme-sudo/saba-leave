@@ -515,7 +515,7 @@ export async function handle(m, text, { forwarded = false } = {}) {
     const gcode = "U" + Math.random().toString(36).slice(2, 5).toUpperCase();
     saveUndo(gcode, { by: BY, text, snap: gSnap, what: gActs.map(describe).join(" | ") });
     const showIds = [...new Set([...gIds, ...(corr?.ids || [])])];
-    const sv = await readSaved(showIds, [...gActs.map(a => ({ doctor_id: a.doctor_id, kind: a.type === "status" ? "starts_at" : a.type === "vacation" || a.type === "end_vacation" || a.type === "cancel_vacation" ? "vacation" : "schedule_change" })), ...(corr ? corr.ids.map(id => ({ doctor_id: id, kind: "vacation" })) : [])]).catch(() => []);
+    const sv = await readSaved(showIds, [...gActs.map(a => ({ doctor_id: a.doctor_id, name: a.doctor_name || "", kind: a.type === "status" ? "starts_at" : a.type === "vacation" || a.type === "end_vacation" || a.type === "cancel_vacation" ? "vacation" : "schedule_change" })), ...(corr ? corr.ids.map(id => ({ doctor_id: id, kind: "vacation" })) : [])]).catch(() => []);
     if (sv.length) gSaved = `📋 المحفوظ الآن في الجدول:\n${sv.join("\n")}\n↩️ غلط؟ اكتب «تراجع»  #${gcode}`;
     logMsg({ by: BY, text, res: lines.join(" | ").slice(0, 280), saved: sv, code: gcode, k: "applied" });
     if (shArgs) shadowReview(shArgs, gcode);
@@ -1137,9 +1137,17 @@ async function run(a, t, pclar, pdocs) {
     return { ok: gone.length > 0 && !left.length, note: gone.length ? "" : "ما لقيت عليه إجازة" };
   }
   if (a.type === "end_vacation") {
-    await A.endVacations([{ d, day: a.return_date }], { by: BY });
+    // (3.8.3) 26/12: «يباشر الثلاثاء» وإجازته المسجّلة خلصت الجمعة → ما انحفظ شي وطلع «✅ انحفظ» (والطبيب ظهر موجود 3 أيام وهو غايب).
+    // الحين: الإجازة اللي خلصت قريب تتمدد لين يوم قبل المباشرة، ولو ما له إجازة أصلاً ما نقول «انحفظ».
+    const r = ((await A.endVacations([{ d, day: a.return_date }], { by: BY })) || [])[0] || {};
     await sleep(1000); const { b } = await readBoardDoc();
-    return { ok: !(b.vacations || []).some(v => (v.doctorId === id || (d.code && String(v.code) === String(d.code))) && v.start <= a.return_date && (!v.end || v.end >= a.return_date)) };
+    const mine = (b.vacations || []).filter(v => v.doctorId === id || (d.code && String(v.code) === String(d.code))), end = A.isoPlus(a.return_date, -1);
+    if (mine.some(v => v.start <= a.return_date && (!v.end || v.end >= a.return_date))) return { ok: false, why: "إجازته المسجّلة لسى تغطي يوم المباشرة" };
+    if (r.act === "ext") return { ok: mine.some(v => v.end === end), note: `إجازته كانت لين ${dmy(r.from)} — مدّدتها لين ${dmy(end)}`, why: "الإجازة ما تمددت" };
+    if (r.act === "same") return { ok: true, note: `إجازته مسجّلة لين ${dmy(end)} من قبل — ما تغيّر شي` };
+    if (r.act === "none" && a.return_date > A.nowR().iso) return { ok: false, why: `ما له إجازة مسجّلة أمدّدها. لو هو غايب لين يباشر اكتب: «د. ${A.shortName(d.name)} إجازة من اليوم لين ${dmy(end)}»` };
+    if (r.act === "none") return { ok: true, note: "ما عليه إجازة مسجّلة — ما تغيّر شي" };
+    return { ok: true };
   }
   if (a.type === "add_doctor" || a.type === "pending_doctor") {
     let it;
