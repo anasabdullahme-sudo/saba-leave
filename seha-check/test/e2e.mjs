@@ -17,10 +17,11 @@ const IDLE = 6000;                                           // في الاخت�
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = "") => { cond ? pass++ : fail++; console.log(`${cond ? "✅" : "❌"} ${name}${cond ? "" : "  ← " + (typeof extra === "string" ? extra : JSON.stringify(extra))}`); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const ID1 = "1000000011", ID2 = "1000000022", ID3 = "2000000033", NOBODY = "1000000099";
+const ID1 = "1000000011", ID2 = "1000000022", ID3 = "2000000033", ID4 = "1000000044", NOBODY = "1000000099";
+const info = (t, v = "") => console.log(`ℹ️ ${t}${v === "" ? "" : " " + (typeof v === "string" ? v : JSON.stringify(v))}`);
 const L = (id, sid, status, psl, name = "مراجع تجربة") => ({ id, sid, status, psl, name, date: "2026-12-20", from: "2026-12-20", to: "2026-12-22", days: "3" });
 
-async function setup({ state, paired = true, idle = IDLE, realBot = null }) {
+async function setup({ state, paired = true, idle = IDLE, realBot = null, name = "جهاز تجربة", sys = false }) {
   const bot = realBot || await fakeBot({ paired });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chk-e2e-"));
   const ctx = await chromium.launchPersistentContext(dir, { channel: "chromium", headless: !HEADED, viewport: { width: 1200, height: 800 },
@@ -31,7 +32,7 @@ async function setup({ state, paired = true, idle = IDLE, realBot = null }) {
   await ctx.route("**/*", fakeSeha(state));
   const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker", { timeout: 20000 });
   const errs = []; sw.on("console", m => { if (m.type() === "error" || m.type() === "warning") errs.push(m.text()); });
-  await sw.evaluate(async ([url, idleMs]) => { await chrome.storage.local.set({ sabaChkUrl: url, sabaChkIdleMs: idleMs, sabaChkName: "جهاز تجربة" }); }, [bot.url, idle]);
+  await sw.evaluate(async ([url, idleMs, nm]) => { await chrome.storage.local.set({ sabaChkUrl: url, sabaChkIdleMs: idleMs, sabaChkName: nm }); }, [bot.url, idle, name]);
   const id = new URL(sw.url()).host;
   const seha = await ctx.newPage();
   const pageErrs = []; seha.on("pageerror", e => pageErrs.push(String(e)));
@@ -39,13 +40,13 @@ async function setup({ state, paired = true, idle = IDLE, realBot = null }) {
   // مكتبة الاختبار تخلّي كل تبويب «ظاهر» دايم — نطفّي هذا عشان تبويب صحة يصير مخفي فعلاً لما الموظف يروح لتبويب ثاني
   const unfocus = () => { try { (seha._connection?.toImpl || pw._toImpl)?.(seha)?.delegate?._mainFrameSession?._client?.send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {}); } catch { /* */ } };
   const keep = HEADED ? setInterval(unfocus, 400) : 0; unfocus();
-  const other = await ctx.newPage(); await other.goto("about:blank"); await other.bringToFront();        // تبويب صحة بالخلفية (الموظف في صفحة ثانية)
+  const other = await ctx.newPage(); await other.goto(sys ? "https://his.test/" : "about:blank"); await other.bringToFront();        // تبويب صحة بالخلفية (الموظف في صفحة ثانية)
   await sw.evaluate(() => new Promise(r => { chrome.storage.local.get("sabaChkSt", d => r(d)); }));
   const popup = async () => { const p = await ctx.newPage(); await p.goto(`chrome-extension://${id}/popup.html`); await wait(400); const t = await p.evaluate(() => document.body.innerText); await p.close(); await other.bringToFront(); return t; };
   const store = () => sw.evaluate(async () => ({ local: await chrome.storage.local.get(null), session: await chrome.storage.session.get(null) }));
   const useAt = async () => (await sw.evaluate(() => chrome.storage.local.get("sabaChkUseAt"))).sabaChkUseAt || 0;
   const frame = () => seha.frames().find(f => /sickleave\.seha\.sa/.test(f.url()));
-  const done = async () => { clearInterval(keep); await ctx.close(); await bot.close(); fs.rmSync(dir, { recursive: true, force: true }); };
+  const done = async (keepBot = false) => { clearInterval(keep); await ctx.close(); if (!keepBot) await bot.close(); fs.rmSync(dir, { recursive: true, force: true }); };
   const hidden = async () => (await seha.evaluate(() => document.visibilityState)) === "hidden";
   const touch = async (x = 300, y = 300) => { await seha.bringToFront(); await seha.mouse.click(x, y); await wait(300); await other.bringToFront(); await wait(200); };   // الموظف رجع لصحتي وضغط
   return { bot, ctx, sw, seha, other, popup, store, useAt, frame, errs, pageErrs, done, id, hidden, touch };
@@ -297,8 +298,244 @@ async function part4() {
   await T.done();
 }
 
+/* ================= الأجزاء 5–8: متصفحين كروم منفصلين + كود البوت الحقيقي (الحالات اللي طلبها أنس) ================= */
+const leaves2 = () => ({ bawadi: [L(ID2, 77002, "بانتظار التدقيق", "PSL22"), L(ID1, 77001, "مكتملة", "PSL11")], tala: [L(ID3, 88003, "معادة للمدخل", "PSL33")], watanak: [L(ID4, 99004, "مكتملة", "PSL44")] });
+async function realBotUp() {
+  const http = await import("node:http");
+  const C = await import("../../bot/sehacheck.js");
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), "chk-bot-"));
+  C.initCheck({ log: { info() {}, warn(o, m) { console.log("⚠️ بوت:", m, JSON.stringify(o).slice(0, 300)); } }, dir: store });
+  const server = http.createServer((q, res) => { res.writeHead(200); res.end("ok"); });
+  C.attachCheck(server, { others: [] });
+  await new Promise(r2 => server.listen(0, "127.0.0.1", r2));
+  return { C, realBot: { url: `ws://127.0.0.1:${server.address().port}/seha-check`, close: async () => { C._reset(); server.close(); fs.rmSync(store, { recursive: true, force: true }); } } };
+}
+async function pairDev(C, T, name) {
+  let code = "";
+  for (let i = 0; i < 40 && !code; i++) { const m = /اربط (\d{6})/.exec(await T.popup()); code = m && C.pendingCodes().includes(m[1]) ? m[1] : ""; if (!code) await wait(300); }
+  const ap = C.pairApprove(code, name); await wait(500); return ap;
+}
+/** متصفحين: أ = «الاستقبال 1» · ب = «الاستقبال 2» */
+async function two(sA, sB, opt = {}) {
+  const { C, realBot } = await realBotUp();
+  const [A, B] = await Promise.all([setup({ state: sA, realBot, name: "أ", ...opt }), setup({ state: sB, realBot, name: "ب", ...opt })]);
+  const a = await pairDev(C, A, "الاستقبال 1"), b = await pairDev(C, B, "الاستقبال 2");
+  const req = async (id, accounts, extra = {}) => { const t0 = Date.now(); const x = await C.checkJob({ idNumber: id, accounts: [].concat(accounts), detail: false, ...extra }); x.ms = Date.now() - t0; x.tr = C._trace().at(-1); return x; };
+  const tries = x => (x.tr?.tries || []).map(t => `${t.d === "ج1" ? "أ" : "ب"}:${t.b}:${t.did ? "بدّل" : t.sw ? "يقدر يبدّل" : "بدون"}:${t.r}`).join(" → ");
+  const cell = (x, v) => !!x.result?.hits?.[0]?.rows?.[0]?.cells?.includes(v);
+  // موظف يشتغل على الجهاز (ضغطة في صحتي كل ثانيتين ونص) لين نوقفه
+  const keepBusy = T => { let on = true; const loop = (async () => { while (on) { await T.touch(); await wait(2200); } })(); return async () => { on = false; await loop; }; };
+  const end = async () => { await A.done(true); await B.done(true); await realBot.close(); };
+  const clean = () => A.pageErrs.length + A.errs.length + B.pageErrs.length + B.errs.length === 0;
+  return { C, A, B, a, b, req, tries, cell, keepBusy, end, clean };
+}
+
+/* --- الجزء 5: واحد مستخدم وواحد متروك · واحد ناقص فرع · تنقّل بين الفروع كل طلب · كل واحد على فرع --- */
+async function part5() {
+  const LV = leaves2();
+  const sA = { login: true, account: "bawadi", accounts: ["bawadi", "tala", "watanak"], leaves: LV };
+  const sB = { login: true, account: "bawadi", accounts: ["bawadi", "tala"], leaves: LV };                 // ب ناقص فرع (وطنك)
+  const W = await two(sA, sB), { C, A, B } = W;
+  ok("الجهازين انربطوا واتصلوا بالبوت", W.a.ok && W.b.ok && C.checkUp() === 2 && /الاستقبال 1 — متصل/.test(C.devicesText()) && /الاستقبال 2 — متصل/.test(C.devicesText()), C.devicesText());
+  let x = await W.req(ID1, "bawadi");
+  ok("الاثنين توهم (ما نعرف آخر استخدام) → «كل الأجهزة تستخدم صحتي» وما انلمس ولا واحد", x.offline && /6 دقايق/.test(x.whyText) && sA.loads === 1 && sB.loads === 1, [x.whyText, sA.loads, sB.loads]);
+  await wait(IDLE + 1000);
+  // --- «جرب صحة» بدون هوية: كل جهاز متروك يحدّث صفحته ويقول على أي فرع ---
+  let t = await C.checkTrial({});
+  ok("«جرب صحة»: الجهازين حدّثوا صفحاتهم وردّوا «جاهز · على البوادي»", t.devs.length === 2 && t.devs.every(d => d.state === "ready" && d.on === "bawadi") && sA.loads === 2 && sB.loads === 2 && t.steps.length === 0, [t.devs, sA.loads, sB.loads]);
+  info("نص «جرب صحة»:\n" + C.trialText(t, "devs"));
+  // --- واحد مستخدم قبل «3 دقايق» (نص المدة) والثاني متروك ---
+  await A.touch(); await wait(IDLE / 2);
+  let la = sA.loads, na = sA.lists.length;
+  x = await W.req(ID1, "bawadi");
+  ok("أ مستخدم قبل نص المدة، ب متروك → ب هو اللي بحث ولقاها «مكتملة»", x.status === "done" && x.via === "الاستقبال 2" && W.cell(x, "مكتملة"), [x.via, W.tries(x), x.whyText]);
+  ok("وصفحة أ ما انلمست: لا تحديث ولا بحث", sA.loads === la && sA.lists.length === na, [sA.loads, la, sA.lists.length, na]);
+  info(`مسار الطلب: ${W.tries(x)} · ${x.ms}مث`);
+  // --- واحد ناقص فرع: المطلوب وطنك، واللي عنده صلاحيته (أ) مستخدم ---
+  await A.touch(); await wait(500);
+  x = await W.req(ID4, "watanak");
+  ok("وطنك مطلوب · أ (عنده الصلاحية) مستخدم · ب ما عنده الفرع → ما يقول «ما فيه إجازة» ولا «ما فيه أحد عنده صلاحية»", x.offline === true && !/ما فيه أحد عنده صلاحية/.test(x.whyText) && /الاستقبال 1: صحتي مستخدمة/.test(x.whyText) && /الاستقبال 2: ما عنده صلاحية الفرع/.test(x.whyText), x.whyText);
+  ok("وحساب ب ما تغيّر (بقي على البوادي)", sB.account === "bawadi" && sB.switches === 0, [sB.account, sB.switches]);
+  info("الرد: " + x.whyText.replace(/\n/g, " | "));
+  await A.touch(); await wait(300);
+  x = await W.req(ID4, "watanak");                                        // مرة ثانية (البوت يتأكد مرتين قبل ما يحسب الجهاز «بدون صلاحية»)
+  ok("نفس الطلب مرة ثانية: نفس الرد، وحساب ب ما تغيّر", x.offline === true && /الاستقبال 2: ما عنده صلاحية الفرع/.test(x.whyText) && sB.account === "bawadi" && sB.switches === 0, x.whyText);
+  await wait(IDLE + 1000);
+  x = await W.req(ID4, "watanak");
+  ok("لما أ صار متروك: أ بدّل لوطنك ولقاها، وب ما تغيّر", x.status === "done" && x.via === "الاستقبال 1" && W.cell(x, "مكتملة") && sA.account === "watanak" && sA.switches === 1 && sB.switches === 0 && sB.account === "bawadi" && x.tr.tries.every(t => t.d === "ج1"), [x.via, W.tries(x), sA.account, sB.account]);
+  info(`مسار الطلب: ${W.tries(x)} · ${x.ms}مث`);
+  // --- البوت تعلّم إن ب ما عنده وطنك → ما يضيّع وقت عليه ---
+  await B.touch(); await wait(300);
+  x = await W.req(ID3, "tala");                                           // ب مستخدم → أ يبدّل لتالة (عشان أ يطلع من وطنك)
+  ok("ب مستخدم → أ بدّل لتالة ولقاها", x.status === "done" && x.via === "الاستقبال 1" && W.cell(x, "معادة للمدخل") && sA.account === "tala", [x.via, W.tries(x)]);
+  await wait(IDLE + 1000);
+  x = await W.req(ID4, "watanak");
+  ok("وطنك مرة ثانية: راح لأ مباشرة بدون ما يجرّب ب (عرف إنه ناقص الفرع)", x.status === "done" && x.via === "الاستقبال 1" && x.tr.tries.length === 1 && x.tr.tries[0].d === "ج1", W.tries(x));
+  ok("و«أجهزة صحة» تكتب إن ب بدون صلاحية وطنك", /الاستقبال 2 — متصل[^\n]*بدون صلاحية: وطنك/.test(C.devicesText()), C.devicesText());
+  // --- تنقّل بين الفروع كل طلب وجهاز واحد بس متاح (أ مستخدم طول الوقت) ---
+  const stop = W.keepBusy(A); await wait(600);
+  la = sA.loads; na = sA.lists.length; const sw0 = sB.switches, times = [];
+  const seq = [["tala", ID3, "معادة للمدخل"], ["bawadi", ID1, "مكتملة"], ["tala", ID3, "معادة للمدخل"], ["bawadi", ID2, "بانتظار التدقيق"], ["bawadi", ID1, "مكتملة"]];
+  let good = 0;
+  for (const [b, id, st] of seq) { x = await W.req(id, b); times.push(`${b}:${x.tr?.tries?.at(-1)?.did ? "بدّل" : "بدون"}:${(x.ms / 1000).toFixed(1)}ث`); if (x.status === "done" && x.via === "الاستقبال 2" && W.cell(x, st) && W.cell(x, id)) good++; else info("طلب ما مشى", [b, x.whyText, W.tries(x)]); }
+  await stop();
+  ok("5 طلبات تتنقّل بين البوادي وتالة وجهاز واحد متاح: كلها صح ومن ب", good === 5, times);
+  ok("التبديل صار بس لما تغيّر الفرع (4 مرات)، والطلب على نفس الفرع بدون تبديل", sB.switches === sw0 + 4 && sB.account === "bawadi", [sB.switches, sw0, sB.account]);
+  ok("وأ (المستخدم) ما انلمس طول الوقت", sA.loads === la && sA.lists.length === na, [sA.loads, la]);
+  info("الأوقات (صحة وهمية — للمقارنة بس): " + times.join(" · "));
+  // --- كل واحد داخل على فرع: أ على وطنك/تالة، ب على البوادي ---
+  await wait(IDLE + 1000);
+  x = await W.req(ID4, "watanak");                                        // يرجّع أ لوطنك
+  const swA = sA.switches, swB = sB.switches;
+  const r1 = await W.req(ID1, "bawadi"), r2 = await W.req(ID4, "watanak"), r3 = await W.req(ID2, "bawadi"), r4 = await W.req(ID4, "watanak");
+  ok("كل واحد على فرع (أ وطنك · ب البوادي): كل طلب يروح للي على فرعه — ولا تبديل", [r1, r3].every(r => r.status === "done" && r.via === "الاستقبال 2") && [r2, r4].every(r => r.status === "done" && r.via === "الاستقبال 1") && sA.switches === swA && sB.switches === swB,
+    [r1.via, r2.via, r3.via, r4.via, sA.switches - swA, sB.switches - swB]);
+  info(`الأوقات بدون تبديل: ${[r1, r2, r3, r4].map(r => (r.ms / 1000).toFixed(1) + "ث").join(" · ")}`);
+  // --- هوية مو في اللوحة: كل الفروع ---
+  x = await W.req(NOBODY, ["bawadi", "haramain", "watanak", "tala", "sulaimaniyah"]);
+  ok("هوية بدون إجازة على كل الفروع: اللي عندهم انفحصت، والباقي «ما قدرت أفحص الحرمين، السليمانية» (مو «ما رُفعت»)", x.status === "error" && x.result.hits.length === 0 && x.result.unserved?.join() === "haramain,sulaimaniyah" && ["bawadi", "watanak", "tala"].every(b => [...sA.lists, ...sB.lists].some(l => l.id === NOBODY && l.account === b)), [x.whyText, W.tries(x)]);
+  info(`مسار «كل الفروع»: ${W.tries(x)} · ${(x.ms / 1000).toFixed(1)}ث`);
+  ok("بدون أخطاء في الصفحات ولا الخلفية", W.clean(), [A.pageErrs, A.errs, B.pageErrs, B.errs]);
+  await W.end();
+}
+
+/* --- الجزء 6: صفحة السستم · صحتي مو مفتوحة · مو مسجّل دخول · تبويب نايم --- */
+async function part6() {
+  const LV = leaves2();
+  const sA = { login: true, account: "bawadi", accounts: ["bawadi", "tala", "watanak"], leaves: LV };
+  const sB = { login: true, account: "tala", accounts: ["bawadi", "tala", "watanak"], leaves: LV };
+  const W = await two(sA, sB, { sys: true }), { C, A, B } = W;
+  await wait(IDLE + 1000);
+  // --- الموظف شغّال في صفحة السستم (تبويب ثاني) طول الوقت ---
+  const u0 = await A.useAt();
+  let typing = true;
+  const work = (async () => { for (let i = 0; typing; i++) { await A.other.click("#b"); await A.other.type("#q", String(i % 10)); await A.other.mouse.move(200 + (i % 50), 300); await wait(250); } })();
+  const stopB = W.keepBusy(B); await wait(600);
+  let x = await W.req(ID1, "bawadi");
+  const hid = HEADED ? await A.hidden() : true;
+  typing = false; await work; await stopB();
+  const typed = await A.other.inputValue("#q"), clicks = Number(await A.other.textContent("#n"));
+  ok("الموظف شغّال في صفحة السستم: البحث مشى في صحتي بالخلفية ولقاها", x.status === "done" && x.via === "الاستقبال 1" && W.cell(x, "مكتملة"), [x.whyText, W.tries(x)]);
+  ok("وشغله في السستم ما انحسب «استخدام صحتي» (الجهاز بقي متاح)", (await A.useAt()) === u0, [await A.useAt(), u0]);
+  ok("وما انسحبت الشاشة منه: تبويب صحة بقي مخفي، وكتابته وضغطاته في السستم كملت", hid && typed.length >= 3 && clicks >= 3 && (await A.other.evaluate(() => document.visibilityState)) === "visible", [hid, typed, clicks]);
+  info(`وقت البحث والموظف يشتغل في السستم: ${(x.ms / 1000).toFixed(1)}ث · كتب ${typed.length} حرف و${clicks} ضغطة`);
+  // --- صحتي واقفة على صفحة الإجازات وفيها فلتر قديم / على صفحة تفاصيل إجازة ---
+  await wait(IDLE + 1000);
+  x = await W.req(ID3, "tala");
+  ok("كل واحد على فرع: تالة راحت لب بدون تبديل", x.status === "done" && x.via === "الاستقبال 2" && sB.switches === 0, [x.via, W.tries(x)]);
+  // --- ب: صحتي مو مفتوحة أبداً (الموظف في السستم بس) ---
+  await B.seha.close(); await wait(400);
+  x = await W.req(ID3, "tala");
+  ok("ب قفل تبويب صحتي → أ يخدم (بدّل لتالة)", x.status === "done" && x.via === "الاستقبال 1" && W.cell(x, "معادة للمدخل"), [x.whyText, W.tries(x)]);
+  await A.touch(); await wait(300);
+  x = await W.req(ID1, "bawadi");
+  ok("أ مستخدم + ب صحتي مو مفتوحة → يقول السبب لكل جهاز", x.offline && /الاستقبال 1: صحتي مستخدمة/.test(x.whyText) && /الاستقبال 2: صحتي مو مفتوحة/.test(x.whyText), x.whyText);
+  info("الرد: " + x.whyText.replace(/\n/g, " | "));
+  // --- ب فتح صحتي من جديد بس مو مسجّل دخول ---
+  sB.login = false;
+  const nb = await B.ctx.newPage(); await nb.goto("https://www.seha.sa/#/dashboard"); await B.other.bringToFront();
+  await wait(IDLE + 1000);
+  x = await W.req(ID1, "bawadi");
+  ok("ب مو مسجّل دخول + أ متروك → أ يخدم", x.status === "done" && x.via === "الاستقبال 1", [x.whyText, W.tries(x)]);
+  sA.login = false; await wait(IDLE + 1000);
+  x = await W.req(ID1, "bawadi");
+  ok("الاثنين مو مسجّلين دخول → «ما فيه أحد مسجّل دخول صحتي الحين»", x.offline && /ما فيه أحد مسجّل دخول صحتي الحين/.test(x.whyText), [x.whyText, x.states, W.tries(x)]);
+  // --- تبويب صحتي نايم (كروم نوّمه لتوفير الذاكرة) ---
+  sA.login = true; sB.login = true;
+  await A.touch(); await wait(300);                                      // أ مستخدم → ب لازم يخدم
+  const disc = await B.sw.evaluate(async () => { const ts = await chrome.tabs.query({ url: ["https://www.seha.sa/*"] }); const r = []; for (const t2 of ts) r.push(await chrome.tabs.discard(t2.id).then(d => !!d?.discarded, () => false)); return r; });
+  await wait(IDLE + 1000); await A.touch(); await wait(300);
+  x = await W.req(ID1, "bawadi");
+  ok(`تبويب صحتي نايم في ب (${disc.join()}) → صحّاه بالتحديث وبحث`, x.status === "done" && x.via === "الاستقبال 2" && W.cell(x, "مكتملة"), [x.whyText, W.tries(x), disc]);
+  // --- صحة ترجّع الجدول كله بدون فلترة (أو النتيجة ما وصلت) → «ما قدرت أتأكد» مو «ما فيه إجازة» ---
+  sA.noFilter = sB.noFilter = true;
+  await A.sw.evaluate(() => chrome.storage.local.set({ sabaChkPaused: true }));          // أ موقوف مؤقتاً → ب لحاله
+  const nj = sB.lists.filter(l => l.id === NOBODY).length;
+  x = await W.req(NOBODY, sB.account);
+  ok("صحة ما فلترت الجدول → ما يقول «ما فيه إجازة»، يقول ما عطت نتيجة واضحة", x.status !== "done" && /الاستقبال 2: صحة ما عطت نتيجة واضحة/.test(x.whyText || "") && /الاستقبال 1: الأداة موقوفة/.test(x.whyText || ""), [x.status, x.whyText, W.tries(x)]);
+  ok("ومحاولة وحدة بس على الجهاز (بدون إعادة تلقائية)", x.tr.tries.length === 1 && sB.lists.filter(l => l.id === NOBODY).length === nj + 1, [W.tries(x), sB.lists.filter(l => l.id === NOBODY).length, nj]);
+  info(`جدول مو مفلتر: ${String(x.whyText).replace(/\n/g, " | ")} · ${(x.ms / 1000).toFixed(0)}ث`);
+  sA.noFilter = sB.noFilter = false;
+  ok("بدون أخطاء في الصفحات ولا الخلفية", W.clean(), [A.pageErrs, A.errs, B.pageErrs, B.errs]);
+  await W.end();
+}
+
+/* --- الجزء 7: نفس مستخدم صحة داخل من المتصفحين (الحساب المفتوح واحد عند صحة) + نتيجة مو واضحة + قائمة ما تنفتح --- */
+async function part7() {
+  const LV = leaves2(), shared = { account: "bawadi" };
+  const all = ["bawadi", "tala", "watanak"];
+  const sA = { login: true, shared, accounts: all, leaves: LV }, sB = { login: true, shared, accounts: all, leaves: LV };
+  const W = await two(sA, sB), { C, A, B } = W;
+  const lists = () => [...sA.lists, ...sB.lists];
+  await wait(IDLE + 1000);
+  let x = await W.req(ID3, "tala");
+  ok("نفس المستخدم بمتصفحين: طلب تالة → واحد بدّل ولقاها", x.status === "done" && W.cell(x, "معادة للمدخل") && shared.account === "tala", [x.whyText, W.tries(x)]);
+  const first = x.via;
+  // الحين صحة عندها الحساب = تالة للاثنين، بس صفحة الجهاز الثاني لسى مكتوب فيها «البوادي»
+  x = await W.req(ID1, "bawadi");
+  ok("بعدها طلب البوادي: ما انخدع بالصفحة القديمة — لقى «مكتملة» والبحث انكتب على حساب البوادي فعلاً", x.status === "done" && W.cell(x, "مكتملة") && lists().some(l => l.id === ID1 && l.account === "bawadi") && !lists().some(l => l.id === ID1 && l.account !== "bawadi"), [x.whyText, W.tries(x), lists().filter(l => l.id === ID1)]);
+  info(`مسار الطلبين: الأول من ${first} · الثاني ${W.tries(x)}`);
+  x = await W.req(ID4, "watanak"); const y = await W.req(ID2, "bawadi"); const z = await W.req(ID3, "tala");
+  ok("3 طلبات ورا بعض على 3 فروع بنفس المستخدم: كلها صح وكل بحث على حساب فرعه", W.cell(x, "مكتملة") && W.cell(y, "بانتظار التدقيق") && W.cell(z, "معادة للمدخل") && lists().filter(l => [ID4, ID2, ID3].includes(l.id)).every(l => l.account === ({ [ID4]: "watanak", [ID2]: "bawadi", [ID3]: "tala" })[l.id]), [W.tries(x), W.tries(y), W.tries(z)]);
+  // --- أحد من برا (كمبيوتر البيت مثلاً بنفس المستخدم) بدّل الحساب، والصفحتين ما دروا ---
+  await wait(IDLE + 1000);
+  let t = await C.checkTrial({});                                          // تحديث: الاثنين على تالة
+  shared.account = "watanak";                                              // تغيّر عند صحة مباشرة بعد التحديث، بدون ما الصفحات تدري
+  t = null;
+  x = await W.req(ID3, "tala");
+  ok("الحساب تغيّر من برا والصفحة ما درت: ما يقول «ما فيه إجازة» غلط", !(x.status === "done" && x.result.hits.length === 0), [x.status, x.whyText, W.tries(x)]);
+  ok("…يا يلقاها صح (بعد ما حدّث وبدّل) يا يقول «ما قدرت»", (x.status === "done" && W.cell(x, "معادة للمدخل")) || x.offline || x.status === "error", [x.status, x.whyText]);
+  info(`الحساب تغيّر من برا: ${x.status === "done" ? "لقاها صح" : "قال: " + String(x.whyText).replace(/\n/g, " | ")} · ${W.tries(x)}`);
+  // --- نفس الشي وصحة ترجّع 401 للصفحة القديمة (مثل اللي في التقرير) ---
+  sA.strict401 = sB.strict401 = true;
+  await wait(IDLE + 1000);
+  t = await C.checkTrial({}); const onNow = t.devs[0]?.on;
+  shared.account = onNow === "bawadi" ? "tala" : "bawadi";
+  x = await W.req(NOBODY, onNow);
+  ok("صحة ردّت 401 على صفحة قديمة → ما يقول «ما فيه إجازة»", !(x.status === "done" && x.result.hits.length === 0 && !lists().some(l => l.id === NOBODY && l.account === onNow && l.token === "tok-" + onNow)), [x.status, x.whyText, W.tries(x)]);
+  info(`401: ${x.status} · ${W.tries(x)} · ${String(x.whyText || "").replace(/\n/g, " | ")}`);
+  sA.strict401 = sB.strict401 = false;
+  // --- قائمة الحسابات ما انفتحت (مو معناها «ما عنده صلاحية») ---
+  sA.nolist = sB.nolist = true;
+  await wait(IDLE + 1000);
+  t = await C.checkTrial({}); const cur = t.devs[0]?.on, want = all.find(b => b !== cur && b !== t.devs[1]?.on);
+  x = await W.req(ID1, want);
+  ok("قائمة الحسابات ما انفتحت → «ما قدرت» بسببها، وما ينحسب على الجهاز «بدون صلاحية»", x.offline === true && /قائمة الحسابات ما انفتحت/.test(x.whyText) && !/ما عنده صلاحية|ما فيه أحد عنده صلاحية/.test(x.whyText) && !/بدون صلاحية/.test(C.devicesText()), [x.whyText, C.devicesText()]);
+  sA.nolist = sB.nolist = false;
+  ok("بدون أخطاء في الصفحات ولا الخلفية", W.clean(), [A.pageErrs, A.errs, B.pageErrs, B.errs]);
+  await W.end();
+}
+
+/* --- الجزء 8: «جرب صحة» + هوية (كل الفروع فرع فرع) · ضغط: 12 طلب ورا بعض · صحة ترجّع جدول مو مفلتر --- */
+async function part8() {
+  const LV = leaves2();
+  const sA = { login: true, account: "bawadi", accounts: ["bawadi", "tala", "watanak"], leaves: LV };
+  const sB = { login: true, account: "tala", accounts: ["bawadi", "tala"], leaves: LV };
+  const W = await two(sA, sB), { C, A, B } = W;
+  await wait(IDLE + 1000);
+  let probeMsg = "";
+  const t = await C.checkTrial({ idNumber: ID1, onProbe: o => { probeMsg = C.trialText(o, "devs"); } });
+  const by = Object.fromEntries(t.steps.slice(0, 5).map(s2 => [s2.b, s2]));
+  ok("«جرب صحة» + هوية: أول رسالة حالة الأجهزة (كل واحد على فرعه)", /الاستقبال 1: جاهز · على البوادي/.test(probeMsg) && /الاستقبال 2: جاهز · على تالة/.test(probeMsg), probeMsg);
+  ok("وبعدها 7 طلبات فرع فرع: البوادي «لقى (مكتملة)» · تالة ووطنك «ما فيه» · الحرمين والسليمانية «ما فيه جهاز عنده صلاحيته»", t.steps.length === 7 && by.bawadi.res === "hit" && by.bawadi.status === "مكتملة" && by.tala.res === "empty" && by.watanak.res === "empty" && by.haramain.res === "off" && by.sulaimaniyah.res === "off" && /صلاحية/.test(by.haramain.why), t.steps);
+  info("نص التجربة:\n" + C.trialText(t));
+  const h = C.checkHealth(), dump = JSON.stringify(h);
+  ok("ملخص المتابعة (public/health): بدون رقم هوية ولا اسم مراجع ولا أسماء الأجهزة", h.up === 2 && h.trial.steps.length === 7 && h.trace.length > 0 && ![ID1, "مراجع تجربة", "الاستقبال"].some(v => dump.includes(v)), dump.slice(0, 400));
+  info("حجم ملخص المتابعة: " + dump.length + " حرف");
+  // --- ضغط: 12 طلب ورا بعض على 3 فروع والجهازين متروكين ---
+  await wait(IDLE + 1000);
+  const plan = [["bawadi", ID1, "مكتملة"], ["tala", ID3, "معادة للمدخل"], ["watanak", ID4, "مكتملة"], ["bawadi", ID2, "بانتظار التدقيق"]];
+  let good = 0; const sw0 = sA.switches + sB.switches, t0 = Date.now(), path2 = [], nA = sA.lists.length, nB = sB.lists.length;
+  for (let i = 0; i < 12; i++) { const [b, id, st] = plan[i % 4]; const x = await W.req(id, b); if (x.status === "done" && W.cell(x, st) && W.cell(x, id)) good++; else info("طلب ما مشى", [i, b, x.whyText, W.tries(x)]); path2.push(`${b[0]}${x.via === "الاستقبال 1" ? "أ" : "ب"}${x.tr?.tries?.at(-1)?.did ? "*" : ""}`); }
+  ok("12 طلب ورا بعض على 3 فروع: كلها صح", good === 12, path2.join(" "));
+  ok("كل بحث انكتب على حساب فرعه (ولا واحد على فرع غلط)", [...sA.lists.slice(nA), ...sB.lists.slice(nB)].filter(l => [ID1, ID2, ID3, ID4].includes(l.id)).every(l => l.account === ({ [ID1]: "bawadi", [ID2]: "bawadi", [ID3]: "tala", [ID4]: "watanak" })[l.id]), [...sA.lists.slice(nA), ...sB.lists.slice(nB)]);
+  info(`12 طلب في ${((Date.now() - t0) / 1000).toFixed(0)}ث · تبديل ${sA.switches + sB.switches - sw0} مرة · المسار (فرع+جهاز، * = بدّل): ${path2.join(" ")}`);
+  ok("بدون أخطاء في الصفحات ولا الخلفية", W.clean(), [A.pageErrs, A.errs, B.pageErrs, B.errs]);
+  await W.end();
+}
+
 const t0 = Date.now();
-try { await ({ 1: part1, 2: part2, 3: part3, 4: part4 })[PART](); }
+try { await ({ 1: part1, 2: part2, 3: part3, 4: part4, 5: part5, 6: part6, 7: part7, 8: part8 })[PART](); }
 catch (e) { fail++; console.log("❌ توقف الاختبار: " + String(e?.stack || e).slice(0, 600)); }
 console.log(`\nالجزء ${PART}: ${pass}/${pass + fail} ${fail ? "❌" : "✅"} (${Math.round((Date.now() - t0) / 1000)}ث)`);
 process.exit(fail ? 1 : 0);

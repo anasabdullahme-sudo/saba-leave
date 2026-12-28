@@ -23,6 +23,7 @@
     },
   };
   let MY_TAB = null, myJob = false;
+  let swWhy = "account";                                    // ليش ما تبدّل الحساب (account = الفرع مو في قائمته · nolist = القائمة ما انفتحت)
   let epoch = 0, runEp = 0, srBusy = false;                // epoch يزيد لما الفحص يخلص أو يتوقف → أي بحث شغّال من قبل يوقف عند أول انتظار
 
   /* ---------- 1) هل الموظف يستخدم صحتي؟ (آخر حركة — الخلفية ما تلمس الصفحة قبل 6 دقايق منها) ---------- */
@@ -192,18 +193,18 @@
     // (1.12.1) ما نقبل إلا صفوف فيها نفس الهوية — قبل كانت الجدول القديم (كل الطلبات) يُقرأ قبل ما توصل نتيجة البحث
     const id = String(g.id), t0 = Date.now();
     await srWait(1500);
-    let r = null, empty = 0;
+    let r = null, empty = 0, sure = false;
     while (Date.now() - t0 < 40000) {
       r = srRead();
       if (!srLoading()) {
         if (r && r.rows.some(x => x.join(" ").includes(id))) break;
-        if (!r && (deepAll(".dataTables_empty").some(visible) || /لم يعثر على|لا توجد|لا يوجد|no data|no records|لم يتم العثور|لا يوجد نتائج/i.test(deepText()))) { if (++empty >= 3) break; } else empty = 0;   // صحة: «لم يعثر على أية سجلات»
+        if (!r && (deepAll(".dataTables_empty").some(visible) || /لم يعثر على|لا توجد|لا يوجد|no data|no records|لم يتم العثور|لا يوجد نتائج/i.test(deepText()))) { if (++empty >= 3 && isSearchPage(norm(deepText()))) { sure = true; break; } } else empty = 0;   // صحة: «لم يعثر على أية سجلات»
       }
       await srWait(500);
     }
     const mine = r ? r.rows.filter(x => x.join(" ").includes(id)) : [];
     srSt(g, `f:rows ${r ? r.rows.length : "-"} mine ${mine.length} ${Math.round((Date.now() - t0) / 1000)}s`);
-    const out = { headers: r ? r.headers : [], rows: mine, ...(mine.length || !r ? {} : { note: "other-rows" }) };
+    const out = { headers: r ? r.headers : [], rows: mine, ...(mine.length || !r ? {} : { note: "other-rows" }), ...(mine.length || sure ? {} : { unsure: true }) };
     return out;
   }
   /* (1.12.3) نفتح «👁» لكل صف (أحدث 3) ونقرأ التفاصيل (تواريخ الإجازة الحقيقية) ثم نرجع — ما نضغط غير العين */
@@ -304,14 +305,14 @@
   const accHas = acc => { if (!acc || !norm(currentAccountText() || "").includes(norm(acc.key))) return false; const r = norm(currentRoleText()); return !acc.role || !r || r.includes(norm(acc.role).split(" ")[0]); };
   async function switchAcc(acc) {
     let item = pickAccountItem(acc);
-    if (!item) {
+    if (!item && !accountItems().length) {
       const head = [...document.querySelectorAll("body *")].filter(el => el.childElementCount === 0 && !el.closest("#saba-seha-host, #saba-check-host") && visible(el))
         .find(el => { const r = el.getBoundingClientRect(); const t = el.textContent.trim(); return r.top >= 0 && r.top < 110 && /مجمع|شركة|عيادات/.test(t) && !/منشأة/.test(t); });
-      if (!head) return false;
+      if (!head) { swWhy = "nolist"; return false; }
       realClick(head);
       for (let i = 0; i < 16 && !item; i++) { await srWait(250); item = pickAccountItem(acc); }
     }
-    if (!item) return false;
+    if (!item) { swWhy = accountItems().length ? "account" : "nolist"; if (swWhy === "account") { try { realClick(document.body); } catch {} } return false; }
     try { item.box.scrollIntoView({ block: "nearest" }); } catch {}
     await srWait(150); realClick(item.el); return true;
   }
@@ -331,9 +332,10 @@
       if (c.account && !accHas(c.account)) {
         if (c.noSwitch) { srRes(c, { error: "not-on" }); return srSt(c, "not-on"); }      // البوت اختار هالجهاز لأنه على نفس الفرع — لو تغيّر ما نبدّل
         note(`أبدّل الحساب إلى: ${c.account.key}…`);
-        if (!(await switchAcc(c.account))) { note(`ما لقيت حساب «${c.account.key}» في قائمتك — بدّله يدوياً واضغط مرة ثانية`); srRes(c, { error: "account" }); return srSt(c, "account"); }
+        await ST.set({ sabaChkSw: { at: c.at } });
+        if (!(await switchAcc(c.account))) { await ST.set({ sabaChkSw: null }); note(`ما لقيت حساب «${c.account.key}» في قائمتك — بدّله يدوياً واضغط مرة ثانية`); srRes(c, { error: swWhy }); return srSt(c, swWhy); }
         for (let i = 0; i < 40 && !accHas(c.account); i++) await srWait(300);
-        if (!accHas(c.account)) { note("الحساب ما تبدّل — جرّب مرة ثانية"); srRes(c, { error: "account" }); return srSt(c, "account"); }
+        if (!accHas(c.account)) { note("الحساب ما تبدّل — جرّب مرة ثانية"); srRes(c, { error: "noswitch" }); return srSt(c, "noswitch"); }
         await srWait(1200);
       }
       // الإجازات المرضية ← الهوية ← بحث، ونتأكد إنها تمّت (بعد تبديل الحساب صحة أحياناً تنقل للرئيسية متأخر وتشيل الصفحة)
@@ -379,7 +381,7 @@
       if (c.mode === "status" && c.detail) {
         // (1.12.7) 👁 ممكن تفتح صفحة جديدة داخل الإطار (السكربت القديم يموت) → السكربت الجديد يقرأ التفاصيل، وإحنا نرجع للقائمة ونعيد للصف اللي بعده
         const part = (await ST.get("sabaSearchPart")).sabaSearchPart || {};
-        const res = part.at === c.at ? { headers: part.headers || [], rows: part.rows || [], ...(part.note ? { note: part.note } : {}) } : { headers: [], rows: [] };
+        const res = part.at === c.at ? { headers: part.headers || [], rows: part.rows || [], ...(part.note ? { note: part.note } : {}), ...(part.unsure ? { unsure: true } : {}) } : { headers: [], rows: [], unsure: true };
         const psl = String(c.psl || "").trim().toUpperCase();
         const pslRow = psl ? res.rows.findIndex(r => r.some(v => String(v).trim().toUpperCase() === psl)) : -1;
         if (pslRow >= 0) res.pslRow = pslRow;                                     // (1.12.9) رمز الخدمة حقنا موجود في الجدول → هي نفسها، ما نحتاج نفتح 👁
@@ -407,6 +409,7 @@
         if (isFormPage(t)) { srSt(g, "form-open"); await ST.set({ sabaSearchGo: { ...g, done: true } }); return; }
         // (1.12.5) «لا تملك الصلاحيات لإتمام العملية» داخل الإطار (يصير بعد تبديل الحساب) → الإطار العلوي يرجع للرئيسية ويعيد
         if (/لا تملك الصلاحيات/.test(t)) { if (i >= 4) { srSt(g, "noperm"); return; } await srWait(500); continue; }
+        if (t.length < 300 && /(^|\s)401(\s|$)|unauthorized|access is denied/i.test(t)) { if (i >= 3) { srSt(g, "nofield 401"); return; } await srWait(500); continue; }
         const btn = textEls("بحث").map(clickable).find(el => visible(el) && /^(BUTTON|A|INPUT)$/.test(el.tagName))
           || deepAll("button, input[type=submit], input[type=button], a, [role=button]").find(b => visible(b) && norm(b.value || b.textContent) === "بحث");
         // خانة الهوية: من العنوان («رقم هوية / إقامة المريض /المرافق»)، ولو ما لقيناه: أول خانة نص في نموذج البحث (هي أول خانة فوق يمين)

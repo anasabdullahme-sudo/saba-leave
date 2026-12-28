@@ -14,7 +14,7 @@ import { initCompare, isPackDoc, onPackDoc, compareText, COMPARE_RE } from "./co
 import { initEcg, isEcgGroup, onGroup as ecgGroup, onTeamDM as ecgDM, panoHttp, ecgFor, panoRequest, fileNums } from "./ecg.js";
 import { initPolls, onPoll, sendPoll, onPollVote } from "./polls.js";
 import { initLink, attachLink, linkOn, linkUp, linkJob, isOffline, takeQueue, waitingAlert, OPENED_RE, queueReminder, dueReminders, doneReminders, saveResult, getResult, updResult, linkVer, verAtLeast } from "./sehalink.js";
-import { initCheck, attachCheck, checkJob, checkOn, checkUp, pairApprove, unpair, devicesText } from "./sehacheck.js";
+import { initCheck, attachCheck, checkJob, checkOn, checkUp, pairApprove, unpair, devicesText, checkTrial, trialText, checkHealth } from "./sehacheck.js";
 import { makeRoute, parseDevCmd } from "./seharoute.js";
 import { MANASA_RE, parseManasa } from "./manasa.js";
 import { importStaff, staffAsk, staffCount } from "./staff.js";
@@ -1186,6 +1186,7 @@ async function sehaCheck(c, say) {
     .catch(e => { log.warn({ err: String(e?.message || e) }, "صحة: الملف التلقائي"); });
 }
 /* (3.9.0) أجهزة «فحص صحة»: أنس يربط الجهاز بالرقم اللي تعرضه الأداة · «أجهزة صحة» · «افصل جهاز <اسم>» */
+let healthNow = null;                                                             // يكتب ملخص المتابعة الحين (بعد «جرب صحة») بدل ما ينتظر 20 دقيقة
 async function sehaDevCmd(m, jid, text) {
   const d = parseDevCmd(text); if (!d) return false;
   const say = x => sock.sendMessage(jid, { text: x }, { quoted: m });
@@ -1196,6 +1197,15 @@ async function sehaDevCmd(m, jid, text) {
     return true;
   }
   if (d.cmd === "list") { await say(devicesText()); return true; }
+  if (d.cmd === "trial") {                                                       // «جرب صحة» = حالة كل جهاز · مع هوية = نفس الهوية على كل فرع (فرع فرع)
+    if (!checkUp()) { await say(checkOn() ? "⚠️ ما فيه جهاز «فحص صحة» متصل الحين.\n" + devicesText() : devicesText()); return true; }
+    await say(d.id ? "🧪 أبدأ تجربة صحة: الأجهزة المتروكة تحدّث صفحاتها، وبعدها أبحث بالهوية على كل فرع (7 طلبات — تاخذ كم دقيقة). الجهاز المستخدم ما ينلمس."
+      : "🧪 أسأل الأجهزة: المتروك يحدّث صفحته ويقول على أي فرع، والمستخدم ما ينلمس…");
+    checkTrial({ idNumber: d.id, onProbe: o => say(trialText(o, "devs")) })
+      .then(async out => { if (out.error || out.steps.length) await say(trialText(out)); healthNow?.(); })
+      .catch(e => log.warn({ err: String(e?.stack || e) }, "تجربة صحة"));
+    return true;
+  }
   const a = unpair(d.name);
   await say(a.ok ? `🔌 انفصل «${a.name}» — ما عاد يوصله أي طلب. لو تبغاه يرجع: اربطه من جديد بالرقم اللي يطلع في نافذته.` : a.n ? "فيه أكثر من جهاز بهالاسم — افصله من اسمه الكامل:\n" + devicesText() : `ما لقيت جهاز باسم «${d.name}».\n${devicesText()}`);
   return true;
@@ -1933,10 +1943,11 @@ async function main() {
       if (ais && !ais.claude) alerts.push("الفهم نازل على Gemini (سقف Claude الشهري أو المفتاح) — الفهم أضعف");
       const old = (() => { try { return oldToolStats(); } catch { return null; } })();
       await db.doc("public/health").set({ ai: ais, oldTool: old, at: Date.now(), version: VERSION, fails, okAt, last, alerts, quota: q ? { read: q.read, write: q.write, del: q.delete, day: q.day } : null,
+        chk: (() => { try { return checkHealth(); } catch { return null; } })(),   // (3.9.0) أجهزة فحص صحة: أكواد وأوقات بس
         mirror: mir, guard: (() => { try { return guardHealth(); } catch { return null; } })(), reader: (() => { try { return uHealth(); } catch { return null; } })(), backup: bk ? { at: bk.lastAt, n: bk.n, kb: bk.kb, files: bk.files, err: bk.err } : null, errs: ERRS.slice(-8), wa: connected ? "connected" : "off", queue: [...reqMem.values()].filter(x => x.status === "pending").length }, { merge: false });
     } catch (e) { log.warn({ err: String(e?.message || e) }, "health"); }
   };
-  setTimeout(health, 90000); setInterval(health, 20 * 60000);
+  setTimeout(health, 90000); setInterval(health, 20 * 60000); healthNow = health;
   // (3.7.0) اختبار الحارس الذاتي بعد كل نسخة جديدة (مرة وحدة: فحص الكود + ٣ أسئلة للمراجع) — النتيجة في public/health
   for (const ms of [4 * 60000, 15 * 60000]) setTimeout(() => guardSelfTest(VERSION).then(r => { if (r) health(); }).catch(e => log.warn({ err: String(e?.message || e) }, "اختبار الحارس")), ms);
   for (const ms of [6 * 60000, 18 * 60000]) setTimeout(() => uSelfTest(VERSION).then(r => { if (r) health(); }).catch(e => log.warn({ err: String(e?.message || e) }, "اختبار القارئ الجديد")), ms);   // (3.8.0) رسايل صعبة على جدول وهمي بالذكاء الحقيقي

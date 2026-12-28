@@ -7,7 +7,7 @@ const BOT_URL = "wss://saba-leave-production.up.railway.app/seha-check";
 const IDLE_MS = 6 * 60e3, SLACK = 10e3;                 // 6 دقايق + هامش (آخر حركة تنكتب كل 5 ثواني)
 const SEHA_TABS = ["https://www.seha.sa/*", "https://seha.sa/*"];
 const LS = chrome.storage.local, ST = chrome.storage.session;
-const JOB_KEYS = ["sabaSearch", "sabaSearchGo", "sabaSearchAck", "sabaSearchRes", "sabaSearchPart", "sabaSearchSt", "sabaSearchLock", "sabaDetail", "sabaDetailRes", "sabaChkPeek", "sabaChkForm"];
+const JOB_KEYS = ["sabaSearch", "sabaSearchGo", "sabaSearchAck", "sabaSearchRes", "sabaSearchPart", "sabaSearchSt", "sabaSearchLock", "sabaDetail", "sabaDetailRes", "sabaChkPeek", "sabaChkForm", "sabaChkSw"];
 const open = ST.setAccessLevel({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" }).catch(() => {});   // صفحات صحة تقرأ/تكتب تخزين الذاكرة
 open.then(() => ST.remove([...JOB_KEYS, "sabaChkBusy", "sabaChkStop"])).catch(() => {});                // الخلفية توها اشتغلت → ما فيه فحص شغّال (لو بقي شريط من قبل ينشال)
 
@@ -158,14 +158,14 @@ async function onJob(m) {
   if (!tab) return res({ error: "no-seha" });
   working = true;
   lsend({ t: "ack", id: m.id });                                                 // قبلنا الطلب — النتيجة (أو سببها) تجي في «res»
-  let r = null;
+  let r = null, swd = false;
   try {
     await open;
     const pdf = !!m.pdf;
     await wipe(); await ST.set({ sabaChkStop: null });
     const stop = new Promise(r2 => { stopNow = why => r2({ error: why || "stopped" }); });
     // أول شي تحديث الصفحة (الصفحة المجمدة تقول «انتهت الجلسة») — إلا لو حدّثناها قبل شوي في الاستعلام
-    if (!probed || probed.tab !== tab.id || now() - probed.at > 5 * 60e3) {
+    if (m.refresh || !probed || probed.tab !== tab.id || now() - probed.at > 5 * 60e3) {       // (refresh: البوت يقول إن جهاز ثاني بدّل الحساب — ممكن حسابنا تغيّر معه)
       await busy(true, tab.id);
       const st = await Promise.race([refresh(tab.id, { x: m.acc }), stop]);
       if (!st || st.error || !st.login) r = { error: st?.error || (st ? "login" : "no-seha") };
@@ -179,8 +179,27 @@ async function onJob(m) {
       if (!ack || ack.error) r = { error: ack?.error || "no-seha" };
       else {
         r = await Promise.race([waitStore("sabaSearchRes", v => v?.at === at, (c.detail ? 245 : 125) * 1000), stop]) || { error: "timeout" };
-        if (!r.error) { const s2 = await tell(tab.id, { t: "status", accs: { x: m.acc } }); if (s2?.on !== "x") r = { error: "account-changed" }; }   // «ما رُفعت» ما تنقال إلا والحساب على فرع الطلب بعد البحث
-        else if (/^(timeout|nofield|nav)/.test(r.error) && ((await tell(tab.id, { t: "status", accs: {} }))?.captcha || await captchaIn(tab.id, at))) r = { error: "captcha" };   // ما نحاول نتجاوزها — نبلّغ بس
+        swd = (await ST.get("sabaChkSw").catch(() => ({}))).sabaChkSw?.at === at;       // الصفحة بدّلت الحساب فعلاً في هالطلب
+        if (!r.error && !(r.rows || []).length && r.unsure) r = { error: "unsure" };     // صحة ما قالت «لم يعثر على أية سجلات» صريح (وقت انتهى / 401 / الجدول ما تفلتر) → ما نقول «ما فيه إجازة»
+        if (!r.error) {                                                                // «ما رُفعت» ما تنقال إلا والحساب على فرع الطلب بعد البحث
+          let s2 = await tell(tab.id, { t: "status", accs: { x: m.acc } });
+          // وهي أخطر رد: المكتوب في الصفحة ممكن قديم (الحساب تغيّر من جهاز ثاني بنفس مستخدم صحة والصفحة ما درت) → نحدّثها ونقرا الفرع من صحة نفسها قبل ما نقولها
+          if (!(r.rows || []).length) {
+            await wipe();
+            const st = await Promise.race([refresh(tab.id, { x: m.acc }), stop]);
+            if (!st) r = { error: "unsure" }; else if (st.error) r = { error: st.error }; else if (!st.login) r = { error: "login" };
+            s2 = st && !st.error ? st : null;
+          }
+          if (!r.error && s2?.on !== "x") r = { error: "account-changed" };
+        }
+        if (r.error && /^(timeout|nofield|nav|unsure)/.test(r.error)) {
+          if ((await tell(tab.id, { t: "status", accs: {} }))?.captcha || await captchaIn(tab.id, at)) r = { error: "captcha" };   // ما نحاول نتجاوزها — نبلّغ بس
+          else {                                                                     // البحث ما مشى: نحدّث الصفحة ونعرف السبب الحقيقي (الجلسة طاحت؟ الحساب تبدّل من مكان ثاني؟)
+            await wipe();
+            const st = await Promise.race([refresh(tab.id, { x: m.acc }), stop]);
+            if (st?.error) r = { error: st.error }; else if (st && !st.login) r = { error: "login" }; else if (st && st.on !== "x") r = { error: "account-changed" };
+          }
+        }
       }
     }
   } finally {
@@ -190,11 +209,11 @@ async function onJob(m) {
   }
   probed = { tab: tab.id, at: now() };
   LS.set({ sabaChkLast: { at: now(), what: r.error ? "fail" : "done" } });
+  if (swd) for (const t of await sehaTabs()) if (t.id !== tab.id && !t.discarded) chrome.tabs.reload(t.id).catch(() => {});   // تبديل الحساب يعطّل تبويبات صحة الثانية → نحدّثها (كلها متروكة)
   if (r.error) return res({ error: String(r.error) });
   res({ headers: (r.headers || []).map(String).slice(0, 20), rows: (r.rows || []).slice(0, 10).map(cl => (cl || []).map(v => String(v).slice(0, 200)).slice(0, 20)),
     details: (r.details || []).slice(0, 3).map(d => ({ text: String(d?.text || "").slice(0, 3500), how: String(d?.how || d?.err || "") })), ...(Number.isInteger(r.pslRow) ? { pslRow: r.pslRow } : {}),
-    ...(m.pdf ? { pdf: r.pdf || null, pdfErr: r.pdfErr || "", pdfSt: r.pdfSt || "" } : {}) });
-  if (!m.noSwitch) for (const t of await sehaTabs()) if (t.id !== tab.id && !t.discarded) chrome.tabs.reload(t.id).catch(() => {});   // تبديل الحساب يعطّل تبويبات صحة الثانية → نحدّثها (كلها متروكة)
+    sw: swd, ...(m.pdf ? { pdf: r.pdf || null, pdfErr: r.pdfErr || "", pdfSt: r.pdfSt || "" } : {}) });
 }
 
 /* ---------- رسائل الصفحات ---------- */

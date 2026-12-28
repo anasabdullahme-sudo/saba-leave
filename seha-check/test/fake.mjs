@@ -13,7 +13,7 @@ export const ACC = {
   haramain: { group: "شركة سابا المتطورة المحدودة",  role: "مدخل الإجازات المرضية", key: "الحرمين" },
   sulaimaniyah: { group: "سابا الطبية",                role: "مدخل الإجازات المرضية", key: "السليمانية" },
 };
-const FAC = { bawadi: "مجمع عيادات سابا الطبية - البوادي", tala: "مجمع عيادات تالة الجبل الطبية", watanak: "مجمع عيادات وطنك", haramain: "شركة سابا المتطورة المحدودة - الحرمين" };
+const FAC = { bawadi: "مجمع عيادات سابا الطبية - البوادي", tala: "مجمع عيادات تالة الجبل الطبية", watanak: "مجمع عيادات وطنك", haramain: "شركة سابا المتطورة المحدودة - الحرمين", other: "مجمع عيادات تجربة ثاني" };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const page = (body, dir = "rtl") => `<!doctype html><html lang="ar" dir="${dir}"><head><meta charset="utf-8"><title>صحة</title></head><body style="margin:0;font:15px Tahoma">${body}</body></html>`;
 
@@ -29,8 +29,9 @@ function topHtml(s) {
 <script>
   const $ = id => document.getElementById(id), view = $("view");
   function render() { view.innerHTML = location.hash === "#/sickleave" ? '<iframe src="https://sickleave.seha.sa/SickLeave/Index" style="width:100%;height:640px;border:0"></iframe>' : "<h2>لوحة المعلومات</h2>"; }
-  $("fac").onclick = () => { $("accs").hidden = !$("accs").hidden; };
+  $("fac").onclick = () => { if (${s.nolist ? "true" : "false"}) return; $("accs").hidden = !$("accs").hidden; };
   $("accs").onclick = async e => { const li = e.target.closest("li"); if (!li) return; await fetch("/api/Account/SwitchUserAccount", { method: "POST", body: JSON.stringify({ k: li.dataset.k }) }); location.hash = "#/dashboard"; location.reload(); };
+  document.addEventListener("click", e => { if (!e.target.closest?.("#accs, #fac")) $("accs").hidden = true; });   // ضغطة برا القائمة تقفلها
   $("sl").onclick = () => { location.hash = "#/sickleave"; render(); };
   $("home").onclick = () => { location.hash = "#/dashboard"; render(); };
   render();
@@ -69,14 +70,19 @@ const showHtml = r => page(`
 <p><button type="button" onclick="location.href='/SickLeave/Index'">رجوع</button></p>`);
 const createHtml = () => page(`<h3>إضافة إجازة مرضية</h3><h4>معلومات مقدم الطلب</h4><label>نوع الإجازة</label> <select><option>إجازة مرضية</option></select> <label>رقم الهوية</label> <input id="half" value="نص معبّى"><p><button type="button">رجوع</button> <button type="button">حفظ</button></p>`);
 
-/** صحة الوهمية. s = { login, account, accounts, leaves:{فرع:[…]}, … } والعدادات تنكتب فيه */
+/** صحة الوهمية. s = { login, account, accounts, leaves:{فرع:[…]}, … } والعدادات تنكتب فيه.
+    s.shared = { account } : نفس مستخدم صحة داخل من متصفحين — الحساب المفتوح واحد عند صحة (تبديله في واحد يغيّره على الثاني بدون ما صفحته تدري)
+    s.strict401 : بحث من صفحة محمّلة على حساب غير الحالي يرجع 401 (مثل اللي في التقرير) · s.noFilter : صحة ترجّع الجدول كله بدون ما تفلتر بالهوية
+    s.nolist : قائمة الحسابات ما تنفتح */
 export function fakeSeha(s) {
   Object.assign(s, { loads: 0, switches: 0, lists: [], pdfs: 0, shows: 0, creates: 0, noperm: 0, delay: 0, role: "", ...s });
+  if (s.shared) Object.defineProperty(s, "account", { get: () => s.shared.account, set: v => { s.shared.account = v; }, enumerable: true });
   const all = () => Object.values(s.leaves).flat();
   return async route => {
     const q = route.request(); let u; try { u = new URL(q.url()); } catch { return route.abort(); }
     if (u.protocol === "chrome-extension:") return route.continue();               // ملفات الأداة نفسها
     const html = body => route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body });
+    if (u.hostname === "his.test") return html(page(`<h2>نظام العيادة</h2><label>رقم الملف</label> <input id="q"> <button id="b" type="button" onclick="document.getElementById('n').textContent = Number(document.getElementById('n').textContent) + 1">بحث</button> <span id="n">0</span>`));   // «صفحة السستم» — الموظف يشتغل فيها
     if (u.hostname === "www.seha.sa") {
       if (u.pathname === "/") { s.loads++; return html(topHtml(s)); }
       if (u.pathname === "/api/Account/SwitchUserAccount") { const b = JSON.parse(q.postData() || "{}"); s.switches++; if (s.accounts.includes(b.k)) s.account = b.k; return route.fulfill({ status: 200, contentType: "application/json", body: "{}" }); }
@@ -89,9 +95,11 @@ export function fakeSeha(s) {
       if (m) { s.shows++; const r = all().find(x => String(x.sid) === m[1]); return r ? html(showHtml(r)) : route.fulfill({ status: 404, body: "" }); }
       if (u.pathname === "/ar/SickLeave/List") {
         const body = q.postData() || "", id = (/name="IdNumber"\r?\n\r?\n([^\r\n]*)/.exec(body) || [])[1] || "";
-        s.lists.push({ id, account: s.account, token: /tok-\w+/.exec(body)?.[0] || "" });
+        const token = /tok-\w+/.exec(body)?.[0] || "";
+        s.lists.push({ id, account: s.account, token });
         if (s.delay) await new Promise(r => setTimeout(r, s.delay));
-        const rows = (s.leaves[s.account] || []).filter(r => !id || r.id === id);
+        if (s.strict401 && token !== "tok-" + s.account) return route.fulfill({ status: 401, contentType: "text/html", body: "401 - Unauthorized" });
+        const rows = (s.leaves[s.account] || []).filter(r => s.noFilter || !id || r.id === id);
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sEcho: 1, iTotalRecords: rows.length, aaData: rows }) });
       }
       if (u.pathname === "/Signature/GetSickleavePdf") { s.pdfs++; return route.fulfill({ status: 200, contentType: "application/pdf", body: Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(900, 0x20)]) }); }

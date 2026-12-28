@@ -25,13 +25,15 @@ export function makeRoute({ link, check }) {
   return { homeUp, notReady, offText, run };
 }
 
-/* أنس بالخاص: «اربط 123456 [اسم]» · «أجهزة صحة» · «افصل جهاز <اسم>» */
+/* أنس بالخاص: «اربط 123456 [اسم]» · «أجهزة صحة» · «افصل جهاز <اسم>» · «جرب صحة» (حالة الأجهزة) · «جرب صحة 1xxxxxxxxx» (نفس الهوية على كل فرع) */
+const TRIAL_RE = /^(?:جرب|جرّب|اختبر)\s+(?:صح[هة]|صحتي|ال[اأ]جهز[هة]|[اأ]جهز[هة]\s*صح[هة])(?:\s+(\d{10}))?$/;
 const PAIR_RE = /^(?:اربط|أربط|ربط)\s*(?:جهاز\s*)?(\d{6})(?:\s+(.{1,30}))?$/, DEVS_RE = /^[اأ]جهز[هة]\s*(?:فحص\s*)?(?:صح[هة]|صحتي)$/, UNPAIR_RE = /^(?:افصل|أفصل|احذف|شيل)\s+جهاز\s+(.{1,30})$/;
 export function parseDevCmd(text) {
   const t = latin(text).replace(/\s+/g, " ").trim();
   if (t.length > 60) return null;
   const p = PAIR_RE.exec(t); if (p) return { cmd: "pair", code: p[1], name: (p[2] || "").trim() };
   if (DEVS_RE.test(t)) return { cmd: "list" };
+  const tr = TRIAL_RE.exec(t); if (tr) return { cmd: "trial", id: tr[1] || "" };
   const u = UNPAIR_RE.exec(t); if (u) return { cmd: "unpair", name: u[1].trim() };
   return null;
 }

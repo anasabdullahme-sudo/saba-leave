@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
-import { initCheck, attachCheck, checkJob, checkUp, checkOn, pairApprove, unpair, devicesText, pendingCodes, ACC, _cfg, _reset } from "../sehacheck.js";
+import { initCheck, attachCheck, checkJob, checkUp, checkOn, pairApprove, unpair, devicesText, pendingCodes, checkTrial, trialText, checkHealth, ACC, _cfg, _reset, _trace } from "../sehacheck.js";
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = "") => { cond ? pass++ : fail++; console.log(`${cond ? "✅" : "❌"} ${name}${cond ? "" : "  ← " + (typeof extra === "string" ? extra : JSON.stringify(extra))}`); };
@@ -220,6 +220,118 @@ fresh();
   a.ws.send(JSON.stringify({ t: "use" })); b.ws.send(JSON.stringify({ t: "use" })); await wait(20);
   const y = await checkJob({ idNumber: ID, accounts: ["haramain"] });
   ok("الحساب تغيّر وقت البحث → ما تنقال «ما فيه إجازة»", y.offline === true && !/ما فيه إجازة/.test(y.whyText || ""), y);
+}
+/* ---- 13) (من تجربة المتصفحين) نتيجة مو واضحة · قائمة ما انفتحت · محاولة وحدة لكل جهاز ---- */
+const EMPTY = { headers: [], rows: [], details: [] };
+fresh();
+{
+  const a = await paired("الاستقبال 1", { probe: READY("bawadi", 900), job: () => ({ error: "unsure" }) });
+  const b = await paired("الاستقبال 2", { probe: READY("bawadi", 500), job: () => ({ error: "unsure" }) });
+  const x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("صحة ما عطت نتيجة واضحة على الجهازين → «ما قدرت» بسببها (مو «ما فيه إجازة»)", x.offline === true && /نتيجة واضحة/.test(x.whyText) && !/صلاحية/.test(x.whyText), x.whyText);
+  ok("وكل جهاز انجرّب مرة وحدة بس (بدون إعادة تلقائية)", a.jobs.length === 1 && b.jobs.length === 1, [a.jobs.length, b.jobs.length]);
+  a.beh.job = () => ROW(ID);
+  const y = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("الطلب اللي بعده: الأجهزة تتحدّث من جديد (ما نعتمد على حالة قديمة بعد فشل)", y.status === "done" && a.probes === 2 && b.probes === 2, [y.status, a.probes, b.probes]);
+}
+fresh();
+{
+  const a = await paired("الاستقبال 1", { probe: READY("bawadi", 900), job: () => ({ error: "nolist" }) });
+  const b = await paired("الاستقبال 2", { probe: READY("bawadi", 500), job: () => ({ error: "noswitch" }) });
+  const x = await checkJob({ idNumber: ID, accounts: ["tala"] });
+  ok("القائمة ما انفتحت / الحساب ما تبدّل → السبب الصحيح، وما ينحسب «ما عنده صلاحية»", x.offline === true && /قائمة الحسابات ما انفتحت/.test(x.whyText) && /الحساب ما تبدّل/.test(x.whyText) && !/صلاحية/.test(x.whyText) && !/بدون صلاحية/.test(devicesText()), [x.whyText, devicesText()]);
+}
+/* ---- 14) جهاز ناقص فرع: يتأكد مرتين ثم ما يضيّع وقت عليه ---- */
+fresh();
+{
+  const a = await paired("الاستقبال 1", { probe: READY("bawadi", 300), job: m => (m.accKey === "watanak" ? ROW(ID) : EMPTY) });
+  const b = await paired("الاستقبال 2", { probe: READY("bawadi", 900), job: m => (m.accKey === "watanak" ? { error: "account" } : EMPTY) });
+  const use = async () => { a.ws.send(JSON.stringify({ t: "use" })); b.ws.send(JSON.stringify({ t: "use" })); await wait(20); };
+  let x = await checkJob({ idNumber: ID, accounts: ["watanak"] });
+  ok("ب (الأطول تركاً) ما عنده وطنك → أ يبدّل ويخدم", x.status === "done" && x.via === "الاستقبال 1" && b.jobs.length === 1 && !/بدون صلاحية/.test(devicesText()), [x.via, b.jobs.length]);
+  await use(); a.beh.probe = READY("bawadi", 300);
+  x = await checkJob({ idNumber: ID, accounts: ["watanak"] });
+  ok("مرة ثانية: ينجرّب ب مرة أخيرة (تأكيد)", x.status === "done" && b.jobs.length === 2 && /الاستقبال 2[^\n]*بدون صلاحية: وطنك/.test(devicesText()), [b.jobs.length, devicesText()]);
+  await use();
+  x = await checkJob({ idNumber: ID, accounts: ["watanak"] });
+  ok("بعدها: يروح لأ مباشرة بدون ما يجرّب ب", x.status === "done" && x.via === "الاستقبال 1" && b.jobs.length === 2, [x.via, b.jobs.length]);
+  await use(); a.beh.probe = { state: "busy", idle: 100 };
+  x = await checkJob({ idNumber: ID, accounts: ["watanak"] });
+  ok("اللي عنده الصلاحية مستخدم + الثاني ناقص الفرع → يفصّل لكل جهاز (ما يقول «ما فيه أحد عنده صلاحية»)", x.offline === true && !/ما فيه أحد عنده صلاحية/.test(x.whyText) && /الاستقبال 1: صحتي مستخدمة/.test(x.whyText) && /الاستقبال 2: ما عنده صلاحية الفرع/.test(x.whyText) && b.jobs.length === 2, x.whyText);
+  a.beh.probe = READY("bawadi", 300); a.beh.job = m => (m.accKey === "watanak" ? { error: "account" } : EMPTY);
+  await use(); await checkJob({ idNumber: ID, accounts: ["watanak"] }); await use();
+  x = await checkJob({ idNumber: ID, accounts: ["watanak"] });
+  ok("الاثنين جاهزين وكلهم ناقصين الفرع → «ما فيه أحد عنده صلاحية فرع وطنك»", x.offline === true && /ما فيه أحد عنده صلاحية فرع وطنك/.test(x.whyText), x.whyText);
+  b.beh.job = () => ROW(ID); _cfg({ ...FAST, lackMs: 1 }); await wait(5); await use();
+  x = await checkJob({ idNumber: ID, accounts: ["watanak"] });
+  ok("بعد المدة (6 ساعات) ينجرّب من جديد — لو انعطى الصلاحية يشتغل", x.status === "done" && x.via === "الاستقبال 2" && !/بدون صلاحية/.test(devicesText()), [x.via, x.whyText, devicesText()]);
+  _cfg(FAST);
+}
+/* ---- 15) تبديل الحساب على جهاز → باقي الأجهزة تتحدّث قبل أي بحث عليها (نفس مستخدم صحة بجهازين) ---- */
+fresh();
+{
+  const a = await paired("الاستقبال 1", { probe: READY("bawadi", 900), job: m => ({ ...(m.accKey === "tala" ? ROW(ID) : EMPTY), sw: !m.noSwitch }) });
+  const b = await paired("الاستقبال 2", { probe: READY("bawadi", 500), job: () => EMPTY });
+  let x = await checkJob({ idNumber: ID, accounts: ["haramain", "tala", "bawadi"] });       // الحرمين: أ يبدّل (فاضية) · تالة: أ يبدّل ويلقاها
+  ok("طلب على كذا فرع: نفس الجهاز يكمل التبديل", x.status === "done" && x.via === "الاستقبال 1" && a.jobs.length === 2 && b.jobs.length === 0, [a.jobs.length, b.jobs.length]);
+  x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("بعد تبديل أ: ب (اللي كان «على البوادي») ينسأل من جديد قبل ما ينبحث عليه", b.probes === 2 && x.status === "done" && x.via === "الاستقبال 2", [b.probes, x.via]);
+  // داخل نفس الطلب: أ بدّل → ب ينطلب منه يحدّث صفحته أول (refresh) وما ننخدع بإنه «على البوادي»
+  a.ws.send(JSON.stringify({ t: "use" })); b.ws.send(JSON.stringify({ t: "use" })); await wait(20);
+  a.beh.probe = READY("tala", 900); b.beh.probe = READY("bawadi", 500); a.beh.job = m => ({ ...EMPTY, sw: !m.noSwitch }); b.jobs.length = 0;
+  x = await checkJob({ idNumber: ID, accounts: ["watanak", "bawadi"] });                     // وطنك: أ يبدّل · البوادي: ب «كان» عليها
+  const jb = b.jobs.at(-1);
+  ok("داخل نفس الطلب بعد تبديل أ: البحث على ب يجي ومعه «حدّث صفحتك أول» ومسموح له يبدّل", x.status === "done" && jb?.accKey === "bawadi" && jb.refresh === true && jb.noSwitch === false, [x.status, jb]);
+  a.ws.send(JSON.stringify({ t: "use" })); b.ws.send(JSON.stringify({ t: "use" })); await wait(20);
+  a.beh.probe = READY("bawadi", 900); b.beh.probe = READY("tala", 500); a.beh.job = () => EMPTY; b.beh.job = () => EMPTY; a.jobs.length = 0; b.jobs.length = 0;
+  x = await checkJob({ idNumber: ID, accounts: ["bawadi", "tala"] });
+  ok("بدون أي تبديل (كل واحد على فرعه): ولا «حدّث صفحتك» زايدة", x.status === "done" && a.jobs[0].refresh === false && a.jobs[0].noSwitch === true && b.jobs[0].refresh === false && b.jobs[0].noSwitch === true, [a.jobs, b.jobs]);
+}
+/* ---- 16) بعد بحث ناجح: الطلب المباشر لنفس الجهاز لو فشل ما ينعاد عليه ---- */
+fresh();
+{
+  let n2 = 0;
+  const a = await paired("الاستقبال 1", { probe: READY("bawadi", 900), job: () => (++n2 === 1 ? ROW(ID) : { error: "unsure" }) });
+  let x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  x = await checkJob({ idNumber: ID, accounts: ["bawadi"], pdf: true });
+  ok("الطلب المباشر فشل «نتيجة مو واضحة» → ما ينعاد على نفس الجهاز، والسبب يوصل", x.offline === true && /نتيجة واضحة/.test(x.whyText) && a.jobs.length === 2, [x.whyText, a.jobs.length]);
+}
+/* ---- 17) «مو مسجّل دخول» ما تنحفظ (يمكن سجّل) · والسبب من محاولة البحث ---- */
+fresh();
+{
+  const a = await paired("الاستقبال 1", { probe: { state: "ready", login: false, on: "", idle: 900 } });
+  let x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("مو مسجّل دخول → «ما فيه أحد مسجّل دخول صحتي الحين»", x.offline === true && /ما فيه أحد مسجّل دخول/.test(x.whyText), x.whyText);
+  a.beh.probe = READY("bawadi", 900); a.beh.job = () => ROW(ID);
+  x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("سجّل دخول → الطلب اللي بعده يشتغل على طول (بدون انتظار دقيقة ونص)", x.status === "done" && a.probes === 2, [x.status, a.probes]);
+  a.ws.send(JSON.stringify({ t: "use" })); await wait(20);
+  a.beh.job = () => ({ error: "login" });
+  x = await checkJob({ idNumber: ID, accounts: ["tala"] });
+  ok("الجلسة طاحت وقت البحث → «ما فيه أحد مسجّل دخول صحتي الحين»", x.offline === true && /ما فيه أحد مسجّل دخول/.test(x.whyText), x.whyText);
+}
+/* ---- 18) «جرب صحة»: حالة الأجهزة + الهوية على كل فرع · وملخص المتابعة بدون أسماء ---- */
+fresh();
+{
+  const a = await paired("الاستقبال 1", { probe: READY("bawadi", 900), job: m => (m.accKey === "bawadi" ? ROW(ID) : m.accKey === "tala" || m.accKey === "watanak" ? { ...EMPTY, sw: !m.noSwitch } : { error: "account" }) });
+  const b = await paired("الاستقبال 2", { probe: { state: "busy", idle: 180 } });
+  let msg = "";
+  let t = await checkTrial({ onProbe: o => { msg = trialText(o, "devs"); } });
+  ok("«جرب صحة» بدون هوية: حالة كل جهاز بس، وولا بحث", t.steps.length === 0 && a.jobs.length === 0 && /الاستقبال 1: جاهز · على البوادي · متروكة 15 د/.test(msg) && /الاستقبال 2: مستخدم \(ما ينلمس\) · آخر استخدام قبل 3 د/.test(msg), msg);
+  ok("والجهاز المستخدم ما انطلب منه شي غير السؤال", b.jobs.length === 0 && b.probes === 1);
+  t = await checkTrial({ idNumber: "12345" });
+  ok("هوية مو 10 أرقام → حالة الأجهزة بس", t.steps.length === 0 && a.jobs.length === 0);
+  t = await checkTrial({ idNumber: ID });
+  const txt = trialText(t);
+  ok("مع هوية: 7 طلبات (الفروع الخمسة ثم رجعة لتالة والبوادي) كلها على الجهاز المتروك", t.steps.length === 7 && t.steps.map(s2 => s2.b).join() === "bawadi,tala,watanak,haramain,sulaimaniyah,tala,bawadi" && a.jobs.length === 7 && b.jobs.length === 0, t.steps.map(s2 => s2.b + ":" + s2.res));
+  ok("النص: لقى في البوادي · ما فيه في تالة ووطنك · الحرمين والسليمانية ما قدر", /1\) البوادي: ✅ لقى إجازة \(مكتملة\) — الاستقبال 1 · بدون تبديل/.test(txt) && /2\) تالة: ▫️ ما فيه إجازة — الاستقبال 1 · بدّل الفرع/.test(txt) && /4\) الحرمين: ⚠️/.test(txt) && /تبديل الفرع صار \d+ مرة/.test(txt), txt);
+  const h = checkHealth(), dump = JSON.stringify(h);
+  ok("ملخص المتابعة: أجهزة برموز (ج1/ج2) وأكواد وأوقات — بدون رقم الهوية ولا اسم المراجع ولا أسماء الأجهزة", h.up === 2 && h.paired === 2 && h.trial.steps.length === 7 && h.trace.length === 7 && /"d":"ج1"/.test(dump) && ![ID, "مراجع", "الاستقبال"].some(v => dump.includes(v)), dump.slice(0, 500));
+  ok("وسجل الطلبات يحتفظ بآخر 12 بس", _trace().length <= 12);
+  _cfg({ ...FAST, trialMs: 1 });
+  t = await checkTrial({ idNumber: ID });
+  ok("التجربة لو طوّلت توقف وتقول", t.cut === true && t.steps.length <= 1 && /وقفت قبل ما تكمل/.test(trialText(t)), [t.cut, t.steps.length]);
+  _cfg(FAST);
 }
 _reset(); server.close(); fs.rmSync(dir, { recursive: true, force: true });
 console.log(`\n${pass}/${pass + fail} ${fail ? "❌" : "✅"}`);
