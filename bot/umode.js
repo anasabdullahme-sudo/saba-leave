@@ -84,29 +84,33 @@ const one = (s, n) => String(s || "").replace(/\s*\n\s*/g, " ⏎ ").slice(0, n);
 
 /* ---------- اختبار الفهم بالذكاء الحقيقي على جدول وهمي (بدون أي حفظ) ---------- */
 let running = false;
+/** (3.8.1) الأخطاء تطلع في public/health عشان تتصلح بدون ما أنس يصوّرها — رسايل الاختبار أسماؤها خيالية كلها */
+const short = bad => bad.slice(0, 8).map(b => `«${one(b.text, 80)}» → ${one(b.got, 220)}`);
 export async function runCases(all = true) {
   if (running || !aiReady()) return null; running = true;
   try {
     const L = all ? CASES : CASES.filter(c => c[2]?.star), bad = []; let ok = 0, asked = 0, wrong = 0, none = 0;
     const one1 = async ([text, want, o = {}]) => {
-      const r = await understand({ text, quoted: o.quoted || "", by: o.by || "موظف الاستقبال", state: { board: fakeBoard(), today: null, iso: MON, m: 900 }, rules: [] }, read(C.models)).catch(() => null);
+      const r = await understand({ text, quoted: o.quoted || "", by: o.by || "موظف الاستقبال", state: { board: fakeBoard(), today: null, iso: MON, m: o.m || 900 }, rules: [] }, read(C.models)).catch(() => null);
       if (!r) { none++; return; }
       const got = r.evs.map(sigOf), pass = want === "ASK" ? r.asks.length > 0 && !got.length : hit(got, want) && !r.asks.length;
-      if (pass) ok++; else { if (r.asks.length && want !== "ASK" && got.every(g => want.some(w => w.endsWith("*") ? g.startsWith(w.slice(0, -1)) : w === g))) asked++; else wrong++; bad.push({ text, got: [...r.lines, ...r.asks.map(q => "سؤال: " + q.why)].join(" ؛ ") || "ولا شي" }); }
+      if (pass) ok++; else { if (r.asks.length && want !== "ASK" && got.every(g => want.some(w => w.endsWith("*") ? g.startsWith(w.slice(0, -1)) : w === g))) asked++; else wrong++; bad.push({ text, got: [...r.lines, ...r.asks.map(q => "سؤال: " + q.why + (q.opts.length ? ` [${q.opts.map(x => x.label.replace(/• /g, "")).join(" / ")}]` : ""))].join(" ؛ ") || "ولا شي" }); }
     };
     for (let i = 0; i < L.length; i += 4) await Promise.all(L.slice(i, i + 4).map(one1));
-    return { n: L.length, ok, asked, wrong, none, bad };
+    const out = { n: L.length, ok, asked, wrong, none, bad };
+    if (all) { S.full = { at: Date.now(), n: L.length, ok, asked, wrong, none, bad: short(bad) }; save(); }
+    return out;
   } finally { running = false; }
 }
 /** مرة وحدة بعد كل نسخة جديدة: 12 رسالة صعبة بالذكاء الحقيقي — النتيجة في public/health */
 export async function uSelfTest(version) {
   if (S.self?.v === version && S.self.n > (S.self.none || 0)) return S.self;
   const r = await runCases(false); if (!r) return null;
-  S.self = { v: version, at: Date.now(), n: r.n, ok: r.ok, asked: r.asked, wrong: r.wrong, none: r.none }; save();
+  S.self = { v: version, at: Date.now(), n: r.n, ok: r.ok, asked: r.asked, wrong: r.wrong, none: r.none, bad: short(r.bad) }; save();
   C.log[r.wrong ? "warn" : "info"]({ ...S.self, bad: r.bad.slice(0, 5) }, "الفهم الجديد: الاختبار الذاتي");
   return S.self;
 }
-export const uHealth = () => { const d = S.days[C.nowR().iso] || {}; return { mode: uMode(), asks: askWriter() ? "writer" : "owner", n: d.n || 0, same: d.same || 0, diff: d.diff || 0, none: d.none || 0, strong: d.st || 0, over: d.over || 0, judged: { nw: S.diffs.filter(x => x.v === "new").length, old: S.diffs.filter(x => x.v === "old").length, same: S.diffs.filter(x => x.v === "same").length, both: S.diffs.filter(x => x.v === "both").length }, self: S.self }; };
+export const uHealth = () => { const d = S.days[C.nowR().iso] || {}; return { mode: uMode(), asks: askWriter() ? "writer" : "owner", n: d.n || 0, same: d.same || 0, diff: d.diff || 0, none: d.none || 0, strong: d.st || 0, over: d.over || 0, judged: { nw: S.diffs.filter(x => x.v === "new").length, old: S.diffs.filter(x => x.v === "old").length, same: S.diffs.filter(x => x.v === "same").length, both: S.diffs.filter(x => x.v === "both").length }, self: S.self, full: S.full || null }; };
 
 /* ---------- أوامر أنس ---------- */
 const NAME = "(?:ال)?(?:فهم|قاري)\\s+(?:ال)?جديد";
@@ -117,7 +121,7 @@ export function uCmd(text) {
   if (/^(ال)?اسيله\s+(ل|الي\s*)?كاتب(ها)?(\s+(ال)?رساله)?$/.test(n.replace(/أسئلة|اسئله/g, "اسيله"))) { S.asks = "writer"; save(); return "تمام، من الحين البوت يسأل كاتب رسالة القروب في خاصه، ولو ما رد خلال 30 دقيقة يوصلك السؤال.\nترجّعها لك بـ «الأسئلة لي»."; }
   if (/^(اختبر|اختبار|جرب)\s+(ال)?فهم(\s+(ال)?جديد)?$/.test(n)) {
     if (!aiReady()) return "الذكاء مو متاح الحين.";
-    runCases(true).then(r => r && C.dm([`🧪 اختبار الفهم الجديد (جدول وهمي، بدون حفظ): ${r.ok} صح من ${r.n}`, r.asked ? `سأل زيادة: ${r.asked}` : "", r.wrong ? `غلط: ${r.wrong}` : "", r.none ? `الذكاء ما رد: ${r.none}` : "", ...r.bad.slice(0, 6).map(b => `• «${one(b.text, 90)}» → ${one(b.got, 110)}`)].filter(Boolean).join("\n"))).catch(() => {});
+    runCases(true).then(r => r && C.dm([`🧪 اختبار الفهم الجديد (جدول وهمي، بدون حفظ): ${r.ok} صح من ${r.n}`, r.asked ? `سأل زيادة: ${r.asked}` : "", r.wrong ? `غلط: ${r.wrong}` : "", r.none ? `الذكاء ما رد: ${r.none}` : "", ...r.bad.slice(0, 8).map(b => `• «${one(b.text, 90)}» → ${one(b.got, 240)}`)].filter(Boolean).join("\n"))).catch(() => {});
     return `بدأت أختبره على ${CASES.length} رسالة صعبة (جدول وهمي، بدون حفظ). النتيجة توصلك بعد دقيقة أو دقيقتين.`;
   }
   let m = new RegExp(`^(شغل|فعل|وقف|اوقف|طفي)\\s+${NAME}$`).exec(n);

@@ -42,13 +42,13 @@ const PROMPT = `أنت تقرأ رسايل قروب واتساب لموظفي ا
   appointments_only = مواعيد فقط / وقف الانتظار. «يستقبل انتظار لين 5» أو «بعد 5 مواعيد فقط» → at=17:00.
   free = فاضي، دخلوا له، حولوا له.
   resume = رجع يستقبل بعد ما كان واقف.
-  busy = زحمة أو عنده انتظار (waiting = العدد). «وقف عنده 10 انتظار» = stop.
-  absent = غير متواجد / ما بيجي / معتذر، ليوم أو يومين (حدث لكل يوم). لا تكتب السبب الصحي.
+  busy = زحمة أو عنده انتظار (waiting = العدد). «فلان وقف عنده 10 انتظار» = stop (الانتظار هو السبب).
+  absent = غير متواجد / ما بيجي / معتذر، ليوم أو يومين (حدث لكل يوم). أكثر من يومين ورا بعض = vacation. لا تكتب السبب الصحي.
   late = متأخر: at = وقت وصوله لو انكتب، أو delay = الدقايق (ساعة=60، نص ساعة=30، شوي=20).
   leaves = يطلع بدري أو يخلص الساعة at.
   hours = دوامه في يوم محدد (at → until). فترتين → shifts. لو لمدة («هالأسبوع من 1 لـ 8»، «من الأحد لين الأربعاء 9-5») حط start و end = دوام مؤقت لهذي المدة.
   present = موجود (until لو «موجود لين 8»).
-  vacation = إجازة: start و end. «لين الخميس» = الخميس آخر يوم إجازة. «يباشر السبت» أو «يرجع السبت» = آخر يوم إجازة هو اللي قبله. مفتوحة أو بدون نهاية → end فاضي و open=true.
+  vacation = إجازة: start و end. «لين الخميس» = الخميس آخر يوم إجازة. «يباشر السبت» أو «والمباشره السبت» أو «يرجع السبت» = آخر يوم إجازة هو اللي قبله (end = الجمعة)، وحدث واحد بس بدون returns. مفتوحة أو بدون نهاية → end فاضي و open=true.
   returns = راجع من إجازته: start = يوم المباشرة.
   not_on_vacation = تصحيح إنه مو في إجازة / ألغوا إجازته.
   cover = بديل: طبيب ياخذ مكان طبيب غايب. who/spec/id = البديل، و for_who/for_spec/for_id = الغايب.
@@ -63,7 +63,7 @@ const PROMPT = `أنت تقرأ رسايل قروب واتساب لموظفي ا
 البديل (مهم):
 - «د فلانة إجازة وبديلها د علان بنفس الشفت»، «وسيكون بديله»، «والبديل»، «علان مكان فلانة»، «علان بدال فلانة»، «علان يغطي عن فلانة»، «علان بياخذ شفت فلانة» = حدثين: vacation (أو absent) لفلانة + cover لعلان. لا تنس واحد منهم.
 - البديل مؤقت ويخلص لحاله لما يرجع الغايب. لا تكتبه schedule أبداً. «بنفس الشفت» يعني دوام الغايب، فلا تكتب أوقات. اكتب at/until أو shifts بس لو انكتب للبديل وقت مختلف.
-- «علان بدل فلان اليوم بس» → day = اليوم في حدث cover.
+- cover بدون day وبدون start وبدون end: المدة تنعرف من إجازة الغايب. اكتب day بس لو انكتب إن البديل ليوم واحد محدد («علان بدل فلان اليوم بس»، «وعلان مكانه الأربعاء»).
 - سؤال («مين بدل فلان؟») أو نفي («لا تحطون علان بدل فلان»، «ما فيه بديل») = مو cover.
 
 كلام له معنى ثابت عندنا:
@@ -83,6 +83,8 @@ unsure = true بس لو الرسالة فعلاً لها معنيين مختلف
 «نوف فاضيه\\nالعظام وقف» → [{who:"نوف", kind:"free"}, {spec:"العظام", all:true, kind:"stop"}]
 «موجوده نوف وماهي في اجازه» → [{who:"نوف", kind:"not_on_vacation"}]
 «بدر بكره في فرع الصفا» → [{who:"بدر", kind:"other_branch", branch:"الصفا", day:بكرة}]
+«وقف انتظار د فهد» → [{who:"فهد", kind:"appointments_only"}]
+«فهد وقف عليه ٧ انتظار» → [{who:"فهد", kind:"stop"}]
 «مين بديل نوف؟» → []{RULES}`;
 
 const STR = { type: "STRING" }, INT = { type: "INTEGER" }, BOOL = { type: "BOOLEAN" };
@@ -144,9 +146,76 @@ export function nearYear(iso, today) {
   for (const y of [y0 - 1, y0, y0 + 1]) { const x = `${y}${md}`, d = (Date.parse(x + "T12:00:00Z") - T) / 864e5; if (Number.isNaN(d)) continue; const s = d < -60 ? 1e6 - d : Math.abs(d); if (s < bd) { bd = s; best = x; } }
   return best;
 }
+/** اليوم هذا مكتوب بنفسه في النص؟ (اسمه، رقمه في الشهر، أو «اليوم/بكرة/بعد بكرة») — بدون تساهل */
+function dayIn(iso, text, today) {
+  const t = N(String(text).replace(/(\d{1,2})\s*[/\-.]\s*(\d{1,2})(\s*[/\-.]\s*\d{2,4})?/g, " $1 ")).replace(/(^|\s)(لا|ما فيه|ما في|اي)\s+احد(\s|$)/g, " ");
+  if (new RegExp(`(^|\\s)(و|ل|ب|ال|وال|لل|بال)*${DAYK[wdOf(iso)]}\\S?(\\s|$)`).test(t) && Math.abs(Date.parse(iso) - Date.parse(today)) / 864e5 <= 8) return true;
+  if (new Set([...t.matchAll(/\d{1,2}/g)].map(m => +m[0])).has(+iso.slice(8, 10)) && !/^\s*$/.test(t)) return true;
+  const k = Math.round((Date.parse(iso) - Date.parse(today)) / 864e5), after = /(^|\s)بعد\s*(بكره|بكرا|باكر|غد|غدا)(\s|$)/;
+  if (k === 0) return /(^|\s)و?(اليوم|الليله|النهارده)(\s|$)/.test(t);
+  if (k === 1) return /(^|\s)[ول]?(بكره|بكرا|باكر|غدا|غد)(\s|$)/.test(t.replace(after, " "));
+  return k === 2 && after.test(t);
+}
+const RETW = /(^|\s)و?(ال)?(مباشره|مباشرته|مباشرتها|يباشر|تباشر|بيباشر|بتباشر|سيباشر|ستباشر|يرجع|ترجع|بيرجع|بترجع|راجع|راجعه|عودته|عودتها|العوده)\s+(.{1,40})/;
+/** «والمباشره السبت» / «يرجع 5/1» → يوم المباشرة نفسه (أول يوم مطابق بعد البداية)، أو "" */
+function retDay(text, start, today) {
+  const t = N(String(text).replace(/(\d{1,2})\s*[/\-.]\s*(\d{1,2})(\s*[/\-.]\s*\d{2,4})?/g, " $1ش$2 ")), m = RETW.exec(t); if (!m || /(^|\s)بعد\s+(القادم|الجاي)/.test(m[4])) return "";
+  const w = m[4].split(" ").filter(x => !/^(يوم|بتاريخ|تاريخ|من|في|ان|شاء|الله|باذن|بيوم|دوامه|دوامها|العمل|الدوام)$/.test(x)).slice(0, 2).join(" ");
+  const d = /^(\d{1,2})ش(\d{1,2})/.exec(w); if (d) { const x = nearYear(`${today.slice(0, 4)}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`, today); return isISO(x) && x > start ? x : ""; }
+  if (/^\d/.test(w)) return "";
+  for (let k = 1; k <= 8; k++) { const x = plus(start, k); if (x > today && dayIn(x, w, today)) return x; }
+  return "";
+}
+/** الجزء اللي يتكلم عن البديل بس (من كلمة البديل أو اسمه لين ما يبدا كلام الإجازة)، range=false يشيل «من … لين …» لأنها مدة مو يوم */
+function coverPart(text, sub, range = false) {
+  let t = " " + N(String(text).replace(/(\d{1,2})\s*[/\-.]\s*(\d{1,2})(\s*[/\-.]\s*\d{2,4})?/g, " $1 ")) + " ";
+  const c = COVERW.exec(t), first = N(sub).split(" ")[0], si = first ? t.indexOf(first) : -1; if (!c && si < 0) return t;
+  t = t.slice(!c ? si : si >= 0 && si < c.index ? si : c.index); const cut = t.slice(1).search(/\s\S*(اجازه|مجاز|مجازه)\s/); if (cut > 0) t = t.slice(0, cut + 1);
+  return range ? t : t.replace(/\s(ابتداء|اعتبارا|بدايه)?\s*من\s+(يوم\s+)?(بعد\s+)?\S+(\s+\S+){0,2}?\s+و?(لين|الين|الى|الي|لغايه|حتي|لحد)\s+(يوم\s+)?\S+/g, " ").replace(/\sمن\s+(يوم\s+)?(بعد\s+)?\S+/g, " ").replace(/\s(لين|الين|الى|الي|لغايه|حتي|لحد)\s+(يوم\s+)?\S+/g, " ");
+}
+const noDates = t => String(t).replace(/\d{1,2}\s*[/.]\s*\d{1,2}(\s*[/.]\s*\d{2,4})?/g, " ");
+/**
+ * نفس المعنى ينكتب بأكثر من شكل («إجازة + راجع السبت» = «إجازة لين الجمعة»…). هنا يصير شكل واحد قبل الفحص والمقارنة،
+ * عشان ما تنحسب قراءتين متفقتين «اختلاف»، ولا ينحفظ جزء من المعنى بس. (اختبار 28/12: هذا كان سبب أغلب الأخطاء)
+ */
+export function tidy(list, { text, quoted = "", iso, W }) {
+  let L = list.map(e => ({ ...e })); const lines = String(text).split(/[\n،,.؛]+/).map(N).filter(Boolean), t = lines.join(" ");
+  const who = e => N([e.who, e.spec].filter(Boolean).join(" ")) || N(e.id), mate = (a, b) => who(a) === who(b) || (!!a.id && a.id === b.id && !!N(a.who) === !!N(b.who));
+  const f1 = e => N(e.who).split(" ").find(x => x.length > 2) || "";
+  // الجمل اللي تخص هالحدث: حدث واحد = كل الرسالة، وإلا الاقتباس حقه بشرط ما فيه طبيب ثاني من الرسالة
+  const mine = e => { if (L.every(x => mate(x, e))) return lines; const q = String(e.quote || "").split(/[\n،,.؛]+/).map(N).filter(Boolean); return L.some(x => !mate(x, e) && f1(x) && q.join(" ").includes(f1(x))) ? [] : q; };
+  const NOQ = /(^|\s)و?(وقف|وقفو|وقفوا|اوقفو|ايقاف|توقيف)\s+(له\s+|لها\s+)?(ال)?انتظار(\s|$)/;
+  for (const e of L) {
+    if (e.open && nearYear(e.end, iso)) e.open = false;                             // انكتبت نهاية = مو مفتوحة
+    // «وقف انتظار فلان» = يكمّل مواعيده · «فلان وقف عنده 10 انتظار» = وقف (الانتظار هو السبب)
+    const M = e.kind === "stop" || e.kind === "busy" ? mine(e) : [];
+    if (e.kind === "stop" && M.some(l => NOQ.test(l))) e.kind = "appointments_only";
+    if (e.kind === "busy" && M.some(l => /(^|\s)و?(وقف|وقفت|وقفو|وقفوا|اوقفو)(\s|$)/.test(l) && !/(^|\s)(لا|ما|مو|مش|ليش|بدون|كان|كانت)\s+(\S+\s+)?[تي]?و?قف/.test(l) && !NOQ.test(l))) e.kind = "stop";
+    // «يستقبل انتظار لين 6» → من 6 مواعيد فقط
+    if (e.kind === "appointments_only" && !e.at && e.until && !NOQ.test(t) && /(انتظار|يستقبل|تستقبل)\s+(\S+\s+){0,2}?((لين|الين|الى|الي|لحد|حتي|لغايه)\s|ل\s*\d)/.test(t)) { e.at = e.until; e.until = ""; }
+  }
+  // «يستقبل انتظار لين 6 وبعدها مواعيد»: حدث «يستقبل» الزايد
+  L = L.filter(e => !(["free", "resume", "present"].includes(e.kind) && /انتظار|يستقبل|تستقبل/.test(t) && L.some(x => x.kind === "appointments_only" && x.at && mate(x, e) && (e.until === x.at || (e.kind !== "present" && !/فاضي|حول|دخل|رجع/.test(t))))));
+  // إجازة + يوم المباشرة = إجازة لين اليوم اللي قبله. لو الرسالة فيها أكثر من طبيب ناخذ المباشرة المكتوبة لنفس الطبيب بس
+  const vac = L.filter(e => e.kind === "vacation"), subs = L.filter(e => e.kind === "cover").length, solo = vac.length > 0 && L.every(e => e.kind === "cover" || mate(e, vac[0])) && mentioned(text, W.docs).length <= 1 + subs;
+  for (const e of vac) {
+    const s = nearYear(e.start, iso) || nearYear(e.day, iso) || iso, r = L.find(x => x.kind === "returns" && mate(x, e)), rs = r ? nearYear(r.start || r.day, iso) : "", end = nearYear(e.end, iso);
+    const back = (solo && retDay(text, s, iso)) || (rs > s ? rs : ""); if (!back) continue;
+    if (r) L = L.filter(x => x !== r);
+    if (!end || end === back || !dayIn(end, text, iso)) { e.end = plus(back, -1); e.open = false; }
+  }
+  // غياب بمدة: يوم أو يومين = حدث لكل يوم، وأكثر = إجازة
+  L = L.flatMap(e => {
+    if (e.kind !== "absent") return [e]; const u = nearYear(e.end, iso), s = nearYear(e.start, iso) || (u ? nearYear(e.day, iso) || iso : ""); if (!s) return [e]; if (!u || u <= s) return [{ ...e, day: e.day || s, start: "", end: "" }];
+    if ((Date.parse(u) - Date.parse(s)) / 864e5 >= 2) return [{ ...e, kind: "vacation", day: "" }];
+    return [{ ...e, day: s, start: "", end: "" }, { ...e, day: u, start: "", end: "" }];
+  });
+  return L;
+}
+
 const AMW = /(^|\s|\d)(ص|صباحا|الصبح|صباح|الصباح|الفجر|فجر|am)(\s|$)/, NOONW = /12\s*(م|ظهرا|الظهر|ظهر|pm)(\s|$)/;
 const QWORD = /[؟?]|(^|\s)(مين|منو|هل|وش|ايش|ليش|كيف|متي|كم)(\s|$)/;
-export const COVERW = /(^|\s)(و?(ال)?بديل(ه|ها|هم|ته|تها)?|و?بدل|و?بدال(ه|ها)?|و?مكان(ه|ها)|و?مكان|و?يغطي|و?تغطي|و?بيغطي|و?بتغطي|و?عوض)(\s|$)/;
+export const COVERW = /(^|\s)(و?(ال)?بديل(ه|ها|هم|ته|تها)?|و?بدل|و?بدال(ه|ها)?|و?مكان(ه|ها)|و?مكان|و?(س|ب|ح|ه)?[يت]غطي|و?(س|ب|ح|ه)?[يت]اخذ\s+(شفت|شفته|شفتها|دوامه|دوامها|دوام|مكان)|و?عوض)(\s|$)/;
 
 /* =====================================================================================
    ٤) جواب الذكاء → أحداث جاهزة للحفظ
@@ -188,9 +257,9 @@ const RISKY = new Set(["vacation", "returns", "not_on_vacation", "cover", "sched
 /** جواب الذكاء الخام → { evs, asks, doubts }: evs = أكيد · asks = الطبيب يحتمل أكثر من واحد · doubts = أسباب الشك */
 export function toEvents(raw, { text, quoted = "", by = "", state, W }) {
   const { iso, m } = state, evs = [], asks = [], doubts = [], both = [text, quoted].filter(Boolean).join("\n"), src = both + "\n" + by;
-  const dbt = (why, hard = true, ask = false) => { doubts.push({ why, hard, ask }); };
+  const dbt = (why, hard = true, ask = false, lean = false) => { doubts.push({ why, hard, ask, lean }); };   // lean = فاتها كلام مكتوب: لو القراءة الثانية ما فاتها، ناخذ الثانية
   const qIds = quoted ? mentioned(quoted, W.docs).map(d => d.id) : [];
-  const list = Array.from(raw?.events || []).filter(e => e && KINDS.includes(e.kind));
+  const list = tidy(Array.from(raw?.events || []).filter(e => e && KINDS.includes(e.kind)), { text, quoted, iso, W });
   if (raw?.unsure && list.length) dbt(raw.question || "الرسالة تحتمل أكثر من معنى", false);
   const find = (e, pre = "", x = {}) => {
     const who = String(e[pre + "who"] || "").trim(), spec = String(e[pre + "spec"] || "").trim();
@@ -242,7 +311,8 @@ export function toEvents(raw, { text, quoted = "", by = "", state, W }) {
     delete keep.__week.altOnly; evs.splice(evs.indexOf(g[0]), 1, keep); for (const e of g.slice(1)) evs.splice(evs.indexOf(e), 1);
   }
   // الذكاء نسى البديل؟ كلمة بديل في الرسالة وما طلع حدث بديل
-  if (COVERW.test(N(text)) && !QWORD.test(N(text)) && !/[؟?]/.test(text) && list.length && !list.some(e => e.kind === "cover") && mentioned(text, W.docs).length >= 2) dbt("فيه كلمة «بديل» وما انفهم مين البديل", false);
+  if (COVERW.test(N(text)) && !QWORD.test(N(text)) && !/[؟?]/.test(text) && list.length && !list.some(e => e.kind === "cover") && mentioned(text, W.docs).length >= 2) dbt("فيه كلمة «بديل» وما انفهم مين البديل", false, false, true);
+  if (list.length && !/[؟?]/.test(text) && !QWORD.test(N(text)) && /(^|\s)و?ب?(ال)?(اجازه|اجازته|اجازتها|مجاز|مجازه)\s+(\S+\s+)?(من|اعتبارا|ابتداء|لين|الين|الى|الي|لغايه|ولغايه)\s/.test(N(text)) && !list.some(e => ["vacation", "not_on_vacation"].includes(e.kind))) dbt("فيه كلام عن مدة إجازة وما انحسبت", false, false, 2);   // 2 = لو الاثنين فاتهم → سؤال
   return { evs, asks, doubts };
 }
 
@@ -293,8 +363,15 @@ function build(e, d, { D, start, abs, absVac, iso, m, W, both, dbt }) {
       return { ...base, kind: "schedule_change", __grp: { days, shifts: S.length ? S : d.shifts }, __week: some ? { days, shifts: S, altOnly: true } : { days, shifts: S.length ? S : null, ...(S.length ? { alts: [] } : {}) }, start_date: start && start > iso ? start : "" };
     }
     case "cover": {
-      const S = shiftsOf(), td = /(^|\s)(اليوم|الليله|النهارده)(\s|$)/.test(N(e.quote || "")) && !absVac;
-      const oneDay = D || (nearYear(e.day, iso) === iso ? iso : "") || (td ? iso : "") || (absVac?.days && absVac.start === absVac.end ? absVac.start : "");
+      // الذكاء أحياناً يكتب شفت الغايب نفسه، أو يحط بداية الإجازة في خانة اليوم — ما يغيّر المعنى
+      const raw = (e.shifts?.length ? e.shifts : e.at || e.until ? [{ from: e.at, to: e.until }] : []).map(x => [toMin(x.from), toMin(x.to)]), md = x => x == null ? null : x % 1440;
+      const lists = [abs.shifts || [], ...[0, 1, 2, 3, 4, 5, 6].map(i => shiftsFor(W.eff(abs, iso), i) || [])].map(l => l.map(h => [md(h.s), md(h.e)].join("-"))), mineS = raw.map(x => x.join("-")), part = coverPart(both, e.who);
+      const all = raw.length > 0 && lists.some(l => l.length === mineS.length && l.every(x => mineS.includes(x))), none = raw.length > 0 && raw.flat().every(x => x == null || !hourSaid(x, noDates(both))), per = /(^|\s)و?(ال)?(فتره|مسايي|مسايه|مساييه|صباحي|صباحيه|مساء|مسا|عصر|صباح|ليل|ليلي)(\s|$)/.test(part);
+      const his1 = all || (none && !per), sub = !his1 && none && raw.every(x => lists.flat().includes(x.join("-")));   // sub = فترة وحدة من دوام الغايب («الفترة المسائية»)
+      if (!his1 && raw.some(([a, b]) => a == null || b == null)) dbt("وقت البديل ناقص");
+      const S = his1 ? [] : sub ? raw.map(([a, b]) => ({ s: a, e: b || 1440 })) : shiftsOf(), td = /(^|\s)(اليوم|الليله|النهارده)(\s|$)/.test(N(e.quote || "")) && !absVac;
+      const d0 = nearYear(e.day, iso), first = absVac && (absVac.start > iso ? absVac.start : iso), whole = d0 && absVac && !absVac.days && d0 === first && (!absVac.end || absVac.end > first) && !dayIn(d0, part, iso);
+      const oneDay = whole ? "" : D || (d0 === iso && dayIn(iso, both, iso) ? iso : "") || (td ? iso : "") || (absVac?.days && absVac.start === absVac.end ? absVac.start : "");
       const one = (on, sh) => {                                                    // يوم واحد: فترة = «دوام اليوم»، وفترتين = دوام مؤقت لذاك اليوم
         if (sh.length === 1) { const a = sh[0].s, u = sh[0].e > sh[0].s ? sh[0].e : sh[0].e + 1440; return { ...base, kind: "starts_at", __cover: abs.id, ...(on !== iso ? { date: on } : {}), at_time: hhmm(a), until_time: hhmm(u), at_min: a, until_min: u }; }
         return { ...base, kind: "schedule_change", __cover: abs.id, __tmp: { days: withDay(d, on), shifts: sh, from: on, until: on, back: "" } };
@@ -306,10 +383,10 @@ function build(e, d, { D, start, abs, absVac, iso, m, W, both, dbt }) {
         return { ...base, kind: "schedule_change", __cover: abs.id, __noEnd: true, __one: S.length ? S : dayOff(iso), __tmp: { ...c, from: iso, until: iso, back: "" } };
       }
       if (oneDay || !absVac) { const on = oneDay || iso, sh = S.length ? S : dayOff(on); if (!sh.length) { dbt(`د. ${sn(abs)} ما له دوام مسجّل ياخذه البديل`); return null; } return one(on, sh); }
-      const from = absVac.start > iso ? absVac.start : iso, end = nearYear(e.end, iso);
+      const s1 = nearYear(e.start, iso), partR = coverPart(both, e.who, true), from = s1 > first && (!absVac.end || s1 <= absVac.end) && dayIn(s1, partR, iso) ? s1 : first, end = nearYear(e.end, iso);
       const sc = S.length ? { shifts: S } : coverSchedule(abs, d, W, from);
       if (!sc?.shifts?.length) { dbt(`د. ${sn(abs)} ما له دوام مسجّل ياخذه البديل`); return null; }
-      const until = absVac.days ? absVac.end : end && end !== absVac.end && dateSaid(end, both) ? end : "";
+      const until = absVac.days ? absVac.end : end && end >= from && (!absVac.end || end < absVac.end) && dayIn(end, partR, iso) ? end : "";
       return { ...base, kind: "schedule_change", __cover: abs.id, __tmp: { ...sc, from, until, back: until ? "" : abs.id } };
     }
   }
@@ -368,12 +445,12 @@ export async function understand({ text, quoted = "", by = "", state, rules = []
   if (!a.doubts.length) return finish(a.evs, []);
 
   // فيه شك → الموديل الأقوى يقراها من جديد (ما يشوف القراءة الأولى)
-  const r2 = await read(sys, usr, true).catch(() => null), hard1 = a.doubts.some(d => d.hard) || a.asks.length > 0;
+  const r2 = await read(sys, usr, true).catch(() => null), hard1 = a.doubts.some(d => d.hard) || a.asks.length > 0, lean1 = a.doubts.some(d => d.lean);
   if (!r2 || !Array.isArray(r2.events)) {                                          // ما رد: الأكيد ينحفظ، والمشكوك فيه ينسأل
-    if (!hard1 && !r1.unsure) return finish(a.evs, [], { second: "none" });
+    if (!hard1 && !lean1 && !r1.unsure) return finish(a.evs, [], { second: "none" });
     const own = a.doubts.find(d => d.hard && !d.ask);                              // شك على الأحداث نفسها (مو على اسم) → ما ينحفظ منها شي
     if (a.asks.length && !own) return finish(a.evs, askOf(a.asks, arg, W), { second: "none" });
-    return done([], a.evs.length ? [{ why: (a.doubts.find(d => d.hard) || a.doubts[0]).why, opts: [{ label: describe(a.evs, W).join(" ؛ "), evs: a.evs }] }] : [{ why: a.doubts.find(d => d.hard)?.why || "ما فهمتها", opts: [] }], { second: "none" });
+    return done([], a.evs.length ? [{ why: (a.doubts.find(d => d.hard) || a.doubts.find(d => d.lean) || a.doubts[0]).why, opts: [{ label: describe(a.evs, W).join(" ؛ "), evs: a.evs }] }] : [{ why: a.doubts.find(d => d.hard)?.why || "ما فهمتها", opts: [] }], { second: "none" });
   }
   const b = toEvents(r2, arg), hard2 = b.doubts.some(d => d.hard) || b.asks.length > 0;
   const S1 = new Map(a.evs.map(e => [sigOf(e), e])), S2 = new Map(b.evs.map(e => [sigOf(e), e]));
@@ -381,12 +458,15 @@ export async function understand({ text, quoted = "", by = "", state, rules = []
   if (same && !a.asks.length && !b.asks.length) {                                   // نفس الفهم
     const noEnd = a.evs.filter(e => e.__noEnd);                                     // بديل بدون إجازة ولا يوم: لين متى؟
     if (noEnd.length) return finish(a.evs.filter(e => !e.__noEnd), noEnd.map(e => endAsk(e, W, state)), { second: "same" });
-    const soft = r1.unsure && r2.unsure ? { why: r2.question || r1.question || "الرسالة تحتمل أكثر من معنى" } : null, bad = a.doubts.find(d => d.hard) || soft, bad2 = b.doubts.find(d => d.hard) || soft;
+    const soft = r1.unsure && r2.unsure ? { why: r2.question || r1.question || "الرسالة تحتمل أكثر من معنى" } : null, bad = a.doubts.find(d => d.hard || d.lean === 2) || soft, bad2 = b.doubts.find(d => d.hard || d.lean === 2) || soft;
     if (bad && bad2 && a.evs.length) return done([], [{ why: bad.why, opts: [{ label: describe(a.evs, W).join(" ؛ "), evs: a.evs }] }], { second: "same" });   // الاثنين عليهم نفس الشك
     return finish(a.evs, [], { second: "same" });
   }
   if (hard1 && !hard2) return finish(b.evs, [], { second: "fixed" });              // الأولى فيها خلل واضح والثانية سليمة
   if (!hard1 && hard2 && !r2.unsure) return finish(a.evs, [], { second: "kept" });
+  const lean2 = b.doubts.some(d => d.lean);
+  if (lean1 && !lean2 && !hard1 && !hard2 && !r2.unsure) return finish(b.evs, [], { second: "fixed" });   // الأولى فاتها كلام مكتوب
+  if (lean2 && !lean1 && !hard1 && !hard2 && !r1.unsure) return finish(a.evs, [], { second: "kept" });
   // اللي اتفقوا عليه ينحفظ، واللي اختلفوا فيه ينسأل
   const agreed = [...S1].filter(([k]) => S2.has(k)).map(([, e]) => e), d1 = [...S1].filter(([k]) => !S2.has(k)).map(([, e]) => e), d2 = [...S2].filter(([k]) => !S1.has(k)).map(([, e]) => e);
   const asks = b.asks.length ? askOf(b.asks, arg, W) : a.asks.length && !d2.length ? askOf(a.asks, arg, W) : [];
