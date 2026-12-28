@@ -328,6 +328,8 @@ fresh();
   const h = checkHealth(), dump = JSON.stringify(h);
   ok("ملخص المتابعة: أجهزة برموز (ج1/ج2) وأكواد وأوقات — بدون رقم الهوية ولا اسم المراجع ولا أسماء الأجهزة", h.up === 2 && h.paired === 2 && h.trial.steps.length === 7 && h.trace.length === 7 && /"d":"ج1"/.test(dump) && ![ID, "مراجع", "الاستقبال"].some(v => dump.includes(v)), dump.slice(0, 500));
   ok("وسجل الطلبات يحتفظ بآخر 12 بس", _trace().length <= 12);
+  const undef = o => o === undefined || (o !== null && typeof o === "object" && Object.values(o).some(undef));
+  ok("وما فيه ولا قيمة فاضية (undefined) — Firestore يرفض الكتابة كلها لو فيه", !undef(h) && !undef(checkHealth()), dump.slice(0, 300));
   _cfg({ ...FAST, trialMs: 1 });
   t = await checkTrial({ idNumber: ID });
   ok("التجربة لو طوّلت توقف وتقول", t.cut === true && t.steps.length <= 1 && /وقفت قبل ما تكمل/.test(trialText(t)), [t.cut, t.steps.length]);
