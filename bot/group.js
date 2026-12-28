@@ -11,7 +11,7 @@ import { ai, aiReady, aiStats } from "./ai.js";
 import { initMenu, sendMenu, MENU_RE } from "./menu.js";
 import { readStats } from "./store.js";
 import { nowMs } from "./clock.js";
-import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid, deniesVacation, saidYesRemove, saidKeep } from "./rules.js";
+import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid, deniesVacation, saidYesRemove, saidKeep, fitPair } from "./rules.js";
 import { sendPoll, onPoll, setPollCc } from "./polls.js";
 import { lessonsBlock, addFix, initLessons } from "./lessons.js";
 import { aiStrong, strongReady } from "./ai.js";
@@ -707,6 +707,9 @@ async function apply(evs, ctx) {
       // حدث ليوم ثاني (بكرة/الخميس): نحفظه ويتطبّق أول ما يجي يومه
       // الذكاء نسى التاريخ؟ «غداً فقط…» / «غلط دوامه غداً مو اليوم» → ناخذه من الكلام نفسه
       const evDate = /^\d{4}-\d{2}-\d{2}$/.test(e.date || "") ? e.date : PLAN_KINDS.includes(e.kind) ? (() => { const fd = ctx.fixText != null ? fixDay(ctx.fixText) : null; return fd === "TODAY" ? "" : fd || textDay(ctx.text) || ""; })() : "";
+      if (e.kind === "starts_at" && d && !((ctx.exact || e.__exact) && e.at_min != null) && toMin(e.at_time) != null && toMin(e.until_time) != null) {   // (3.8.1) كان كل وقت ينحسب لحاله حسب الساعة الحين: «٨ صباح إلى ٤ مساء» الظهر = 8م–4ص
+        const r = fitDay(d, toMin(e.at_time), toMin(e.until_time), srcOf(ctx), evDate || t.iso); if (r) { e.__exact = true; e.at_min = r.f; e.until_min = r.t; }
+      }
       if (evDate && evDate > t.iso && PLAN_KINDS.includes(e.kind) && d && ctx.fix) { delete cur.st?.[d.id]; cur.events = (cur.events || []).filter(x => !(x.doctorId === d.id && x.kind === e.kind)); }   // تصحيح: كان مطبّق اليوم بالغلط → نشيله من اليوم
       if (evDate && evDate > t.iso && PLAN_KINDS.includes(e.kind) && d) {
         if (evDate <= isoPlus(t.iso, e.__v2 ? 60 : 14)) {
@@ -931,10 +934,19 @@ function docSegments(text) {
   return out.map(x => x.join("\n"));
 }
 // (3/12) «يومي الخميس والسبت من ٩:٣٠ إلى ٥:٣٠» لطبيب: أوقات اليوم بالدقيقة من السطر نفسه — تبدّل اللي فهمه الذكاء لنفس الطبيب ونفس اليوم (غياب/وقت غلط) وتضيف اللي فاته
+const fitDay = (d, a, u, text, iso) => { const t = nowR(), wd = new Date(iso + "T12:00:00Z").getUTCDay(), on = shiftsOn(d, wd); return fitPair(on.length ? on : d.shifts || [], a, u, text, { now: iso === t.iso ? t.m : null }); };
 function hoursFix(evs, text, at) {
   let hs = []; try { hs = scanHours(text, at); } catch (e) { log.warn({ err: String(e?.message || e) }, "أوقات اليوم"); }
-  if (!hs.length) return evs;
   const t = nowR(), who = e => (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
+  if (!hs.length) {                                                               // (3.8.1) باقي «من كم لكم»: الصباح والمساء من المكتوب ودوام الطبيب، مرة وحدة هنا
+    for (const e of evs) {
+      if (e.kind !== "starts_at" || e.at_min != null) continue; const d = who(e), a = toMin(e.at_time), u = toMin(e.until_time); if (!d || a == null || u == null) continue;
+      const r = fitDay(d, a, u, text, /^\d{4}-\d{2}-\d{2}$/.test(e.date || "") ? e.date : textDay(text) || t.iso);
+      e.__exact = true; e.at_min = r ? r.f : a; e.until_min = r ? r.t : u <= a ? u + 1440 : u;
+      if (!r) { evs.unclear = true; evs.hard = true; evs.question = `د. ${shortName(d.name)} من ${hm(a)} لين ${hm(u)}: بعيد عن دوامه، صباح ولا مساء؟`; }
+    }
+    return evs;
+  }
   const DAYK = new Set(["starts_at", "leaves_at", "present", "hours", "absent_today", "absent_tomorrow", "late", "appointments_only"]);
   const dayOf = e => e.date || e.start_date || (e.kind === "absent_tomorrow" ? isoPlus(t.iso, 1) : t.iso);
   const KEEP = new Set(["vacation", "return_from_vacation", "returns", "new_doctor", "remove_doctor", "last_day"]);   // سطر الطبيب بالأيام والأوقات يغني عن قراءة الذكاء له في نفس الرسالة (إلا الإجازات والإضافة/الشيل)
@@ -1591,7 +1603,7 @@ const KIND_AR = { returns: "يباشر بعد الإجازة", info_change: "ت�
 function describeEvs(evs) {
   return (evs || []).map(e => {
     const d = (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
-    const wd0 = /^\d{4}-\d{2}-\d{2}$/.test(e.date || "") ? new Date(e.date + "T12:00:00Z").getUTCDay() : nowR().wd, f0 = x => x == null ? null : fitMin(x, d, wd0) % 1440, a = f0(toMin(e.at_time)), u = f0(toMin(e.until_time));
+    const wd0 = /^\d{4}-\d{2}-\d{2}$/.test(e.date || "") ? new Date(e.date + "T12:00:00Z").getUTCDay() : nowR().wd, f0 = x => x == null ? null : fitMin(x, d, wd0) % 1440, a = e.at_min ?? f0(toMin(e.at_time)), u = e.until_min ?? f0(toMin(e.until_time));
     const when = [e.date ? "يوم " + e.date.split("-").reverse().slice(0, 2).join("/") : "", a != null ? (e.kind === "starts_at" ? "من " : "الساعة ") + hm(a) : "", u != null ? "إلى " + hm(u) : "", e.start_date ? "من " + e.start_date : "", e.end_date ? "إلى " + e.end_date : ""].filter(Boolean).join(" ");
     return `• د. ${d ? shortName(d.name) : (e.name || "؟")}: ${KIND_AR[e.kind] || e.kind}${when ? " — " + when : ""}`;
   }).join("\n");

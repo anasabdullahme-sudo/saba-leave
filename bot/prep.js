@@ -5,6 +5,7 @@
 // التخزين على قرص Railway.
 import fs from "node:fs";
 import { can } from "./perms.js";
+import { fitHours, hourRanges } from "./rules.js";
 import nodePath from "node:path";
 
 const STORE = process.env.STORE_DIR || (fs.existsSync("/data") ? "/data/store" : "./store");
@@ -129,21 +130,6 @@ export function prepScan(text, by, at = Date.now()) {
    «دكتورة نرمين … يومي الخميس والسبت وستكون متواجدة الفترة المسائية من ٦-١١ / ود.هيام … يومي الخميس والسبت من ٩:٣٠ إلى ٥:٣٠»
    الذكاء طبّق نيرمين «غير متواجدة» اليوم كله، وفوّت هيام. هنا: كل سطر = طبيب + مدى وقت + أيام → دقائق جاهزة.
    الصباح/المساء: نجرب الاحتمالات ونختار المدى اللي يطابق دوام الطبيب أكثر (٩:٣٠–٥:٣٠ لهيام = ٩:٣٠ص–٥:٣٠م). */
-const MARK = s => /^(ص|صباحا|صباحاً|الصبح|am)$/i.test(s || "") ? "am" : /^(م|مساء|مساءً|ظهرا|ظهراً|عصرا|pm)$/i.test(s || "") ? "pm" : "";
-function cands(h, mi, mk) { const x = (h % 12) * 60 + mi; return mk === "am" ? [x] : mk === "pm" ? [x + 720] : [x, x + 720]; }
-function fitRange(d, wd, a, b) {
-  const on = (d.alts || []).find(g => (g.days || []).includes(wd))?.shifts || d.shifts || [];
-  const sh = on.map(x => [x.s, x.e > x.s ? x.e : x.e + 1440]);
-  let best = null;
-  for (const f of a) for (const t0 of b) for (const t of [t0, t0 + 1440]) {
-    const dur = t - f; if (dur < 60 || dur > 16 * 60) continue;
-    const ov = sh.reduce((n, [s, e]) => n + Math.max(0, Math.min(e, t) - Math.max(s, f)), 0);
-    // (3.8.0) اللي برا دوامه ينقص من النتيجة: «من ٥ إلى ٩» لطبيب مسائي = ٥م–٩م (كانت تطلع ٥ الفجر–٩ بالليل لأنها «تغطي» كل دوامه)
-    const sc = ov * 10 - (dur - ov) * 6 - (t >= 1440 && !sh.some(([, e]) => e > 1440) ? 500 : 0) - (f < 420 && !sh.some(([s]) => s < 420) ? 3000 : 0);
-    if (!best || sc > best.sc) best = { f, t, sc };
-  }
-  return best;
-}
 export function scanHours(text, at = Date.now()) {
   const raw = AR(text), n = nrm(raw), t = { iso: new Date(at + 3 * 3600e3).toISOString().slice(0, 10) }, now = riyadh().iso;
   const wd0 = new Date(t.iso + "T12:00:00Z").getUTCDay(), dates = new Set();
@@ -154,19 +140,17 @@ export function scanHours(text, at = Date.now()) {
   if (/(^|\s)(بكره|بكرا|غدا)(\s|$)/.test(n)) dates.add(isoAdd(t.iso, 1));
   for (const d of [...dates]) if (d < now) dates.delete(d);
   if (!dates.size) return [];
-  const TR2 = /(\d{1,2})(?:[:.](\d{2})|\s*و\s*نص|\s*ونص)?\s*(ص|م|صباحا|صباحاً|مساء|مساءً|ظهرا|ظهراً|عصرا)?\s*(?:الى|الي|إلى|لين|لغايه|-|–|ل)\s*(\d{1,2})(?:[:.](\d{2})|\s*و\s*نص|\s*ونص)?\s*(ص|م|صباحا|صباحاً|مساء|مساءً|ظهرا|ظهراً|عصرا)?/;
   const out = [];
   for (const ln of raw.split(/\n/)) {
     const l0 = " " + String(ln).replace(/[إأآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/[ً-ْـ]/g, "").trim();
     if (!/[\s،,و.](د|دكتور|دكتوره|الدكتور|الدكتوره)(\s*\.|\s)/.test(l0)) continue;
-    const m = TR2.exec(l0); if (!m) continue;
+    const rg = hourRanges(l0)[0]; if (!rg) continue;
     if (/(اجازه|غياب|غايب|غايبه|ما بيجي|ماراح يجي)/.test(l0) && !/(متواجد|موجود|ستكون|سيكون|يداوم|تداوم)/.test(l0)) continue;
     const nameTxt = nrm(ln).replace(/^و\s*/, "").replace(/^(الدكتوره|الدكتور|دكتوره|دكتور|د)(\.\s*|\s+)/, "").split(/\s*(من\s+)?\d/)[0];
     const d = docFor(nameTxt); if (!d) continue;
-    const half = (x, h) => x ? +x : (h ? 30 : 0), hA = /ونص|و\s*نص/.test(m[0].split(/الى|الي|إلى|لين|-|–/)[0]), hB = /ونص|و\s*نص/.test(m[0].split(/الى|الي|إلى|لين|-|–/).slice(1).join(""));
-    const A = cands(+m[1], half(m[2], hA), MARK(m[3])), B = cands(+m[4], half(m[5], hB), MARK(m[6]));
     for (const date of dates) {
-      const r = fitRange(d, new Date(date + "T12:00:00Z").getUTCDay(), A, B); if (!r) continue;
+      const wd = new Date(date + "T12:00:00Z").getUTCDay(), sh = (d.alts || []).find(g => (g.days || []).includes(wd))?.shifts || d.shifts || [], h3 = new Date(at + 3 * 3600e3);
+      const r = fitHours(sh, rg, { now: date === t.iso && date === now ? h3.getUTCHours() * 60 + h3.getUTCMinutes() : null }); if (!r) continue;
       out.push({ id: d.id, name: d.name, date, from: r.f, until: r.t, line: ln.trim() });
     }
   }

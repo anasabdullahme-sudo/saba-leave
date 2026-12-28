@@ -7,6 +7,7 @@
 // ما يحفظ شي بنفسه: يرجّع أحداث جاهزة، والحفظ والتأكد في group.js.
 import { resolve, written, mentioned, N } from "./who.js";
 import { altsOf, shiftsFor, weekSch, sameShifts } from "./week.js";
+import { hourMarks, markClash } from "./rules.js";
 
 const DAYN = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const DAYK = ["احد", "اثنين", "ثلاثا", "اربعا", "خميس", "جمعه", "سبت"];
@@ -321,7 +322,8 @@ const withDay = (d, iso) => [...new Set([...(d.workdays || []), wdOf(iso)])].sor
 function build(e, d, { D, start, abs, absVac, iso, m, W, both, dbt }) {
   const base = { doctor_id: d.id, name: sn(d), __exact: true, __v2: true }, wd = wdOf(D || iso);
   const mine = (W.env.works(d, D || iso) ? shiftsFor(W.eff(d, D || iso), wd) : d.shifts) || [], night = mine.some(s => s.s < 420 || (s.e > s.s ? s.e : s.e + 1440) > 1440 + 60);
-  const T = v => { const x = toMin(v); if (x == null) { if (String(v || "").trim()) dbt(`وقت مو مفهوم: ${v}`); return null; } if (!hourSaid(x, both)) dbt(`الوقت ${hm(x)} مو مكتوب في الرسالة`); if (x >= 60 && x < 420 && !night && !AMW.test(N(both))) dbt(`${hm(x)} بعيد عن دوام د. ${sn(d)}`); return x; };
+  const amSaid = x => { const L = hourMarks(both).filter(o => o.m === x % 720); return L.length ? L.some(o => o.ap === "am") : AMW.test(N(both)); };   // «صباح» مكتوبة لهالساعة نفسها، مو لغيرها
+  const T = v => { const x = toMin(v); if (x == null) { if (String(v || "").trim()) dbt(`وقت مو مفهوم: ${v}`); return null; } if (!hourSaid(x, both)) dbt(`الوقت ${hm(x)} مو مكتوب في الرسالة`); if (markClash(x, both)) dbt(`الرسالة كاتبة ${x < 720 ? "مساء" : "صباح"} والقراءة ${hm(x)}`); else if (x >= 60 && x < 420 && !night && !amSaid(x)) dbt(`${hm(x)} بعيد عن دوام د. ${sn(d)}`); return x; };
   const range = (a, b) => { let s = T(a), u = T(b); if (s != null && u != null) { if (s === u) { dbt("البداية والنهاية نفس الوقت"); return null; } if (u < s) u += 1440; if (u - s > 14 * 60) dbt(`دوام ${Math.round((u - s) / 60)} ساعة — طويل`); } return { s, u }; };
   const shiftsOf = () => { const L = (e.shifts?.length ? e.shifts : e.at && e.until ? [{ from: e.at, to: e.until }] : []).map(x => range(x.from, x.to)).filter(x => x && x.s != null && x.u != null); return L.map(x => ({ s: x.s, e: x.u % 1440 === 0 ? 1440 : x.u > 1440 ? x.u - 1440 : x.u })); };
   const plan = D ? { date: D } : {};

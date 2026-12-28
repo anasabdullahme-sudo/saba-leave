@@ -143,3 +143,47 @@ export function resolveName(name, docs, norm) {
   }
   return null;
 }
+
+/* ---------- (3.8.1) صباح ولا مساء؟ مكان واحد لكل البوت ----------
+   «من ٨ إلى ٤» لطبيب دوامه ٤م–١٠م كانت تنحفظ ٨ بالليل لين ٤ الفجر (الأقرب لدوامه)، حتى لو الذكاء قراها صح.
+   القاعدة: المكتوب (ص/م/صباح/مساء) يغلب دايماً · طبيب ما يداوم بعد نص الليل ما ينحط له دوام فجر · ما فيه مدى معقول = null (سؤال). */
+const digits = s => n(String(s || "").replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[ءئؤ]/g, "")).toLowerCase();
+const APW = "(صباحا|الصباح|صباح|بالصبح|الصبح|صبح|الفجر|فجرا|فجر|ص|am|مسايا|المسا|مسا|العصر|عصرا|عصر|الظهر|ظهرا|ظهر|المغرب|مغرب|العشا|بالليل|الليل|ليلا|ليل|م|pm)(?![\\p{L}])";
+const HRW = "(\\d{1,2})(?:[:.](\\d{2})|\\s*و\\s*(نص\\S*|نصف|ربع))?";
+const apOf = (w, h) => !w ? "" : /^(ص|am)$|صبح|صباح|فجر/.test(w) ? "am" : /ليل/.test(w) ? (h % 12 === 0 || h <= 5 ? "am" : "pm") : h % 12 === 0 && !/ظهر/.test(w) ? "" : /ظهر/.test(w) && h === 11 ? "am" : "pm";   // «١٢ م» تنكتب للظهر ولنص الليل → مو صريحة
+const minOf = (mm, w) => mm ? +mm : /^نص/.test(w || "") ? 30 : w ? 15 : 0;
+const noDate = t => t.replace(/\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s*\/\s*\d{1,2}(\s*\/\s*\d{2,4})?/g, " / ");
+/** كل ساعة مكتوبة ومعها كلمة وقتها → [{ m: الدقايق على 12 ساعة، ap: "am"/"pm"/"" }] */
+export function hourMarks(text) {
+  const out = []; for (const m of noDate(digits(text)).matchAll(new RegExp(`(?<![\\d:])${HRW}\\s*(?:${APW})?(?![\\d:])`, "gu"))) { const h = +m[1]; if (h > 24) continue; out.push({ m: (h % 12) * 60 + minOf(m[2], m[3]), ap: h > 12 && h < 24 ? "pm" : apOf(m[4], h) }); }
+  return out;
+}
+/** الوقت المحفوظ يعارض المكتوب؟ («٨ صباح» وانحفظ 8م) */
+export function markClash(min, text) { const x = ((min % 1440) + 1440) % 1440, L = hourMarks(text).filter(o => o.m === x % 720); return L.length > 0 && L.every(o => o.ap && o.ap !== (x < 720 ? "am" : "pm")); }
+/** «من ٨ إلى ٤» → [{ a, b, pa, pb }] بنظام 12 ساعة مع الصريح منها */
+export function hourRanges(text) {
+  const re = new RegExp(`(?<![\\d:])${HRW}\\s*(?:${APW})?\\s*(?:و?(?:الى|الي|لين|الين|حتي|لحد|لغايه|ل)\\s*|[-–]\\s*)(?:الساعه\\s*)?${HRW}\\s*(?:${APW})?(?![\\d:])`, "gu"), out = [];
+  for (const m of noDate(digits(text)).matchAll(re)) { const h1 = +m[1], h2 = +m[5]; if (h1 > 24 || h2 > 24) continue; out.push({ a: (h1 % 12) * 60 + minOf(m[2], m[3]), b: (h2 % 12) * 60 + minOf(m[6], m[7]), pa: h1 > 12 && h1 < 24 ? "pm" : apOf(m[4], h1), pb: h2 > 12 && h2 < 24 ? "pm" : apOf(m[8], h2) }); }
+  return out;
+}
+/**
+ * sh = شفتات الطبيب ذاك اليوم · r = { a, b, pa, pb } · now = دقيقة الحين (لو الكلام عن اليوم)
+ * يرجّع { f, t } بالدقايق (t فوق 1440 = يعدّي نص الليل) أو null لو ما فيه مدى معقول
+ */
+export function fitHours(sh, r, { now = null } = {}) {
+  const S = (sh || []).map(x => [x.s, x.e > x.s ? x.e : x.e + 1440]), night = S.some(([s, e]) => s < 420 || e > 1440), c = (x, p) => p === "am" ? [x] : p === "pm" ? [x + 720] : [x, x + 720];
+  const all = [];
+  for (const f of c(r.a, r.pa)) for (const t0 of c(r.b, r.pb)) for (const t of [t0, t0 + 1440]) {
+    const dur = t - f; if (dur < 60 || dur > 960) continue;
+    const ov = S.reduce((k, [s, e]) => k + Math.max(0, Math.min(e, t) - Math.max(s, f)), 0);
+    const late = t > 1440 && !night && r.pb !== "am" && r.pa !== "pm", dawn = f < 420 && !night && r.pa !== "am" && r.pb !== "am";
+    all.push({ f, t, late, dawn, over: now != null && t <= now, sc: ov * 10 - (dur - ov) * 6 - Math.max(0, dur - 720) * 40 });
+  }
+  const best = l => l.reduce((a, b) => !a || b.sc > a.sc ? b : a, null), ok = all.filter(x => !x.late && !x.dawn), x = best(ok.filter(x => !x.over)) || best(ok) || best(all.filter(x => !x.dawn && x.t <= 1560));   // «من ٥ إلى ١» = ٥م–١ بعد نص الليل
+  return x ? { f: x.f, t: x.t } : null;
+}
+/** وقت الذكاء (at/until بالدقايق) + النص → المدى الصح، أو null */
+export function fitPair(sh, at, until, text, o) {
+  const a = at % 720, b = until % 720, L = hourRanges(text).filter(r => r.a === a && r.b === b), M = hourMarks(text), one = m => { const l = M.filter(x => x.m === m); return l.length && l.every(x => x.ap && x.ap === l[0].ap) ? l[0].ap : ""; };
+  return fitHours(sh, L[0] || { a, b, pa: at >= 780 && !M.some(x => x.m === a) ? "pm" : one(a), pb: until >= 780 && !M.some(x => x.m === b) ? "pm" : one(b) }, o);
+}
