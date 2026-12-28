@@ -19,21 +19,47 @@ const page = (body, dir = "rtl") => `<!doctype html><html lang="ar" dir="${dir}"
 
 function topHtml(s) {
   if (!s.login) return page(`<h2>تسجيل الدخول</h2><label>اسم المستخدم</label><input><label>كلمة المرور</label><input type="password"><script>location.hash = "#/Account/Login";</script>`);
+  const items = s.accounts.map(k => `<li class="dropdown-item" data-k="${k}"><span>منشأة: ${esc(FAC[k])}</span> <span>مدخل الإجازات المرضية</span></li>`).join("");
   return page(`
 <div id="hdr" style="height:56px;display:flex;gap:24px;align-items:center;padding:0 12px;background:#eef">
   <span id="fac" style="cursor:pointer">${esc(FAC[s.account])}</span><span id="role">${esc(s.role || "مدخل الإجازات المرضية")}</span>
 </div>
-<ul id="accs" hidden style="margin:70px 0 0">${s.accounts.map(k => `<li class="dropdown-item" data-k="${k}"><span>منشأة: ${esc(FAC[k])}</span> <span>مدخل الإجازات المرضية</span></li>`).join("")}</ul>
-<ul id="menu"><li role="menuitem" id="home">الصفحة الرئيسية</li><li role="menuitem" id="sl">الإجازات المرضية</li></ul>
+<ul id="menu" style="margin:70px 0 0"><li role="menuitem" id="home">الصفحة الرئيسية</li><li id="svc">الخدمات</li></ul>
+<ul id="side"></ul>
+<div id="pop"></div>
 <div id="view"></div>
 <script>
-  const $ = id => document.getElementById(id), view = $("view");
-  function render() { view.innerHTML = location.hash === "#/sickleave" ? '<iframe src="https://sickleave.seha.sa/SickLeave/Index" style="width:100%;height:640px;border:0"></iframe>' : "<h2>لوحة المعلومات</h2>"; }
-  $("fac").onclick = () => { if (${s.nolist ? "true" : "false"}) return; $("accs").hidden = !$("accs").hidden; };
-  $("accs").onclick = async e => { const li = e.target.closest("li"); if (!li) return; await fetch("/api/Account/SwitchUserAccount", { method: "POST", body: JSON.stringify({ k: li.dataset.k }) }); location.hash = "#/dashboard"; location.reload(); };
-  document.addEventListener("click", e => { if (!e.target.closest?.("#accs, #fac")) $("accs").hidden = true; });   // ضغطة برا القائمة تقفلها
-  $("sl").onclick = () => { location.hash = "#/sickleave"; render(); };
-  $("home").onclick = () => { location.hash = "#/dashboard"; render(); };
+  const $ = id => document.getElementById(id), view = $("view"), pop = $("pop"), MODE = ${JSON.stringify(s.ui || "raf")}, NOLIST = ${s.nolist ? "true" : "false"};
+  // مثل صحة الحقيقية (تجربة 28/12): تحديث الشاشة بعد ضغطة/مرور يتأجّل لـ«الإطار الجاي»، والتبويب المخفي ما له إطارات.
+  //   raf = ينتظر requestAnimationFrame (ولين يجي ما يتحدّث شي ثاني) · vis = ما يتحدّث إلا والتبويب ظاهر (مهما سوينا) · any = يتحدّث فوراً
+  let pend = false; const q = [];
+  const flush = () => { pend = false; for (const f of q.splice(0)) f(); };
+  const ui = f => {
+    q.push(f);
+    if (MODE === "any") return flush();
+    if (pend) return; pend = true;
+    if (MODE === "vis") { const go = () => { if (document.visibilityState !== "visible") return; document.removeEventListener("visibilitychange", go); flush(); }; document.addEventListener("visibilitychange", go); go(); }
+    else requestAnimationFrame(flush);
+  };
+  let accOpen = false, subOpen = false;
+  // القوايم مو موجودة في الصفحة أصلاً لين تنفتح (مثل الحقيقي)
+  const draw = () => { pop.innerHTML = (accOpen ? ${JSON.stringify('<ul id="accs">' + items + "</ul>")} : "") + (subOpen ? '<ul id="sub"><li role="menuitem" id="sl">الإجازات المرضية</li></ul>' : ""); };
+  function render() {
+    const sick = location.hash === "#/sickleave";
+    view.innerHTML = sick ? '<iframe src="https://sickleave.seha.sa/SickLeave/Index" style="width:100%;height:640px;border:0"></iframe>' : "<h2>لوحة المعلومات</h2>";
+    $("side").innerHTML = sick ? '<li role="menuitem" id="sl2">الإجازات المرضية</li>' : "";      // القائمة الجانبية تطلع بعد دخول الخدمة
+  }
+  window.__goSick = () => { location.hash = "#/sickleave"; subOpen = false; draw(); render(); };   // للاختبار: الموظف فتح صفحة الإجازات بنفسه
+  $("fac").addEventListener("click", () => { if (NOLIST) return; accOpen = !accOpen; ui(draw); });
+  $("svc").addEventListener("mouseenter", () => { subOpen = true; ui(draw); });
+  pop.addEventListener("click", async e => {
+    const li = e.target.closest("li"); if (!li) return;
+    if (li.id === "sl") { location.hash = "#/sickleave"; subOpen = false; ui(() => { draw(); render(); }); return; }
+    await fetch("/api/Account/SwitchUserAccount", { method: "POST", body: JSON.stringify({ k: li.dataset.k }) }); location.hash = "#/dashboard"; location.reload();
+  });
+  $("side").addEventListener("click", e => { if (e.target.closest("li")) ui(render); });
+  document.addEventListener("click", e => { if (accOpen && !e.target.closest?.("#pop, #fac")) { accOpen = false; ui(draw); } });   // ضغطة برا القائمة تقفلها
+  $("home").addEventListener("click", () => { location.hash = "#/dashboard"; ui(render); });
   render();
 </script>`);
 }
@@ -73,7 +99,8 @@ const createHtml = () => page(`<h3>إضافة إجازة مرضية</h3><h4>مع
 /** صحة الوهمية. s = { login, account, accounts, leaves:{فرع:[…]}, … } والعدادات تنكتب فيه.
     s.shared = { account } : نفس مستخدم صحة داخل من متصفحين — الحساب المفتوح واحد عند صحة (تبديله في واحد يغيّره على الثاني بدون ما صفحته تدري)
     s.strict401 : بحث من صفحة محمّلة على حساب غير الحالي يرجع 401 (مثل اللي في التقرير) · s.noFilter : صحة ترجّع الجدول كله بدون ما تفلتر بالهوية
-    s.nolist : قائمة الحسابات ما تنفتح */
+    s.nolist : قائمة الحسابات ما تنفتح
+    s.ui : كيف تحدّث الصفحة شاشتها بعد ضغطة/مرور — "raf" (الافتراضي: تنتظر إطار، فما تتحدّث والتبويب مخفي إلا بمساعد الخلفية) · "vis" (ما تتحدّث إلا وهي ظاهرة) · "any" (فوراً) */
 export function fakeSeha(s) {
   Object.assign(s, { loads: 0, switches: 0, lists: [], pdfs: 0, shows: 0, creates: 0, noperm: 0, delay: 0, role: "", ...s });
   if (s.shared) Object.defineProperty(s, "account", { get: () => s.shared.account, set: v => { s.shared.account = v; }, enumerable: true });

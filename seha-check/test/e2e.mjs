@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fakeSeha, fakeBot } from "./fake.mjs";
+import { fakeSeha, fakeBot, ACC } from "./fake.mjs";
 const require = createRequire(import.meta.url);
 const pw = require("playwright"), { chromium } = pw;
 const EXT = process.env.EXT_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");   // EXT_DIR = مجلد ملف التثبيت بعد فك الضغط (نجرّب نفس اللي ينثبّت)
@@ -21,7 +21,7 @@ const ID1 = "1000000011", ID2 = "1000000022", ID3 = "2000000033", ID4 = "1000000
 const info = (t, v = "") => console.log(`ℹ️ ${t}${v === "" ? "" : " " + (typeof v === "string" ? v : JSON.stringify(v))}`);
 const L = (id, sid, status, psl, name = "مراجع تجربة") => ({ id, sid, status, psl, name, date: "2026-12-20", from: "2026-12-20", to: "2026-12-22", days: "3" });
 
-async function setup({ state, paired = true, idle = IDLE, realBot = null, name = "جهاز تجربة", sys = false }) {
+async function setup({ state, paired = true, idle = IDLE, realBot = null, name = "جهاز تجربة", sys = false, pc = "active" }) {
   const bot = realBot || await fakeBot({ paired });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chk-e2e-"));
   const ctx = await chromium.launchPersistentContext(dir, { channel: "chromium", headless: !HEADED, viewport: { width: 1200, height: 800 },
@@ -32,13 +32,14 @@ async function setup({ state, paired = true, idle = IDLE, realBot = null, name =
   await ctx.route("**/*", fakeSeha(state));
   const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker", { timeout: 20000 });
   const errs = []; sw.on("console", m => { if (m.type() === "error" || m.type() === "warning") errs.push(m.text()); });
-  await sw.evaluate(async ([url, idleMs, nm]) => { await chrome.storage.local.set({ sabaChkUrl: url, sabaChkIdleMs: idleMs, sabaChkName: nm }); }, [bot.url, idle, name]);
+  await sw.evaluate(async ([url, idleMs, nm, pcSt]) => { await chrome.storage.local.set({ sabaChkUrl: url, sabaChkIdleMs: idleMs, sabaChkName: nm, sabaChkPc: pcSt }); }, [bot.url, idle, name, pc]);
   const id = new URL(sw.url()).host;
   const seha = await ctx.newPage();
   const pageErrs = []; seha.on("pageerror", e => pageErrs.push(String(e)));
   await seha.goto("https://www.seha.sa/#/dashboard");
   // مكتبة الاختبار تخلّي كل تبويب «ظاهر» دايم — نطفّي هذا عشان تبويب صحة يصير مخفي فعلاً لما الموظف يروح لتبويب ثاني
-  const unfocus = () => { try { (seha._connection?.toImpl || pw._toImpl)?.(seha)?.delegate?._mainFrameSession?._client?.send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {}); } catch { /* */ } };
+  // (كل تبويبات صحة — تبويب صحة ثاني، أو تبويب نام وصحي، يطلع صفحة جديدة لازم ينطفي فيها بعد؛ وإلا تقول «ظاهرة» وهي بدون إطارات. باقي التبويبات تبقى مثل ما هي)
+  const unfocus = () => { for (const pg of ctx.pages()) { if (!/\/\/(www\.)?seha\.sa\//.test(pg.url())) continue; try { (pg._connection?.toImpl || pw._toImpl)?.(pg)?.delegate?._mainFrameSession?._client?.send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {}); } catch { /* */ } } };
   const keep = HEADED ? setInterval(unfocus, 400) : 0; unfocus();
   const other = await ctx.newPage(); await other.goto(sys ? "https://his.test/" : "about:blank"); await other.bringToFront();        // تبويب صحة بالخلفية (الموظف في صفحة ثانية)
   await sw.evaluate(() => new Promise(r => { chrome.storage.local.get("sabaChkSt", d => r(d)); }));
@@ -49,7 +50,9 @@ async function setup({ state, paired = true, idle = IDLE, realBot = null, name =
   const done = async (keepBot = false) => { clearInterval(keep); await ctx.close(); if (!keepBot) await bot.close(); fs.rmSync(dir, { recursive: true, force: true }); };
   const hidden = async () => (await seha.evaluate(() => document.visibilityState)) === "hidden";
   const touch = async (x = 300, y = 300) => { await seha.bringToFront(); await seha.mouse.click(x, y); await wait(300); await other.bringToFront(); await wait(200); };   // الموظف رجع لصحتي وضغط
-  return { bot, ctx, sw, seha, other, popup, store, useAt, frame, errs, pageErrs, done, id, hidden, touch };
+  const setPc = v => sw.evaluate(x => chrome.storage.local.set({ sabaChkPc: x }), v);                     // الجهاز كله: idle = متروك · active = عليه شغل · locked = مقفول
+  const front = async () => { const [a] = await sw.evaluate(() => chrome.tabs.query({ active: true, lastFocusedWindow: true })); return /seha\.sa/.test(a?.url || a?.pendingUrl || "") ? "seha" : "other"; };
+  return { bot, ctx, sw, seha, other, popup, store, useAt, frame, errs, pageErrs, done, id, hidden, touch, setPc, front };
 }
 const leaves = () => ({ bawadi: [L(ID2, 77002, "بانتظار التدقيق", "PSL22"), L(ID1, 77001, "مكتملة", "PSL11")], tala: [L(ID3, 88003, "معادة للمدخل", "PSL33")], watanak: [] });
 
@@ -58,7 +61,7 @@ async function part1() {
   const s = { login: true, account: "bawadi", accounts: ["bawadi", "tala"], leaves: leaves() };
   const T = await setup({ state: s });
   await T.bot.connected();
-  ok("الأداة اتصلت بالبوت وعرّفت نفسها (معرّف + مفتاح + اسم + إصدار)", /^[a-f0-9]{16}$/.test(T.bot.hello.dev) && /^[a-f0-9]{64}$/.test(T.bot.hello.key) && T.bot.hello.name === "جهاز تجربة" && T.bot.hello.v === "1.0.0", T.bot.hello);
+  ok("الأداة اتصلت بالبوت وعرّفت نفسها (معرّف + مفتاح + اسم + إصدار)", /^[a-f0-9]{16}$/.test(T.bot.hello.dev) && /^[a-f0-9]{64}$/.test(T.bot.hello.key) && T.bot.hello.name === "جهاز تجربة" && T.bot.hello.v === "1.1.0", T.bot.hello);
   // --- توها تثبّتت: ما نعرف آخر استخدام → «مستخدمة» ---
   let loads = s.loads;
   let p = await T.bot.probe();
@@ -83,6 +86,11 @@ async function part1() {
   p = await T.bot.probe();
   ok("متروكة: الصفحة تحدّثت مرة وحدة والرد «مسجّل دخول + على البوادي»", p.state === "ready" && p.login === true && p.on === "bawadi" && s.loads === loads + 1, [p, s.loads, loads]);
   ok("التحديث ما انحسب استخدام (الأداة ما تحسب حركتها)", (await T.useAt()) === u1);
+  if (HEADED) {
+    ok("الاستعلام يقول: التبويب مخفي · مساعد الخلفية متركّب في الصفحة", p.vis === 0 && p.raf === 1 && p.bg === 1 && p.pc === "active", p);
+    const fr = await T.seha.evaluate(() => new Promise(res => { let n = 0; const raf = window.requestAnimationFrame; raf(() => n++); setTimeout(() => res(n), 2500); }));
+    ok("وبدون المساعد الصفحة ما تاخذ «إطار» وهي مخفية (سبب عطل التجربة الحقيقية) — معه تاخذ", fr === 1 && await T.seha.evaluate(() => document.documentElement.getAttribute("data-saba-check")) === "1", fr);
+  }
   if (HEADED) ok("ما انسحبت الشاشة لتبويب صحة", await T.hidden());
   // --- بحث بدون تبديل + تفاصيل ---
   loads = s.loads;
@@ -92,6 +100,7 @@ async function part1() {
   ok("البحث انكتب بالهوية الصحيحة وعلى حساب البوادي", s.lists.some(x => x.id === ID1 && x.account === "bawadi"), s.lists);
   ok("بدون تبديل حساب وبدون تحديث ثاني", s.switches === 0 && s.loads === loads, [s.switches, s.loads, loads]);
   ok("البوت استلم «ack» لما قبلت الأداة الطلب", T.bot.acks.length === 1, T.bot.acks);
+  if (HEADED) ok("والأداة تقول إنها اشتغلت بالخلفية (mode=bg)", r.mode === "bg" && !r.bgErr, [r.mode, r.bgErr]);
   if (HEADED) ok("ما انسحبت الشاشة وقت البحث", await T.hidden());
   // --- رمز الخدمة موجود → ما يفتح 👁 ---
   const shows = s.shows;
@@ -105,10 +114,19 @@ async function part1() {
   // --- ما لها إجازة ---
   r = await T.bot.job(NOBODY, "bawadi", { detail: true });
   ok("هوية ما لها إجازة على نفس الفرع → نتيجة فاضية بدون خطأ", !r.error && r.rows.length === 0, r);
+  // --- نتيجة مو واضحة بالخلفية والجهاز متروك → تنعاد قدام الشاشة؛ ولو برضه مو واضحة تنقال كذا (وما تنحسب على الخلفية) ---
+  if (HEADED) {
+    s.noFilter = true; await T.setPc("idle");
+    r = await T.bot.ask({ t: "job", idNumber: NOBODY, acc: ACC.bawadi, accKey: "bawadi", noSwitch: true, detail: false, psl: "" }, 220000);
+    ok("نتيجة مو واضحة بالخلفية + الجهاز متروك → أعادها قدام الشاشة؛ برضه مو واضحة → «unsure» (مو «ما فيه إجازة») ورجّع التبويب", r.error === "unsure" && r.mode === "fg" && r.bgErr === "unsure" && (await T.front()) === "other", [r, await T.front()]);
+    s.noFilter = false; await T.setPc("active");
+    r = await T.bot.job(ID1, "bawadi");
+    ok("وما انحسبت على الخلفية: الطلب اللي بعده يشتغل بالخلفية عادي", !r.error && r.mode === "bg" && r.rows?.[0]?.includes("مكتملة"), r);
+  }
   // --- ما يبقى شي في التخزين ---
   const st = await T.store(), dump = JSON.stringify(st);
   ok("بعد الرد: ما بقي رقم هوية ولا اسم ولا ملف في تخزين الأداة", ![ID1, ID2, NOBODY, "مراجع تجربة", "JVBERi0"].some(x => dump.includes(x)), dump.slice(0, 300));
-  ok("القرص ما انكتب فيه إلا الإعدادات وآخر استخدام", Object.keys(st.local).sort().join() === "sabaChkDev,sabaChkIdleMs,sabaChkLast,sabaChkName,sabaChkSt,sabaChkUrl,sabaChkUseAt", Object.keys(st.local));
+  ok("القرص ما انكتب فيه إلا الإعدادات وآخر استخدام", Object.keys(st.local).sort().join() === "sabaChkBg,sabaChkDev,sabaChkIdleMs,sabaChkLast,sabaChkName,sabaChkPc,sabaChkSt,sabaChkUrl,sabaChkUseAt", Object.keys(st.local));
   ok("النافذة: متصل + آخر استخدام", /متصل ببوت سابا/.test(await T.popup()));
   ok("بدون أخطاء في الصفحة ولا في الخلفية", T.pageErrs.length === 0 && T.errs.length === 0, [T.pageErrs, T.errs]);
   await T.done();
@@ -138,6 +156,7 @@ async function part2() {
   const loads2 = s.loads;
   r = await T.bot.job(ID3, "tala", { noSwitch: false, detail: true });
   ok("بدّل لتالة وبحث ولقى الإجازة", !r.error && r.rows?.length === 1 && r.rows[0].includes(ID3) && r.rows[0].includes("معادة للمدخل"), r);
+  if (r.error) for (const pg of T.ctx.pages()) if (/seha\.sa/.test(pg.url())) info("حالة تبويب صحة", await pg.evaluate(() => ({ raf: document.documentElement.getAttribute("data-saba-check"), hid: document.hidden, pop: document.getElementById("pop")?.innerHTML.slice(0, 60), mark: Date.now() - Number(sessionStorage.getItem("sabaChkAt")), fac: document.getElementById("fac")?.textContent, pend: typeof pend === "undefined" ? null : pend, q: typeof q === "undefined" ? null : q.length, accOpen: typeof accOpen === "undefined" ? null : accOpen })).catch(e => String(e).slice(0, 100)));
   ok("البحث انكتب على حساب تالة (مو البوادي)", s.lists.some(x => x.id === ID3 && x.account === "tala") && !s.lists.some(x => x.id === ID3 && x.account === "bawadi"), s.lists);
   ok("تبديل واحد، وبقي على تالة (ما رجّع الحساب)", s.switches === 1 && s.account === "tala", [s.switches, s.account]);
   await wait(1500);
@@ -169,7 +188,7 @@ async function part3() {
   T.bot.approve(); await wait(500);
   ok("بعد «اربط»: متصل، والرقم اختفى", /متصل ببوت سابا/.test(await T.popup()) && !(await T.popup()).includes(code));
   // --- إجازة مفتوحة (أداة «موظفين ← صحة» ترجّع تفتح النموذج وتعبّيه بعد التحديث) ---
-  await T.seha.evaluate(() => { document.getElementById("sl").click(); });
+  await T.seha.evaluate(() => { window.__goSick(); });
   await wait(IDLE + 1200);
   let p = await T.bot.probe();
   ok("متروكة 6: تتحدّث وترد جاهز", p.state === "ready" && p.on === "bawadi", p);
@@ -181,7 +200,7 @@ async function part3() {
   ok("نموذج مفتوح + بحث على نفس الفرع → «form-open» وما طلع من النموذج", r.error === "form-open" && /SickLeave\/Create/.test(T.frame().url()) && (await half()) === "نص معبّى", [r, T.frame()?.url()]);
   ok("وما انكتب أي بحث في صحة", s.lists.every(x => x.id !== ID1 && x.id !== ID3), s.lists);
   // --- زر الإيقاف ---
-  await T.seha.evaluate(() => { document.getElementById("sl").click(); }); await wait(800);
+  await T.seha.evaluate(() => { window.__goSick(); }); await wait(800);
   s.delay = 20000;                                                          // صحة بطيئة → البحث طويل
   const slow = T.bot.job(ID1, "bawadi");
   await T.seha.waitForSelector("#saba-check-host button", { timeout: 15000 });
@@ -256,7 +275,7 @@ async function part4() {
   ok("الأداة طلبت الربط من البوت الحقيقي، والرقم نفسه في نافذتها", /^\d{6}$/.test(code || "") && pop.includes("اربط " + code) && C.checkUp() === 0, [code, pop]);
   ok("رقم غلط ما يربط", C.pairApprove(code === "111111" ? "222222" : "111111").ok === false && C.checkUp() === 0);
   const ap = C.pairApprove(code, "الاستقبال 1"); await wait(600);
-  ok("«اربط» → الجهاز انربط واتصل", ap.ok && C.checkUp() === 1 && /الاستقبال 1 — متصل \(1\.0\.0\)/.test(C.devicesText()) && /متصل ببوت سابا — الاستقبال 1/.test(await T.popup()), C.devicesText());
+  ok("«اربط» → الجهاز انربط واتصل", ap.ok && C.checkUp() === 1 && /الاستقبال 1 — متصل \(1\.1\.0\)/.test(C.devicesText()) && /متصل ببوت سابا — الاستقبال 1/.test(await T.popup()), C.devicesText());
   ok("سجل الأجهزة على قرص البوت ما فيه المفتاح نفسه (بصمته بس)", (() => { const j = fs.readFileSync(path.join(store, "seha-check.json"), "utf8"); return /"kh":"[a-f0-9]{64}"/.test(j) && !/"key"/.test(j); })());
   // --- توها مربوطة والموظف كان يشتغل → ما تنلمس ---
   await T.touch();
@@ -534,8 +553,79 @@ async function part8() {
   await W.end();
 }
 
+/* ================= الجزء 9: صحة ما تتجاوب والتبويب مخفي أبداً (حتى مع المساعد) → قدام الشاشة، بس لو الجهاز كله متروك ================= */
+async function part9() {
+  const s = { login: true, account: "bawadi", accounts: ["bawadi", "tala"], leaves: leaves(), ui: "vis" };
+  const T = await setup({ state: s, pc: "idle" });
+  await T.bot.connected();
+  await wait(IDLE + 800);
+  // نراقب مين التبويب اللي قدام طول ما الطلب شغّال
+  const watch = job => { let on = true; const seen = []; const loop = (async () => { while (on) { seen.push(await T.front().catch(() => "?")); await wait(150); } })(); return job.then(async r => { on = false; await loop; return { r, seen }; }); };
+  const untilFront = async (who, ms = 25000) => { const t1 = Date.now(); while (Date.now() - t1 < ms) { if ((await T.front().catch(() => "")) === who) return true; await wait(150); } return false; };
+  let p = await T.bot.probe();
+  ok("الاستعلام يمشي والتبويب مخفي (قراءة الدخول والفرع ما تحتاج شاشة)", p.state === "ready" && p.on === "bawadi" && p.vis === 0 && p.pc === "idle" && p.bg === 1, p);
+  const u0 = await T.useAt();
+  // --- أول طلب: يجرّب بالخلفية، ما تمشي، والجهاز متروك → يجيب صحتي قدام ويكمل ---
+  let w = await watch(T.bot.job(ID1, "bawadi"));
+  ok("الخلفية ما مشت (nav) والجهاز متروك → جاب صحتي قدام ولقى الإجازة «مكتملة»", !w.r.error && w.r.rows?.[0]?.includes("مكتملة") && w.r.mode === "fg" && w.r.bgErr === "nav" && w.seen.includes("seha"), [w.r, w.seen.join("")]);
+  ok("وبعد ما خلص رجّع التبويب اللي كان مفتوح", (await T.front()) === "other" && (!HEADED || await T.hidden()) && (await T.other.evaluate(() => document.visibilityState)) === "visible", await T.front());
+  ok("وما انحسب استخدام لصحتي", (await T.useAt()) === u0, [await T.useAt(), u0]);
+  // --- فرع ثاني: يبدّل الحساب قدام الشاشة ---
+  w = await watch(T.bot.job(ID3, "tala", { noSwitch: false }));
+  ok("طلب فرع ثاني: الخلفية ما مشت (nolist) → بدّل قدام الشاشة ولقاها ورجّع التبويب", !w.r.error && w.r.rows?.[0]?.includes("معادة للمدخل") && w.r.sw === true && w.r.mode === "fg" && w.r.bgErr === "nolist" && s.account === "tala" && s.switches === 1 && (await T.front()) === "other", [w.r, w.seen.join("")]);
+  // --- بعد مرتين: الأداة عرفت إن الخلفية ما تمشي على هالجهاز → قدام على طول ---
+  let loads = s.loads;
+  w = await watch(T.bot.job(ID3, "tala"));
+  ok("ثالث طلب: قدام الشاشة على طول (بدون محاولة خلفية ضايعة) ورجّع التبويب", !w.r.error && w.r.mode === "fg" && !w.r.bgErr && w.seen.includes("seha") && (await T.front()) === "other", [w.r, w.seen.join("")]);
+  p = await T.bot.probe();
+  ok("والاستعلام يقول: الخلفية ما تمشي هنا (bg=0) والجهاز متروك → جاهز", p.state === "ready" && p.bg === 0 && p.on === "tala" && (await T.front()) === "other", p);
+  // --- الجهاز عليه شغل (الموظف في تبويب ثاني): ما ينلمس ولا تنسحب الشاشة ---
+  await T.setPc("active");
+  loads = s.loads; let nl = s.lists.length, acks = T.bot.acks.length;
+  p = await T.bot.probe();
+  ok("الموظف يشتغل على الجهاز: الاستعلام «busy/pc» والصفحة ما تحدّثت", p.state === "busy" && p.why === "pc" && s.loads === loads, p);
+  let r = await T.bot.job(ID1, "bawadi", { noSwitch: false });
+  ok("وطلب البحث ينرفض «busy/pc»: ما انسحبت الشاشة، ولا تحديث ولا بحث", r.error === "busy" && r.why === "pc" && s.loads === loads && s.lists.length === nl && (await T.front()) === "other" && T.bot.acks.length === acks, r);
+  await T.setPc("locked");
+  p = await T.bot.probe();
+  ok("الجهاز مقفول → «busy/locked» وما ينلمس", p.state === "busy" && p.why === "locked" && s.loads === loads, p);
+  // --- الموظف رجع للجهاز وقت الفحص (صحتي قدام بسببنا) → نوقف ونرجّع له تبويبه ---
+  await T.setPc("idle"); s.delay = 15000;
+  let slow = T.bot.job(ID3, "tala");
+  const up1 = await untilFront("seha");
+  await wait(1500); await T.setPc("active");
+  r = await slow; s.delay = 0; await wait(500);
+  ok("الموظف رجع للجهاز وقت الفحص → وقف فوراً «busy/pc» ورجّع له تبويبه", up1 && r.error === "busy" && r.why === "pc" && (await T.front()) === "other", [up1, r, await T.front()]);
+  ok("والشريط اختفى من صحتي", !(await T.seha.$("#saba-check-host")));
+  // --- الموظف راح بنفسه لتبويب ثاني وقت الفحص → نوقف وما نسحبه منه ---
+  await T.setPc("idle"); s.delay = 15000;
+  const third = await T.ctx.newPage(); await third.goto("about:blank"); await T.other.bringToFront(); await wait(300);
+  slow = T.bot.job(ID3, "tala");
+  const up2 = await untilFront("seha");
+  await wait(1500); await third.bringToFront();
+  r = await slow; s.delay = 0; await wait(500);
+  ok("الموظف فتح تبويب ثاني بنفسه وقت الفحص → وقف، وبقي على التبويب اللي اختاره", up2 && r.error === "busy" && (await third.evaluate(() => document.visibilityState)) === "visible" && (await T.front()) === "other", [up2, r]);
+  await third.close(); await T.other.bringToFront();
+  // --- الموظف ضغط «إيقاف» وصحتي قدام → وقف ورجّع التبويب ---
+  s.delay = 15000;
+  slow = T.bot.job(ID3, "tala");
+  await untilFront("seha"); await T.seha.waitForSelector("#saba-check-host button", { timeout: 15000 });
+  await T.seha.locator("#saba-check-host button").click();
+  r = await slow; s.delay = 0; await wait(500);
+  ok("زر «إيقاف» وصحتي قدام → «stopped» ورجّع التبويب", r.error === "stopped" && (await T.front()) === "other", [r, await T.front()]);
+  // --- صحتي هي الظاهرة أصلاً (الموظف تركها مفتوحة قدامه) → يشتغل فيها، ما فيه شاشة تنسحب ---
+  await T.seha.bringToFront(); await T.setPc("active");
+  await wait(IDLE + 800);
+  r = await T.bot.job(ID3, "tala");
+  ok("صحتي ظاهرة أصلاً ومتروكة 6: يبحث فيها حتى لو الجهاز «عليه شغل» (mode=vis) وتبقى هي اللي قدام", !r.error && r.mode === "vis" && r.rows?.[0]?.includes("معادة للمدخل") && (await T.front()) === "seha", r);
+  const st = await T.store(), dump = JSON.stringify(st);
+  ok("ما بقي رقم هوية ولا اسم في تخزين الأداة", ![ID1, ID3, "مراجع تجربة"].some(x => dump.includes(x)), dump.slice(0, 300));
+  ok("بدون أخطاء في الصفحة ولا في الخلفية", T.pageErrs.length === 0 && T.errs.length === 0, [T.pageErrs, T.errs]);
+  await T.done();
+}
+
 const t0 = Date.now();
-try { await ({ 1: part1, 2: part2, 3: part3, 4: part4, 5: part5, 6: part6, 7: part7, 8: part8 })[PART](); }
+try { await ({ 1: part1, 2: part2, 3: part3, 4: part4, 5: part5, 6: part6, 7: part7, 8: part8, 9: part9 })[PART](); }
 catch (e) { fail++; console.log("❌ توقف الاختبار: " + String(e?.stack || e).slice(0, 600)); }
 console.log(`\nالجزء ${PART}: ${pass}/${pass + fail} ${fail ? "❌" : "✅"} (${Math.round((Date.now() - t0) / 1000)}ث)`);
 process.exit(fail ? 1 : 0);

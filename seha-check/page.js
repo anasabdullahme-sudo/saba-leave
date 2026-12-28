@@ -4,7 +4,8 @@
    - ما يلمس الصفحة (ولا يحدّثها) إلا لو صحتي متروكة في هالجهاز أكثر من 6 دقايق (الخلفية bg.js هي اللي تحكم).
    - ما يضغط «إضافة» ولا «حفظ» ولا «تحقق» أبداً، وما يطلع من إجازة مفتوحة (form-open).
    - كود البحث/تبديل الحساب/ملف الإجازة منسوخ من «موظفين ← صحة» 1.20.0 (seha-extension/seha.js) بدون تغيير في منطقه.
-     الفروق: التخزين في الذاكرة (storage.session) بدل القرص · ما نسحب الشاشة للتبويب · الانتظار من الخلفية (التبويب المخفي مؤقتاته بطيئة).
+     الفروق: التخزين في الذاكرة (storage.session) بدل القرص · الانتظار من الخلفية (التبويب المخفي مؤقتاته بطيئة) ·
+     الشاشة: نجرّب والتبويب بالخلفية أول (مع raf.js)، ولو ما مشى فالخلفية bg.js تجيب التبويب قدام بس لو الجهاز كله متروك، وترجّع تبويب الموظف بعدها.
    ========================================================================== */
 (() => {
   const alive = () => { try { return !!chrome.runtime?.id; } catch { return false; } };
@@ -54,7 +55,7 @@
       .b{all:initial;position:fixed;z-index:2147483646;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;direction:rtl;
         font:600 14px/1.4 "Segoe UI",Tahoma,Arial,sans-serif;color:#fff;background:#0B6E4F;border-radius:999px;padding:8px 10px 8px 16px;box-shadow:0 6px 24px rgba(0,0,0,.28)}
       button{all:initial;cursor:pointer;font:700 13px "Segoe UI",Tahoma,Arial,sans-serif;color:#0B6E4F;background:#fff;border-radius:999px;padding:5px 14px}
-    </style><div class="b" role="status"><span id="n">🔎 فحص إجازة — لحظات</span><button id="x" type="button">إيقاف</button></div>`;
+    </style><div class="b" role="status"><span id="n">🔎 فحص إجازة — لحظات وأرجّع صفحتك</span><button id="x" type="button">إيقاف</button></div>`;
     noteEl = r.getElementById("n");
     r.getElementById("x").addEventListener("click", () => { epoch++; try { chrome.runtime.sendMessage({ t: "stop" }); } catch { /* */ } banner(false); });
     (document.documentElement || document.body).append(host);
@@ -304,17 +305,22 @@
     .map(x => x.t).join(" | ");
   const accHas = acc => { if (!acc || !norm(currentAccountText() || "").includes(norm(acc.key))) return false; const r = norm(currentRoleText()); return !acc.role || !r || r.includes(norm(acc.role).split(" ")[0]); };
   async function switchAcc(acc) {
-    let item = pickAccountItem(acc);
-    if (!item && !accountItems().length) {
-      const head = [...document.querySelectorAll("body *")].filter(el => el.childElementCount === 0 && !el.closest("#saba-seha-host, #saba-check-host") && visible(el))
-        .find(el => { const r = el.getBoundingClientRect(); const t = el.textContent.trim(); return r.top >= 0 && r.top < 110 && /مجمع|شركة|عيادات/.test(t) && !/منشأة/.test(t); });
-      if (!head) { swWhy = "nolist"; return false; }
-      realClick(head);
-      for (let i = 0; i < 16 && !item; i++) { await srWait(250); item = pickAccountItem(acc); }
+    for (let round = 0; round < 2; round++) {
+      let item = pickAccountItem(acc);
+      if (!item && !accountItems().length) {
+        const head = [...document.querySelectorAll("body *")].filter(el => el.childElementCount === 0 && !el.closest("#saba-seha-host, #saba-check-host") && visible(el))
+          .find(el => { const r = el.getBoundingClientRect(); const t = el.textContent.trim(); return r.top >= 0 && r.top < 110 && /مجمع|شركة|عيادات/.test(t) && !/منشأة/.test(t); });
+        if (!head) { swWhy = "nolist"; return false; }
+        realClick(head);
+        for (let i = 0; i < 16 && !item; i++) { await srWait(250); item = pickAccountItem(acc); }
+      }
+      if (!item) { swWhy = accountItems().length ? "account" : "nolist"; if (swWhy === "account") { try { realClick(document.body); } catch {} } return false; }
+      try { item.box.scrollIntoView({ block: "nearest" }); } catch {}
+      await srWait(150);
+      if (item.el.isConnected && visible(item.el)) { realClick(item.el); return true; }
+      await srWait(700);                                                          // القائمة تقفّلت تحتنا → نعيد فتحها
     }
-    if (!item) { swWhy = accountItems().length ? "account" : "nolist"; if (swWhy === "account") { try { realClick(document.body); } catch {} } return false; }
-    try { item.box.scrollIntoView({ block: "nearest" }); } catch {}
-    await srWait(150); realClick(item.el); return true;
+    swWhy = "nolist"; return false;
   }
   async function srTop(c) {
     if (srBusy || !srFresh(c)) return; srBusy = true; runEp = epoch;
@@ -456,6 +462,8 @@
   }
 
   /* ---------- 4) حالة الصفحة للخلفية (بعد التحديث): مسجّل دخول؟ وعلى أي فرع؟ ---------- */
+  // vis: التبويب ظاهر على الشاشة؟ · raf: «مساعد الخلفية» متركّب؟ · ngv: إصدار إطار الصفحة (للتشخيص بس)
+  const pageEnv = () => ({ vis: document.visibilityState, raf: document.documentElement.hasAttribute("data-saba-check"), ngv: String(document.querySelector("[ng-version]")?.getAttribute("ng-version") || "").slice(0, 12) });
   function pageStatus(accs) {
     const acct = currentAccountText();
     if (!acct) {
@@ -469,7 +477,7 @@
   }
   chrome.runtime.onMessage.addListener((m, _s, reply) => {
     if (!TOP || !m || !alive()) return;
-    if (m.t === "status") reply({ ...pageStatus(m.accs), captcha: captchaUp() });
+    if (m.t === "status") reply({ ...pageStatus(m.accs), ...pageEnv(), captcha: captchaUp() });
     else if (m.t === "alive") reply({ born: BORN });
   });
 

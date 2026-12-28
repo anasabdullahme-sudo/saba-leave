@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "سابا — فحص صحة",
   "short_name": "Saba Check",
-  "version": "1.0.0",
-  "description": "أداة داخلية لعيادات سابا: لما يطلب المشرف من بوت الواتساب التحقق من إجازة برقم الهوية، تبحث في صفحة الإجازات المرضية بمنصة صحة وترجّع الحالة. تشتغل بس لو صحتي متروكة في الجهاز أكثر من 6 دقايق.",
+  "version": "1.1.0",
+  "description": "أداة داخلية لعيادات سابا: لما يطلب المشرف من بوت الواتساب التحقق من إجازة برقم الهوية، تبحث في صفحة الإجازات المرضية بمنصة صحة وترجّع الحالة. تشتغل بس لو صحتي متروكة في الجهاز أكثر من 6 دقايق، وما تجيب صحتي قدام الشاشة إلا لو الجهاز كله متروك.",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icon16.png",
@@ -13,7 +13,8 @@
   "permissions": [
     "storage",
     "alarms",
-    "scripting"
+    "scripting",
+    "idle"
   ],
   "host_permissions": [
     "https://seha.sa/*",
@@ -31,6 +32,18 @@
     }
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://seha.sa/*",
+        "https://www.seha.sa/*"
+      ],
+      "js": [
+        "raf.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
     {
       "matches": [
         "https://seha.sa/*",

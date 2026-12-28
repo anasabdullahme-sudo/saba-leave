@@ -2,9 +2,18 @@
    - خط مباشر مع بوت سابا (بدون Firebase). البوت يرسل «probe» ثم «job»، وهذي ترد.
    - القاعدة اللي ما تنكسر: ما نلمس صفحة صحة (ولا نحدّثها) إلا لو آخر حركة للموظف في أي تبويب صحة قبل أكثر من 6 دقايق.
      لو ما نعرف آخر حركة (الأداة توها تثبّتت / كروم توه اشتغل) نحسبها «مستخدمة».
+   - الشاشة (1.1.0، بعد تجربة 28/12 على صحة الحقيقية: القوايم ما تنفتح والتبويب مخفي):
+       1) نجرّب والتبويب بالخلفية (raf.js يخلّي الصفحة تحدّث شاشتها وهي مخفية).
+       2) ما مشى؟ نجيب تبويب صحتي قدام مثل «موظفين ← صحة» — بس لو الجهاز كله متروك دقيقة (ما نسحب الشاشة من موظف يشتغل)،
+          ونرجّع التبويب اللي كان مفتوح أول ما نخلص. الموظف رجع وقت الفحص → نوقف ونرجّع له شاشته فوراً.
+       3) بعد مرتين ورا بعض ما مشت فيها الخلفية نروح لـ(2) على طول (12 ساعة)، والجهاز اللي عليه شغل يرد «busy» وما ينلمس.
    - رقم الهوية والنتيجة وملف الإجازة في الذاكرة بس (storage.session)، وتنمسح أول ما ينرسل الرد. */
 const BOT_URL = "wss://saba-leave-production.up.railway.app/seha-check";
 const IDLE_MS = 6 * 60e3, SLACK = 10e3;                 // 6 دقايق + هامش (آخر حركة تنكتب كل 5 ثواني)
+const PC_IDLE_S = 60;                                   // الجهاز كله (ماوس/كيبورد) متروك دقيقة → مسموح نجيب صحتي قدام
+const BG_BAD = 2, BG_BAD_MS = 12 * 3600e3;              // كم مرة ورا بعض ما تمشي الخلفية قبل ما نتركها، ولمتى
+const UI_ERR = /^(nolist|nav|noswitch|nofield|timeout|unsure)/;   // أعطال شكلها «الصفحة ما تجاوبت» (ممكن سببها إن التبويب مخفي)
+const UI_SURE = /^(nolist|nav|noswitch)/;                         // واللي طلعت فعلاً في تجربة 28/12 والتبويب مخفي (القوايم ما تنفتح)
 const SEHA_TABS = ["https://www.seha.sa/*", "https://seha.sa/*"];
 const LS = chrome.storage.local, ST = chrome.storage.session;
 const JOB_KEYS = ["sabaSearch", "sabaSearchGo", "sabaSearchAck", "sabaSearchRes", "sabaSearchPart", "sabaSearchSt", "sabaSearchLock", "sabaDetail", "sabaDetailRes", "sabaChkPeek", "sabaChkForm", "sabaChkSw"];
@@ -30,7 +39,7 @@ async function rekey(full) {                              // البوت رفضن
 }
 
 /* ---------- الخط ---------- */
-let ws = null, backoff = 5000, timer = 0, probed = null, working = false, stopNow = null;
+let ws = null, backoff = 5000, timer = 0, probed = null, working = false, stopNow = null, fg = null;   // fg = { tab, win } وقت ما صحتي قدام الشاشة بسببنا
 const lsend = o => { try { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } } catch { /* */ } return false; };
 async function connect() {
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
@@ -93,7 +102,44 @@ const idleNow = async () => {
 };
 const busy = (on, tab, job = 0) => ST.set({ sabaChkBusy: on ? { at: now(), tab, job } : null });
 const wipe = () => ST.remove(JOB_KEYS).catch(() => {});
-async function refresh(tabId, accs) { const since = now(); await chrome.tabs.reload(tabId); return pollStatus(tabId, accs, since, 40e3); }
+// علامة مؤقتة في تخزين التبويب: raf.js يتركّب بس لو لقاها (يعني التحديث هذا حق فحص، مو حق الموظف)
+const mark = id => chrome.scripting.executeScript({ target: { tabId: id }, func: () => { try { sessionStorage.setItem("sabaChkAt", String(Date.now())); return true; } catch { return false; } } }).then(r => !!r?.[0]?.result, () => false);
+let refreshedAt = 0;
+async function refresh(tabId, accs) {
+  let since = refreshedAt = now(); const m1 = await mark(tabId); await chrome.tabs.reload(tabId);
+  let st = await pollStatus(tabId, accs, since, 40e3);
+  // التبويب كان نايم (ما قبل العلامة قبل التحديث) وتحمّل مخفي بدون المساعد → نحط العلامة ونحدّث مرة ثانية
+  if (!m1 && st?.login && !st.raf && st.vis !== "visible" && await mark(tabId)) { since = now(); await chrome.tabs.reload(tabId); st = await pollStatus(tabId, accs, since, 40e3); }
+  return st;
+}
+/* ---------- الشاشة: ظاهر؟ · الجهاز متروك؟ · نجيب صحتي قدام ونرجّع ---------- */
+const visOf = async id => (await tell(id, { t: "status", accs: {} }))?.vis === "visible";
+const pcState = async () => {
+  const { sabaChkPc: t } = await LS.get("sabaChkPc");                            // (sabaChkPc للاختبار الآلي بس — ما له واجهة)
+  if (t) return String(t);
+  try { return await chrome.idle.queryState(PC_IDLE_S); } catch { return "active"; }   // ما نعرف → نحسب إن عليه شغل
+};
+const bgBad = async () => { const { sabaChkBg: b } = await LS.get("sabaChkBg"); return !!b && b.bad >= BG_BAD && now() - b.at < BG_BAD_MS; };
+const bgNote = async ok => { const { sabaChkBg: b } = await LS.get("sabaChkBg"); await LS.set({ sabaChkBg: ok ? { bad: 0, at: now() } : { bad: (b && now() - b.at < BG_BAD_MS ? b.bad : 0) + 1, at: now() } }); };
+async function show(tab) {
+  const win = await chrome.windows.get(tab.windowId).catch(() => null); if (!win) return null;
+  const [act] = await chrome.tabs.query({ active: true, windowId: win.id }).catch(() => []);
+  const foc = await chrome.windows.getLastFocused().catch(() => null);
+  const prev = { tab: act && act.id !== tab.id ? act.id : null, win: win.id, min: win.state === "minimized", foc: foc?.focused && foc.id !== win.id ? foc.id : null, ok: false };
+  fg = { tab: tab.id, win: win.id };
+  await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+  await chrome.windows.update(win.id, { focused: true }).catch(() => {});         // (النافذة المصغّرة ترجع بحجمها اللي كانت عليه)
+  for (let i = 0; i < 10 && !prev.ok; i++) { await sleep(300); prev.ok = await visOf(tab.id); }
+  return prev;
+}
+async function unshow(prev, tab) {
+  fg = null;
+  if (!prev) return;
+  const cur = await chrome.tabs.get(tab.id).catch(() => null);
+  if (cur?.active && prev.tab) await chrome.tabs.update(prev.tab, { active: true }).catch(() => {});   // الموظف ما راح لتبويب ثاني بنفسه → نرجّع له تبويبه
+  if (prev.min) await chrome.windows.update(prev.win, { state: "minimized" }).catch(() => {});
+  else if (prev.foc) await chrome.windows.update(prev.foc, { focused: true }).catch(() => {});
+}
 async function pollStatus(tabId, accs, since, ms) {
   const t0 = now(); let out = 0;
   while (now() - t0 < ms) {
@@ -122,6 +168,9 @@ async function onProbe(m) {
   if (!i.ok) return rep({ state: "busy", idle: Math.round(i.idle / 1000) });      // مستخدمة → ما نلمسها ولا نحدّثها
   const tab = await pickTab();
   if (!tab) return rep({ state: "notab" });
+  // الخلفية ما تمشي على هالجهاز، وصحتي مو ظاهرة، والجهاز عليه شغل (أو مقفول) → ما نقدر نخدم الحين، فما نلمسه ولا نحدّثه
+  const pc = await pcState(), bad = await bgBad();
+  if (bad && pc !== "idle" && !(await visOf(tab.id))) return rep({ state: "busy", why: pc === "locked" ? "locked" : "pc", idle: Math.round(i.idle / 1000) });
   working = true;
   let st = null;
   try {
@@ -132,7 +181,7 @@ async function onProbe(m) {
   if (!st) return rep({ state: "error" });
   probed = { tab: tab.id, at: now() };
   LS.set({ sabaChkLast: { at: now(), what: "probe" } });
-  rep({ state: "ready", login: !!st.login, on: st.on || "", idle: Math.round(i.idle / 1000) });
+  rep({ state: "ready", login: !!st.login, on: st.on || "", idle: Math.round(i.idle / 1000), vis: st.vis === "visible" ? 1 : 0, pc, bg: bad ? 0 : 1, raf: st.raf ? 1 : 0, ngv: String(st.ngv || "").slice(0, 12) });
 }
 
 /* ---------- job: ابحث بالهوية في حساب الفرع ---------- */
@@ -146,6 +195,48 @@ function waitStore(key, ok, ms) {
     ST.get(key).then(d => { if (ok(d?.[key])) fin(d[key]); }, () => {});
   });
 }
+// محاولة وحدة: (تحديث لو يلزم) ← بحث ← التأكد من النتيجة. ترجّع { r, swd }
+async function attempt(m, tab, stop, force) {
+  let r = null, swd = false;
+  const pdf = !!m.pdf;
+  await wipe(); await ST.set({ sabaChkStop: null });
+  // أول شي تحديث الصفحة (الصفحة المجمدة تقول «انتهت الجلسة») — إلا لو حدّثناها قبل شوي في الاستعلام
+  if ((force && now() - refreshedAt > 8000) || m.refresh || !probed || probed.tab !== tab.id || now() - probed.at > 5 * 60e3) {       // (refresh: البوت يقول إن جهاز ثاني بدّل الحساب — ممكن حسابنا تغيّر معه)
+    await busy(true, tab.id);
+    const st = await Promise.race([refresh(tab.id, { x: m.acc }), stop]);
+    if (!st || st.error || !st.login) r = { error: st?.error || (st ? "login" : "no-seha") };
+  } else await mark(tab.id);                                                     // صحة تعيد تحميل الصفحة بعد تبديل الحساب → المساعد يتركّب فيها بعد
+  if (r) return { r, swd };
+  const at = now();
+  const c = { id: String(m.idNumber || "").slice(0, 12), account: m.acc, at, tab: tab.id, mode: "status", noSwitch: !!m.noSwitch, detail: !pdf && !!m.detail, psl: String(m.psl || "").slice(0, 30), ...(pdf ? { pdf: true, cid: String(m.companionId || "").slice(0, 12) } : {}) };
+  await busy(true, tab.id, at);
+  await ST.set({ sabaSearch: c });
+  const ack = await Promise.race([waitStore("sabaSearchAck", v => v?.at === at, 15000), stop]);
+  if (!ack || ack.error) return { r: { error: ack?.error || "no-seha" }, swd };
+  r = await Promise.race([waitStore("sabaSearchRes", v => v?.at === at, (c.detail ? 245 : 125) * 1000), stop]) || { error: "timeout" };
+  swd = (await ST.get("sabaChkSw").catch(() => ({}))).sabaChkSw?.at === at;       // الصفحة بدّلت الحساب فعلاً في هالطلب
+  if (!r.error && !(r.rows || []).length && r.unsure) r = { error: "unsure" };     // صحة ما قالت «لم يعثر على أية سجلات» صريح (وقت انتهى / 401 / الجدول ما تفلتر) → ما نقول «ما فيه إجازة»
+  if (!r.error) {                                                                // «ما رُفعت» ما تنقال إلا والحساب على فرع الطلب بعد البحث
+    let s2 = await tell(tab.id, { t: "status", accs: { x: m.acc } });
+    // وهي أخطر رد: المكتوب في الصفحة ممكن قديم (الحساب تغيّر من جهاز ثاني بنفس مستخدم صحة والصفحة ما درت) → نحدّثها ونقرا الفرع من صحة نفسها قبل ما نقولها
+    if (!(r.rows || []).length) {
+      await wipe();
+      const st = await Promise.race([refresh(tab.id, { x: m.acc }), stop]);
+      if (!st) r = { error: "unsure" }; else if (st.error) r = { error: st.error }; else if (!st.login) r = { error: "login" };
+      s2 = st && !st.error ? st : null;
+    }
+    if (!r.error && s2?.on !== "x") r = { error: "account-changed" };
+  }
+  if (r.error && /^(timeout|nofield|nav|unsure)/.test(r.error)) {
+    if ((await tell(tab.id, { t: "status", accs: {} }))?.captcha || await captchaIn(tab.id, at)) r = { error: "captcha" };   // ما نحاول نتجاوزها — نبلّغ بس
+    else {                                                                     // البحث ما مشى: نحدّث الصفحة ونعرف السبب الحقيقي (الجلسة طاحت؟ الحساب تبدّل من مكان ثاني؟)
+      await wipe();
+      const st = await Promise.race([refresh(tab.id, { x: m.acc }), stop]);
+      if (st?.error) r = { error: st.error }; else if (st && !st.login) r = { error: "login" }; else if (st && st.on !== "x") r = { error: "account-changed" };
+    }
+  }
+  return { r, swd };
+}
 async function onJob(m) {
   const res = o => lsend({ t: "res", id: m.id, ...o });
   const { sabaChkPaused: paused } = await LS.get("sabaChkPaused");
@@ -156,64 +247,48 @@ async function onJob(m) {
   let tab = probed && now() - probed.at < 10 * 60e3 ? await chrome.tabs.get(probed.tab).catch(() => null) : null;
   if (!tab) tab = await pickTab();
   if (!tab) return res({ error: "no-seha" });
+  // وين نشتغل: vis = صحتي ظاهرة أصلاً · bg = بالخلفية · fg = نجيبها قدام (بس لو الجهاز كله متروك)
+  let mode = (await visOf(tab.id)) ? "vis" : "bg";
+  if (mode === "bg" && await bgBad()) {
+    const pc = await pcState();
+    if (pc !== "idle") return res({ error: "busy", why: pc === "locked" ? "locked" : "pc" });
+    mode = "fg";
+  }
   working = true;
   lsend({ t: "ack", id: m.id });                                                 // قبلنا الطلب — النتيجة (أو سببها) تجي في «res»
-  let r = null, swd = false;
+  let r = null, swd = false, prev = null, bgErr = "", why = "";
+  const t0 = now();
   try {
     await open;
-    const pdf = !!m.pdf;
-    await wipe(); await ST.set({ sabaChkStop: null });
-    const stop = new Promise(r2 => { stopNow = why => r2({ error: why || "stopped" }); });
-    // أول شي تحديث الصفحة (الصفحة المجمدة تقول «انتهت الجلسة») — إلا لو حدّثناها قبل شوي في الاستعلام
-    if (m.refresh || !probed || probed.tab !== tab.id || now() - probed.at > 5 * 60e3) {       // (refresh: البوت يقول إن جهاز ثاني بدّل الحساب — ممكن حسابنا تغيّر معه)
-      await busy(true, tab.id);
-      const st = await Promise.race([refresh(tab.id, { x: m.acc }), stop]);
-      if (!st || st.error || !st.login) r = { error: st?.error || (st ? "login" : "no-seha") };
-    }
-    if (!r) {
-      const at = now();
-      const c = { id: String(m.idNumber || "").slice(0, 12), account: m.acc, at, tab: tab.id, mode: "status", noSwitch: !!m.noSwitch, detail: !pdf && !!m.detail, psl: String(m.psl || "").slice(0, 30), ...(pdf ? { pdf: true, cid: String(m.companionId || "").slice(0, 12) } : {}) };
-      await busy(true, tab.id, at);
-      await ST.set({ sabaSearch: c });
-      const ack = await Promise.race([waitStore("sabaSearchAck", v => v?.at === at, 15000), stop]);
-      if (!ack || ack.error) r = { error: ack?.error || "no-seha" };
-      else {
-        r = await Promise.race([waitStore("sabaSearchRes", v => v?.at === at, (c.detail ? 245 : 125) * 1000), stop]) || { error: "timeout" };
-        swd = (await ST.get("sabaChkSw").catch(() => ({}))).sabaChkSw?.at === at;       // الصفحة بدّلت الحساب فعلاً في هالطلب
-        if (!r.error && !(r.rows || []).length && r.unsure) r = { error: "unsure" };     // صحة ما قالت «لم يعثر على أية سجلات» صريح (وقت انتهى / 401 / الجدول ما تفلتر) → ما نقول «ما فيه إجازة»
-        if (!r.error) {                                                                // «ما رُفعت» ما تنقال إلا والحساب على فرع الطلب بعد البحث
-          let s2 = await tell(tab.id, { t: "status", accs: { x: m.acc } });
-          // وهي أخطر رد: المكتوب في الصفحة ممكن قديم (الحساب تغيّر من جهاز ثاني بنفس مستخدم صحة والصفحة ما درت) → نحدّثها ونقرا الفرع من صحة نفسها قبل ما نقولها
-          if (!(r.rows || []).length) {
-            await wipe();
-            const st = await Promise.race([refresh(tab.id, { x: m.acc }), stop]);
-            if (!st) r = { error: "unsure" }; else if (st.error) r = { error: st.error }; else if (!st.login) r = { error: "login" };
-            s2 = st && !st.error ? st : null;
-          }
-          if (!r.error && s2?.on !== "x") r = { error: "account-changed" };
-        }
-        if (r.error && /^(timeout|nofield|nav|unsure)/.test(r.error)) {
-          if ((await tell(tab.id, { t: "status", accs: {} }))?.captcha || await captchaIn(tab.id, at)) r = { error: "captcha" };   // ما نحاول نتجاوزها — نبلّغ بس
-          else {                                                                     // البحث ما مشى: نحدّث الصفحة ونعرف السبب الحقيقي (الجلسة طاحت؟ الحساب تبدّل من مكان ثاني؟)
-            await wipe();
-            const st = await Promise.race([refresh(tab.id, { x: m.acc }), stop]);
-            if (st?.error) r = { error: st.error }; else if (st && !st.login) r = { error: "login" }; else if (st && st.on !== "x") r = { error: "account-changed" };
-          }
-        }
-      }
+    const stop = new Promise(r2 => { stopNow = (w, y) => { if (y) why = y; r2({ error: w || "stopped" }); }; });
+    if (mode === "fg") { prev = await show(tab); if (!prev?.ok) { r = { error: "busy" }; why = "hidden"; } }
+    if (!r) ({ r, swd } = await attempt(m, tab, stop, false));
+    if (mode === "bg" && !r.error) await bgNote(true);
+    else if (mode === "bg" && UI_ERR.test(r.error) && !(await visOf(tab.id))) {    // ما مشت والتبويب مخفي
+      bgErr = String(r.error).split(" ")[0];
+      const sure = UI_SURE.test(bgErr), pc = await pcState();
+      // الجهاز عليه شغل → ما نسحب الشاشة. عطل القوايم نحسبه على الخلفية ونقول «الجهاز عليه شغل»؛ غيره (نتيجة مو واضحة…) يرجع بسببه مثل ما هو
+      if (pc !== "idle") { if (sure) { await bgNote(false); r = { error: "busy" }; why = pc === "locked" ? "locked" : "pc"; } }
+      else if (now() - t0 < 60e3 && (await idleNow()).useAt === i.useAt) {         // الجهاز متروك → نعيدها قدام الشاشة
+        mode = "fg"; prev = await show(tab);
+        if (!prev?.ok) { if (sure) { await bgNote(false); r = { error: "busy" }; why = "hidden"; } }
+        else { const a2 = await attempt(m, tab, stop, true); if (sure || !a2.r.error) await bgNote(false); r = a2.r; swd = swd || a2.swd; }   // مشت قدام وما مشت بالخلفية → الخلفية هي السبب
+      } else if (sure) await bgNote(false);
     }
   } finally {
     stopNow = null; working = false;
     await busy(false).catch(() => {}); await wipe();                              // الهوية والنتيجة والملف يطلعون من الذاكرة
+    await unshow(prev, tab).catch(() => {});                                      // صحتي كانت قدام بسببنا → نرجّع تبويب الموظف
     setTimeout(() => { if (!working) wipe(); }, 4000);                            // وكتابة متأخرة من الصفحة (لو صارت) تنمسح بعد
   }
   probed = { tab: tab.id, at: now() };
   LS.set({ sabaChkLast: { at: now(), what: r.error ? "fail" : "done" } });
   if (swd) for (const t of await sehaTabs()) if (t.id !== tab.id && !t.discarded) chrome.tabs.reload(t.id).catch(() => {});   // تبديل الحساب يعطّل تبويبات صحة الثانية → نحدّثها (كلها متروكة)
-  if (r.error) return res({ error: String(r.error) });
+  const how = { mode, ...(bgErr ? { bgErr } : {}) };                              // للمتابعة: وين اشتغل، وليش الخلفية ما مشت (لو ما مشت)
+  if (r.error) return res({ error: String(r.error), ...(why ? { why } : {}), ...how });
   res({ headers: (r.headers || []).map(String).slice(0, 20), rows: (r.rows || []).slice(0, 10).map(cl => (cl || []).map(v => String(v).slice(0, 200)).slice(0, 20)),
     details: (r.details || []).slice(0, 3).map(d => ({ text: String(d?.text || "").slice(0, 3500), how: String(d?.how || d?.err || "") })), ...(Number.isInteger(r.pslRow) ? { pslRow: r.pslRow } : {}),
-    sw: swd, ...(m.pdf ? { pdf: r.pdf || null, pdfErr: r.pdfErr || "", pdfSt: r.pdfSt || "" } : {}) });
+    sw: swd, ...how, ...(m.pdf ? { pdf: r.pdf || null, pdfErr: r.pdfErr || "", pdfSt: r.pdfSt || "" } : {}) });
 }
 
 /* ---------- رسائل الصفحات ---------- */
@@ -226,8 +301,14 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 });
 // الموظف رجع لصحتي بعد استعلام قريب → نقول للبوت إن الاستعلام ما عاد يصلح (مرة وحدة)
 // وهو لو رجع وقت الفحص نفسه → نوقف فوراً ونترك له الصفحة (الرد للبوت «busy» فيروح لجهاز ثاني)
+const halt = y => { ST.set({ sabaChkStop: { at: now() }, sabaSearch: null, sabaSearchGo: null }); stopNow?.("busy", y); };
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area !== "local" || !ch.sabaChkUseAt) return;
-  if (working && stopNow) { ST.set({ sabaChkStop: { at: now() }, sabaSearch: null, sabaSearchGo: null }); stopNow("busy"); return; }
+  if (area !== "local") return;
+  if (ch.sabaChkPc?.newValue === "active" && fg && working && stopNow) return halt("pc");   // (مسار الاختبار الآلي لـ«الموظف رجع للجهاز»)
+  if (!ch.sabaChkUseAt) return;
+  if (working && stopNow) return halt();
   if (probed && !working) { probed = null; lsend({ t: "use" }); }
 });
+// صحتي قدام الشاشة بسببنا والموظف رجع للجهاز (حرّك الماوس/كتب) أو راح لتبويب ثاني بنفسه → نوقف ونترك له الشاشة
+try { chrome.idle.setDetectionInterval(15); chrome.idle.onStateChanged.addListener(st => { if (st === "active" && fg && working && stopNow) halt("pc"); }); } catch { /* */ }
+chrome.tabs.onActivated.addListener(a => { if (fg && working && stopNow && a.windowId === fg.win && a.tabId !== fg.tab) halt("pc"); });

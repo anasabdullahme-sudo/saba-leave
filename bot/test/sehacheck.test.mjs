@@ -335,6 +335,84 @@ fresh();
   ok("التجربة لو طوّلت توقف وتقول", t.cut === true && t.steps.length <= 1 && /وقفت قبل ما تكمل/.test(trialText(t)), [t.cut, t.steps.length]);
   _cfg(FAST);
 }
+/* ---- 19) (من التجربة على صحة الحقيقية) نفس الجهاز لقى على فرع ثم بدّل لغيره → ما ننخدع بـ«آخر جهاز لقى» ---- */
+fresh();
+{
+  let on = "bawadi";
+  const a = await paired("الاستقبال 1", { probe: () => READY(on, 900), job: m => {
+    if (m.noSwitch && m.accKey !== on) return { error: "not-on" };
+    const sw = m.accKey !== on; on = m.accKey;
+    return { ...(m.accKey === "bawadi" ? ROW(ID) : EMPTY), sw };
+  } });
+  let x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("لقاها في البوادي", x.status === "done" && x.result.hits.length === 1);
+  x = await checkJob({ idNumber: ID, accounts: ["tala"] });
+  ok("بعدها تالة: نفس الجهاز بدّل (فاضية)", x.status === "done" && x.result.hits.length === 0 && on === "tala", [x.status, on]);
+  const n0 = a.jobs.length;
+  x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("بعدها البوادي من جديد: يبدّل ويلقاها — ما يرسل له «بدون تبديل» على فرع طلع منه", x.status === "done" && x.result.hits.length === 1 && a.jobs.length === n0 + 1 && a.jobs.at(-1).noSwitch === false, [x.status, x.whyText, a.jobs.slice(n0).map(j => j.accKey + ":" + j.noSwitch)]);
+  // الموظف بدّل الحساب بنفسه وما وصلنا «use» (نادر): الطلب المباشر يرجع «مو على الفرع» → الجهاز ما يطلع من الطلب، يتحدّث ويبدّل
+  on = "tala"; const n1 = a.jobs.length, p1 = a.probes;
+  x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("الطلب المباشر طلع «مو على الفرع» → يتحدّث ويبدّل ويخدم (ما ينحسب عطل)", x.status === "done" && x.result.hits.length === 1 && a.jobs.length === n1 + 2 && a.probes === p1 + 1, [x.status, x.whyText, a.jobs.slice(n1).map(j => j.accKey + ":" + j.noSwitch), a.probes - p1]);
+}
+/* ---- 20) (3.9.1) الأداة 1.1.0: «busy» بسببها (الجهاز عليه شغل / مقفول) + وين اشتغل (خلفية / قدام الشاشة) ---- */
+fresh();
+{
+  await paired("الاستقبال 1", { probe: () => ({ state: "busy", why: "pc", idle: 700 }) });
+  const b = await paired("الاستقبال 2", { probe: () => ({ state: "busy", why: "locked", idle: 900 }) });
+  let x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("كل الأجهزة عليها شغل أو مقفولة → رد واحد واضح (مو «تستخدم صحتي»)", x.offline && /عليها شغل الحين أو مقفولة/.test(x.whyText) && !/6 دقايق/.test(x.whyText), x.whyText);
+  b.beh.probe = () => ({ state: "busy", idle: 20 });
+  x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("واحد عليه شغل وواحد صحتي نفسها مستخدمة → سبب كل جهاز لحاله", x.offline && /الاستقبال 1: الجهاز عليه شغل الحين/.test(x.whyText) && /الاستقبال 2: صحتي مستخدمة فيه الحين/.test(x.whyText), x.whyText);
+  const t = await checkTrial({});
+  const txt = trialText(t, "devs");
+  ok("«جرب صحة»: الجهاز اللي عليه شغل ينكتب بسببه (بدون «آخر استخدام»)", /الاستقبال 1: الجهاز عليه شغل \(ما أسحب الشاشة\)$/m.test(txt) && /الاستقبال 2: مستخدم \(ما ينلمس\) · آخر استخدام قبل 20 ث/.test(txt), txt);
+}
+fresh();
+{
+  // جهاز أ: الخلفية ما مشت معه وعليه شغل → busy/pc (ومعه سبب الخلفية). جهاز ب: اشتغل قدام الشاشة
+  const a = await paired("الاستقبال 1", { probe: () => ({ ...READY("bawadi", 900), vis: 0, pc: "active", bg: 1, raf: 1, ngv: "17.3.1" }), job: () => ({ error: "busy", why: "pc", mode: "bg", bgErr: "nav" }) });
+  const b = await paired("الاستقبال 2", { probe: () => ({ ...READY("tala", 500), vis: 0, pc: "idle", bg: 0, raf: 1, ngv: "17.3.1" }), job: m => ({ ...ROW(ID), sw: m.accKey !== "tala", mode: "fg", bgErr: "nolist" }) });
+  let x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  const tr = _trace().at(-1);
+  ok("أ ردّ «الجهاز عليه شغل» → ب بدّل وخدم", x.status === "done" && x.via === "الاستقبال 2" && a.jobs.length === 1 && b.jobs.length === 1 && b.jobs[0].noSwitch === false, [x.status, x.whyText]);
+  ok("سجل المتابعة يكتب وين اشتغل كل جهاز وليش الخلفية ما مشت", tr.tries.length === 2 && tr.tries[0].r === "busy" && tr.tries[0].why === "pc" && tr.tries[0].bg === "nav" && tr.tries[0].m === "bg" && tr.tries[1].m === "fg" && tr.tries[1].bg === "nolist" && tr.tries[1].did === 1, tr.tries);
+  ok("وحالة الشاشة عند كل جهاز (ظاهر/الجهاز متروك/الخلفية/المساعد/إصدار الصفحة)", tr.probes.length === 2 && tr.probes.every(p => p.vis === 0 && p.raf === 1 && p.ngv === "17.3.1") && tr.probes.some(p => p.pc === "active" && p.bg === 1) && tr.probes.some(p => p.pc === "idle" && p.bg === 0), tr.probes);
+  // أ لحاله: الرد لأنس «الجهاز عليه شغل الحين»
+  b.ws.terminate(); await wait(60);
+  x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("جهاز واحد: الخلفية ما مشت معه وعليه شغل → يقول الاثنين (مو «كل الأجهزة عليها شغل» بس)", x.offline && /الاستقبال 1: ما مشت بالخلفية \(ما لقى صفحة الإجازات\) والجهاز عليه شغل/.test(x.whyText), x.whyText);
+  a.beh.job = () => ({ error: "busy", why: "pc", mode: "fg" });
+  x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  ok("الموظف رجع للجهاز وقت الفحص (بدون محاولة خلفية) → «كل الأجهزة عليها شغل الحين»", x.offline && /كل الأجهزة عليها شغل الحين/.test(x.whyText), x.whyText);
+  a.beh.job = () => ({ error: "busy", why: "hidden", mode: "fg" });
+  x = await checkJob({ idNumber: ID, accounts: ["tala"] });
+  ok("صحتي ما ظهرت على الشاشة → ينكتب السبب", x.offline && /الاستقبال 1: صحتي ما ظهرت على الشاشة/.test(x.whyText), x.whyText);
+  // الطريق المباشر (آخر جهاز لقى على نفس الفرع قبل شوي) يحمل نفس التفاصيل
+  a.beh.job = m => ({ ...ROW(ID), sw: false, mode: "bg" });
+  x = await checkJob({ idNumber: ID, accounts: ["tala"] });
+  a.beh.job = () => ({ error: "busy", why: "pc", mode: "bg", bgErr: "nolist" });
+  x = await checkJob({ idNumber: ID, accounts: ["tala"] });
+  ok("الطريق المباشر: «busy» يطلع بسببه (مو «الموظف رجع لصحتي»)", x.offline && _trace().at(-1).tries[0].direct === 1 && /الاستقبال 1: ما مشت بالخلفية \(قائمة الحسابات ما انفتحت\) والجهاز عليه شغل/.test(x.whyText), [x.whyText, _trace().at(-1).tries]);
+  // التجربة: نص الخطوة فيه «قدام الشاشة / بالخلفية»
+  a.beh.job = m => ({ ...(m.accKey === "bawadi" ? ROW(ID) : EMPTY), sw: false, mode: m.accKey === "bawadi" ? "bg" : "fg" });
+  a.beh.probe = () => ({ ...READY("bawadi", 900), vis: 0, pc: "idle", bg: 1, raf: 1, ngv: "17.3.1" });
+  const t = await checkTrial({ idNumber: ID });
+  const txt = trialText(t);
+  ok("نص «جرب صحة» يكتب لكل طلب: بالخلفية ولا قدام الشاشة", /1\) البوادي: ✅[^\n]*· بالخلفية ·/.test(txt) && /2\) تالة: ▫️[^\n]*· قدام الشاشة ·/.test(txt), txt);
+  const h = checkHealth(), dump = JSON.stringify(h);
+  const undef = o => o === undefined || (o !== null && typeof o === "object" && Object.values(o).some(undef));
+  ok("وملخص المتابعة فيه m و pc و ngv — بدون أسماء ولا هوية ولا قيم فاضية", h.trial.steps[0].m === "bg" && h.trial.devs[0].pc === "idle" && h.trial.devs[0].ngv === "17.3.1" && !undef(h) && ![ID, "الاستقبال", "مراجع"].some(v => dump.includes(v)), dump.slice(0, 500));
+  // جهاز يرسل أكواد غريبة/طويلة → تتنظّف قبل ما تدخل السجل العام
+  a.beh.probe = () => ({ ...READY("bawadi", 1000000001), vis: 1, pc: "idle<script>", bg: 1, raf: 1, ngv: "1000000001" });
+  a.beh.job = () => ({ ...ROW(ID), sw: false, mode: "bg مراجع", bgErr: "x".repeat(60) });
+  await checkTrial({});
+  x = await checkJob({ idNumber: ID, accounts: ["bawadi"] });
+  const d2 = JSON.stringify(checkHealth());
+  ok("أكواد الجهاز تتنظّف (حروف لاتينية قصيرة بس) قبل السجل العام", x.status === "done" && !/مراجع|script>|1000000001|x{11}/.test(d2), d2.slice(0, 600));
+}
 _reset(); server.close(); fs.rmSync(dir, { recursive: true, force: true });
 console.log(`\n${pass}/${pass + fail} ${fail ? "❌" : "✅"}`);
 process.exit(fail ? 1 : 0);
