@@ -270,7 +270,6 @@ export function toEvents(raw, { text, quoted = "", by = "", state, W }) {
   const dbt = (why, hard = true, ask = false, lean = false) => { doubts.push({ why, hard, ask, lean }); };   // lean = فاتها كلام مكتوب: لو القراءة الثانية ما فاتها، ناخذ الثانية
   const qIds = quoted ? mentioned(quoted, W.docs).map(d => d.id) : [];
   const list = tidy(Array.from(raw?.events || []).filter(e => e && KINDS.includes(e.kind)), { text, quoted, iso, W });
-  if (raw?.unsure && list.length) dbt(raw.question || "الرسالة تحتمل أكثر من معنى", false);
   const find = (e, pre = "", x = {}) => {
     const who = String(e[pre + "who"] || "").trim(), spec = String(e[pre + "spec"] || "").trim();
     if (who && !written(who, src)) return { ok: false, ids: [], how: "invented", why: `«${who}» مو مكتوب في الرسالة` };
@@ -278,7 +277,7 @@ export function toEvents(raw, { text, quoted = "", by = "", state, W }) {
   };
   const day = e => { const d = nearYear(e.day, iso); return d && d !== iso ? d : ""; };
   // إجازات نفس الرسالة (البديل يحتاجها)
-  const vacIn = [], absIn = [];
+  const vacIn = [], absIn = [], named = [];
   const order = [...list].sort((a, b) => (a.kind === "cover") - (b.kind === "cover"));
   for (const e of order) {
     const start = nearYear(e.start, iso);
@@ -293,6 +292,7 @@ export function toEvents(raw, { text, quoted = "", by = "", state, W }) {
       const gone = vacIn.filter(v => r.ids.includes(v.id));                          // الغايب انذكر في نفس الرسالة بإجازته
       abs = r.ok && r.d ? r.d : gone.length === 1 ? W.byId(gone[0].id) : !r.ids.length && vacIn.length === 1 && !String(e.for_who || "").trim() ? W.byId(vacIn[0].id) : null;
       if (!abs) { const away = r.ids.map(W.byId).filter(d => W.env.onVac(d, iso)); if (away.length === 1) abs = away[0]; }
+      if (abs) named.push([String(e.for_who || ""), abs.id]);
       if (!abs) { asks.push({ why: r.why || "ما عرفت مين الطبيب الغايب", ids: r.ids, raw: e, role: "for" }); dbt(r.why || "الغايب مو واضح", true, true); continue; }
       const off = absIn.filter(x => x.id === abs.id).map(x => x.day).sort();          // «ما بتيجي اليوم وريم مكانها» → نفس الأيام بس
       absVac = vacIn.find(v => v.id === abs.id) || (off.length ? { id: abs.id, start: off[0], end: off[off.length - 1], days: true } : null) || (() => { const v = W.vacs(abs).filter(v => (!v.end || v.end >= iso)).sort((a, b) => a.start.localeCompare(b.start))[0]; return v ? { id: abs.id, start: v.start, end: v.end || "" } : null; })();
@@ -302,6 +302,7 @@ export function toEvents(raw, { text, quoted = "", by = "", state, W }) {
       if (r.how === "empty" && !e.spec) { dbt("ما انكتب اسم الطبيب", true, true); asks.push({ why: "ما انكتب اسم الطبيب", ids: [], raw: e }); continue; }
       dbt(r.why, r.how !== "many", true); asks.push({ why: r.why, how: r.how, ids: r.ids, raw: e, abs, absVac }); continue;
     }
+    if (r.d) named.push([String(e.who || ""), r.d.id]);
     if (r.how === "typo" || r.how === "common") dbt(`الاسم «${e.who}» قريب من د. ${sn(r.d)}`, false);
     for (const id of r.ids) {
       const d = W.byId(id), x = build(e, d, { D, start, abs, absVac, iso, m, W, both, dbt });
@@ -333,7 +334,22 @@ export function toEvents(raw, { text, quoted = "", by = "", state, W }) {
   // الذكاء نسى البديل؟ كلمة بديل في الرسالة وما طلع حدث بديل
   if (COVERW.test(N(text)) && !QWORD.test(N(text)) && !/[؟?]/.test(text) && list.length && !list.some(e => e.kind === "cover") && mentioned(text, W.docs).length >= 2) dbt("فيه كلمة «بديل» وما انفهم مين البديل", false, false, true);
   if (list.length && !/[؟?]/.test(text) && !QWORD.test(N(text)) && /(^|\s)و?ب?(ال)?(اجازه|اجازته|اجازتها|مجاز|مجازه)\s+(\S+\s+)?(من|اعتبارا|ابتداء|لين|الين|الى|الي|لغايه|ولغايه)\s/.test(N(text)) && !list.some(e => ["vacation", "not_on_vacation"].includes(e.kind))) dbt("فيه كلام عن مدة إجازة وما انحسبت", false, false, 2);   // 2 = لو الاثنين فاتهم → سؤال
-  return { evs, asks, doubts };
+  // (3.8.6) تردد الذكاء في الاسم بس («تقصد أحمد الزهراني ولا أحمد القرني؟») والكود حدده من التخصص أو المتواجد → مو شك. قاعدة أنس: يسأل بس لو الاثنين متواجدين
+  const unsure = !!raw?.unsure && list.length > 0 && !(!asks.length && nameOnly(raw.question, text, named, W));
+  if (unsure) doubts.unshift({ why: raw.question || "الرسالة تحتمل أكثر من معنى", hard: false, ask: false, lean: false });
+  return { evs, asks, doubts, unsure };
+}
+const MEANW = /(^|\s)[ولب]?(ال)?(وقف|وقفو|يوقف|توقف|فاضي|فاضيه|زحمه|انتظار|مواعيد|موعد|موجود|موجوده|متواجد|متواجده|غايب|غايبه|غياب|اجازه|اجازته|اجازتها|مجاز|بديل|بديله|بديلها|بدل|مكان|مكانه|مكانها|يغطي|تغطي|دوام|دوامه|دوامها|شفت|يطلع|تطلع|يمشي|تمشي|متاخر|متاخره|يباشر|تباشر|يرجع|ترجع|راجع|يستقبل|تستقبل|ثابت|موقت|فرع|غرفه|تحويله|كشفيه|اليوم|بكره|بكرا|غدا|امس|الاسبوع|شهر|الساعه|متي|كم|وقت|لين|يوم|صباح|مساء)(\s|$)/;
+/**
+ * سؤال الذكاء عن «أي طبيب من اللي بنفس الاسم» بس، والطبيب اللي حدده الكود واحد منهم؟
+ * «هند ولا ريم؟» (اسمين مختلفين)، أو «وقف ولا مواعيد؟» (معنى مو مكتوب في الرسالة) = تردد حقيقي ويبقى.
+ */
+function nameOnly(question, text, named, W) {
+  const q = N(question).replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim(); if (!q || !named.length) return false;
+  const inText = new Set(N(text).split(/\s+/)); if (/\d/.test(q) || MEANW.test(q.split(" ").filter(w => !inText.has(w)).join(" "))) return false;
+  const M = mentioned(question, W.docs), fits = (who, d) => { const r = resolve({ who, spec: "", kind: "stop" }, [d], W.env); return r.ok && r.d?.id === d.id; };
+  if (M.length >= 2) return named.some(([who, id]) => who.trim() && M.some(d => d.id === id) && M.every(d => fits(who, d)));
+  return named.length === 1 && /(^|\s)(تقصد|تقصدون|المقصود|مين|منو|اي|ايهم|اي واحد)(\s|$)/.test(q);
 }
 
 /** (3.8.4) حدث المُغطّى في يوم on: «غير متواجد»، أو باقي دوامه، أو null (إجازة/غايب من قبل، ما يداوم، أو مو واضح) */
@@ -489,7 +505,7 @@ export async function understand({ text, quoted = "", by = "", state, rules = []
   // فيه شك → الموديل الأقوى يقراها من جديد (ما يشوف القراءة الأولى)
   const r2 = ann(await Promise.resolve(read(sys, usr, true)).catch(() => null)), hard1 = a.doubts.some(d => d.hard) || a.asks.length > 0, lean1 = a.doubts.some(d => d.lean);
   if (!r2 || !Array.isArray(r2.events)) {                                          // ما رد: الأكيد ينحفظ، والمشكوك فيه ينسأل
-    if (!hard1 && !lean1 && !r1.unsure) return finish(a.evs, [], { second: "none" });
+    if (!hard1 && !lean1 && !a.unsure) return finish(a.evs, [], { second: "none" });
     const own = a.doubts.find(d => d.hard && !d.ask);                              // شك على الأحداث نفسها (مو على اسم) → ما ينحفظ منها شي
     if (a.asks.length && !own) return finish(a.evs, askOf(a.asks, arg, W), { second: "none" });
     return done([], a.evs.length ? [{ why: (a.doubts.find(d => d.hard) || a.doubts.find(d => d.lean) || a.doubts[0]).why, opts: [{ label: describe(a.evs, W).join(" ؛ "), evs: a.evs }] }] : [{ why: a.doubts.find(d => d.hard)?.why || "ما فهمتها", opts: [] }], { second: "none" });
@@ -500,15 +516,15 @@ export async function understand({ text, quoted = "", by = "", state, rules = []
   if (same && !a.asks.length && !b.asks.length) {                                   // نفس الفهم
     const noEnd = a.evs.filter(e => e.__noEnd);                                     // بديل بدون إجازة ولا يوم: لين متى؟
     if (noEnd.length) return finish(a.evs.filter(e => !e.__noEnd), noEnd.map(e => endAsk(e, W, state)), { second: "same" });
-    const soft = r1.unsure && r2.unsure ? { why: r2.question || r1.question || "الرسالة تحتمل أكثر من معنى" } : null, bad = a.doubts.find(d => d.hard || d.lean === 2) || soft, bad2 = b.doubts.find(d => d.hard || d.lean === 2) || soft;
+    const soft = a.unsure && b.unsure ? { why: r2.question || r1.question || "الرسالة تحتمل أكثر من معنى" } : null, bad = a.doubts.find(d => d.hard || d.lean === 2) || soft, bad2 = b.doubts.find(d => d.hard || d.lean === 2) || soft;
     if (bad && bad2 && a.evs.length) return done([], [{ why: bad.why, opts: [{ label: describe(a.evs, W).join(" ؛ "), evs: a.evs }] }], { second: "same" });   // الاثنين عليهم نفس الشك
     return finish(a.evs, [], { second: "same" });
   }
   if (hard1 && !hard2) return finish(b.evs, [], { second: "fixed" });              // الأولى فيها خلل واضح والثانية سليمة
-  if (!hard1 && hard2 && !r2.unsure) return finish(a.evs, [], { second: "kept" });
+  if (!hard1 && hard2 && !b.unsure) return finish(a.evs, [], { second: "kept" });
   const lean2 = b.doubts.some(d => d.lean);
-  if (lean1 && !lean2 && !hard1 && !hard2 && !r2.unsure) return finish(b.evs, [], { second: "fixed" });   // الأولى فاتها كلام مكتوب
-  if (lean2 && !lean1 && !hard1 && !hard2 && !r1.unsure) return finish(a.evs, [], { second: "kept" });
+  if (lean1 && !lean2 && !hard1 && !hard2 && !b.unsure) return finish(b.evs, [], { second: "fixed" });   // الأولى فاتها كلام مكتوب
+  if (lean2 && !lean1 && !hard1 && !hard2 && !a.unsure) return finish(a.evs, [], { second: "kept" });
   // اللي اتفقوا عليه ينحفظ، واللي اختلفوا فيه ينسأل
   const agreed = [...S1].filter(([k]) => S2.has(k)).map(([, e]) => e), d1 = [...S1].filter(([k]) => !S2.has(k)).map(([, e]) => e), d2 = [...S2].filter(([k]) => !S1.has(k)).map(([, e]) => e);
   const asks = b.asks.length ? askOf(b.asks, arg, W) : a.asks.length && !d2.length ? askOf(a.asks, arg, W) : [];
