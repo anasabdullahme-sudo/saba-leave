@@ -95,11 +95,12 @@ export function onPlan(prev, cur) {
   try {
     const today = rNow().iso, P = new Map((prev.items || []).map(i => [i.id, i])), N = new Map((cur.items || []).map(i => [i.id, i]));
     const docs = new Map(C.docs().map(d => [d.id, d]));
-    for (const [k, i] of N) if (!P.has(k)) add({ id: i.doctorId, name: C.shortName(docs.get(i.doctorId)?.name || i.doctorId), what: `انحفظ ليوم ${WD[new Date(i.date + "T12:00:00Z").getUTCDay()]} ${dmy(i.date)}: ${planWhat(i)}`, by: i.by || "" });
-    for (const [k, i] of P) if (!N.has(k) && i.date > today) add({ id: i.doctorId, name: C.shortName(docs.get(i.doctorId)?.name || i.doctorId), what: `انلغى المحفوظ ليوم ${dmy(i.date)}: ${planWhat(i)}`, by: "" });
+    for (const [k, i] of N) if (!P.has(k)) add({ id: i.doctorId, name: C.shortName(docs.get(i.doctorId)?.name || i.doc?.name || i.doctorId), what: `انحفظ ليوم ${WD[new Date(i.date + "T12:00:00Z").getUTCDay()]} ${dmy(i.date)}: ${planWhat(i)}`, by: i.by || "" });
+    for (const [k, i] of P) if (!N.has(k) && i.date > today) add({ id: i.doctorId, name: C.shortName(docs.get(i.doctorId)?.name || i.doc?.name || i.doctorId), what: `انلغى المحفوظ ليوم ${dmy(i.date)}: ${planWhat(i)}`, by: "" });
   } catch (e) { C.log.warn?.({ err: String(e?.message || e) }, "سجل التغييرات: الخطط"); }
 }
 export function planWhat(i) {
+  if (i.kind === "add_doctor") return `طبيب جديد ينزل في الجدول — ${i.doc?.dept || "—"} ${shTxt(i.doc?.shifts)}`;   // (3.8.4)
   if (i.kind === "set_schedule" && i.sch) return `${i.sch.tmp ? "دوام مؤقت" : "دوام ثابت"} ${i.sch.days?.length ? daysTxt(i.sch.days) + " " : ""}${shTxt(i.sch.shifts)}${i.sch.tmp?.until ? " لين " + dmy(i.sch.tmp.until) : i.sch.tmp?.back ? " (بديل، لين يرجع الطبيب الغايب)" : ""}`;
   const a = i.at_min ?? null, u = i.until_min ?? null;
   return `${PLAN_AR[i.kind] || i.kind}${a != null ? " من " + hh(a) : i.at_time ? " من " + i.at_time : ""}${u != null ? " لين " + hh(u) : i.until_time ? " لين " + i.until_time : ""}`;

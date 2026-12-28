@@ -187,3 +187,21 @@ export function fitPair(sh, at, until, text, o) {
   const a = at % 720, b = until % 720, L = hourRanges(text).filter(r => r.a === a && r.b === b), M = hourMarks(text), one = m => { const l = M.filter(x => x.m === m); return l.length && l.every(x => x.ap && x.ap === l[0].ap) ? l[0].ap : ""; };
   return fitHours(sh, L[0] || { a, b, pa: at >= 780 && !M.some(x => x.m === a) ? "pm" : one(a), pb: until >= 780 && !M.some(x => x.m === b) ? "pm" : one(b) }, o);
 }
+
+/* ---------- (3.8.4) اللي له بديل = غير متواجد ----------
+   «ريم بدل هند اليوم بس»: ريم تاخذ شفت هند، وهند لازم تنحط «غير متواجد» — كانت تبقى متواجدة والاثنين ظاهرين بنفس الشفت.
+   shifts = دوام المُغطّى ذاك اليوم · cover = اللي ياخذه البديل. يرجّع "all" (كل دوامه) أو { s, e } (الباقي له من دوامه) أو null (مو واضح — ما نغيّر عليه شي) */
+export function coverRest(shifts, cover) {
+  const nz = l => (l || []).filter(x => x && x.s != null && x.e != null).map(x => { const s = ((x.s % 1440) + 1440) % 1440, e = ((x.e % 1440) + 1440) % 1440; return { s, e: e > s ? e : e + 1440 }; });
+  const S = nz(shifts), C = nz(cover); if (!S.length || !C.length) return null;
+  let rest = [], cut = false;
+  for (const x of S) {
+    let L = [x];
+    for (const c of C) L = L.flatMap(y => { if (c.e <= y.s || c.s >= y.e) return [y]; cut = true; return [{ s: y.s, e: c.s }, { s: c.e, e: y.e }].filter(z => z.e - z.s >= 30); });
+    if (L.length > 1) return null;                                                 // نص الشفت من الوسط
+    rest.push(...L);
+  }
+  return !cut ? null : !rest.length ? "all" : rest.length === 1 ? rest[0] : null;
+}
+/** كلام فعلي عن بديل (مو سؤال ولا نفي ولا شي راح) — ليوم أو لمدة */
+export const coverSaid = text => { const t = n(text).replace(/[،,.:؛]/g, " "); return coverWord(text) && !ASK_RE.test(n(text)) && !COVER_NOT.test(t); };

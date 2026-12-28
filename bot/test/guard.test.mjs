@@ -9,7 +9,8 @@ process.env.REVIEW = "on";                                                    //
 process.env.UNDERSTAND = "old";                                               // هذا اختبار الطريقة الحالية — القارئ الجديد له test/group.new.test.mjs
 delete process.env.ANTHROPIC_API_KEY; delete process.env.GEMINI_API_KEY;
 
-const { fakeDb, fakeSock, quietLog, tick } = await import("./fake.mjs");
+const { fakeDb, fakeSock, quietLog, tick, fixClock } = await import("./fake.mjs");
+fixClock(new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10) + "T18:00:00+03:00");   // (3.8.4) الساعة 6 المغرب دايماً: بين 11 و4 العصر وحدة بس من الـ«رشا» متواجدة، والبوت (صح) يختارها، فكان الاختبار يفشل حسب وقت تشغيله
 const { _setAiMock, _setStrongMock } = await import("../ai.js");
 const { initPolls, firePoll } = await import("../polls.js");
 const G = await import("../group.js");

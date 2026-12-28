@@ -7,7 +7,8 @@
 // ما يحفظ شي بنفسه: يرجّع أحداث جاهزة، والحفظ والتأكد في group.js.
 import { resolve, written, mentioned, N } from "./who.js";
 import { altsOf, shiftsFor, weekSch, sameShifts } from "./week.js";
-import { hourMarks, markClash } from "./rules.js";
+import { hourMarks, markClash, coverRest } from "./rules.js";
+import { announce, nameLike } from "./newdoc.js";
 
 const DAYN = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const DAYK = ["احد", "اثنين", "ثلاثا", "اربعا", "خميس", "جمعه", "سبت"];
@@ -174,6 +175,12 @@ function coverPart(text, sub, range = false) {
   t = t.slice(!c ? si : si >= 0 && si < c.index ? si : c.index); const cut = t.slice(1).search(/\s\S*(اجازه|مجاز|مجازه)\s/); if (cut > 0) t = t.slice(0, cut + 1);
   return range ? t : t.replace(/\s(ابتداء|اعتبارا|بدايه)?\s*من\s+(يوم\s+)?(بعد\s+)?\S+(\s+\S+){0,2}?\s+و?(لين|الين|الى|الي|لغايه|حتي|لحد)\s+(يوم\s+)?\S+/g, " ").replace(/\sمن\s+(يوم\s+)?(بعد\s+)?\S+/g, " ").replace(/\s(لين|الين|الى|الي|لغايه|حتي|لحد)\s+(يوم\s+)?\S+/g, " ");
 }
+/** «لين الخميس» → أول خميس بعد from. معه تاريخ أو «القادم/الجاي» → "" (نتركها للقراءة) */
+const UNTILW = new RegExp(`(?:^|\\s)و?(?:لين|الين|الى|الي|لغايه|حتي|لحد)\\s+(?:يوم\\s+)?(?:ال)?(${DAYK.join("|")})\\S?(?=\\s|$)(?:\\s+(\\S+))?`);
+function untilDay(t, from) {
+  const m = UNTILW.exec(t); if (!m || /^(ال)?(قادم|قادمه|جاي|جايه|مقبل|مقبله|ثاني|تاني|بعد|اللي|الي)|\d/.test(m[2] || "")) return "";
+  for (let k = 1; k <= 7; k++) { const x = plus(from, k); if (DAYK[wdOf(x)] === m[1]) return x; } return "";
+}
 const noDates = t => String(t).replace(/\d{1,2}\s*[/.]\s*\d{1,2}(\s*[/.]\s*\d{2,4})?/g, " ");
 /**
  * نفس المعنى ينكتب بأكثر من شكل («إجازة + راجع السبت» = «إجازة لين الجمعة»…). هنا يصير شكل واحد قبل الفحص والمقارنة،
@@ -197,6 +204,8 @@ export function tidy(list, { text, quoted = "", iso, W }) {
   }
   // «يستقبل انتظار لين 6 وبعدها مواعيد»: حدث «يستقبل» الزايد
   L = L.filter(e => !(["free", "resume", "present"].includes(e.kind) && /انتظار|يستقبل|تستقبل/.test(t) && L.some(x => x.kind === "appointments_only" && x.at && mate(x, e) && (e.until === x.at || (e.kind !== "present" && !/فاضي|حول|دخل|رجع/.test(t))))));
+  // (3.8.4) «لين الخميس» بدون تاريخ ولا «القادم/الجاي» = أقرب خميس بعد البداية (قراءة كانت تحسبه الأسبوع اللي بعده)
+  for (const e of L) if (["vacation", "absent", "hours", "cover"].includes(e.kind) && isISO(e.end)) { const x = untilDay(mine(e).join(" "), nearYear(e.start, iso) || nearYear(e.day, iso) || iso), en = nearYear(e.end, iso); if (x && x !== en && wdOf(x) === wdOf(en)) e.end = x; }
   // إجازة + يوم المباشرة = إجازة لين اليوم اللي قبله. لو الرسالة فيها أكثر من طبيب ناخذ المباشرة المكتوبة لنفس الطبيب بس
   const vac = L.filter(e => e.kind === "vacation"), subs = L.filter(e => e.kind === "cover").length, solo = vac.length > 0 && L.every(e => e.kind === "cover" || mate(e, vac[0])) && mentioned(text, W.docs).length <= 1 + subs;
   for (const e of vac) {
@@ -276,7 +285,7 @@ export function toEvents(raw, { text, quoted = "", by = "", state, W }) {
     let D = day(e);
     if (D && D < iso) { if (e.kind !== "vacation") { dbt(`اليوم ${dmy(D)} فات`); continue; } }
     if (D && !dateSaid(D, both)) dbt(`تاريخ ${dmy(D)} مو مكتوب`);
-    if (e.kind === "new_doctor") { const nm = String(e.who || "").trim(); if (!nm) continue; const r0 = find(e); if (r0.ok && r0.d) { dbt(`د. ${sn(r0.d)} موجود في الجدول`); } evs.push({ kind: "new_doctor", name: nm, dept: e.spec || "", days: (e.days || []).filter(x => x >= 0 && x <= 6 && x !== 5), from_time: e.at || e.shifts?.[0]?.from || "", to_time: e.until || e.shifts?.[0]?.to || "", start_date: start, room: e.room || "", __new: true }); continue; }
+    if (e.kind === "new_doctor") { const nm = String(e.who || "").trim(); if (!nm) continue; const r0 = find(e); if (r0.ok && r0.d) { dbt(`د. ${sn(r0.d)} موجود في الجدول`); } evs.push({ kind: "new_doctor", doctor_id: "", name: nm, dept: e.spec || "", days: (e.days || []).filter(x => x >= 0 && x <= 6 && x !== 5), from_time: e.at || e.shifts?.[0]?.from || "", to_time: e.until || e.shifts?.[0]?.to || "", start_date: start, room: e.room || "", __new: true }); continue; }
     // البديل: الغايب أول، وبعده البديل (نفس الاسم لأكثر من واحد → نفس قسم الغايب)
     let abs = null, absVac = null;
     if (e.kind === "cover") {
@@ -304,6 +313,16 @@ export function toEvents(raw, { text, quoted = "", by = "", state, W }) {
     }
     if (RISKY.has(e.kind) || (e.kind === "hours" && (start || e.end))) dbt("تغيير كبير — لازم قراءة ثانية", false);
   }
+  // (3.8.4) بديل ليوم واحد: المُغطّى «غير متواجد» ذاك اليوم (أو يبقى له الباقي من دوامه)
+  for (const e of evs.filter(e => e.__cover && !e.__noEnd && (!e.__tmp || e.__tmp.from === e.__tmp.until))) { const x = goneFor(e, e.__tmp ? e.__tmp.from : e.date || iso, { W, iso, evs, vacIn }); if (x) evs.push(x); }
+  // «لا بكره مو اليوم»: غيابه بكرة، واليوم يرجع لدوامه لو كان محطوط عليه غياب
+  if (/(^|\s)و?(مو|موب|مب|مهب|مش|ليس|ليست)\s+اليوم(\s|$)/.test(N(text))) for (const id of [...new Set(evs.filter(e => (e.kind === "absent_today" && e.date > iso) || (e.kind === "vacation" && e.start_date > iso)).map(e => e.doctor_id))]) {
+    for (let i = evs.length - 1; i >= 0; i--) if (evs[i].doctor_id === id && !evs[i].date && ["present", "resume", "free", "absent_today"].includes(evs[i].kind) && !evs[i].__unvac && evs[i].until_min == null) evs.splice(i, 1);
+    const d = W.byId(id); if (W.env.st(d)?.kind === "absent" || (qIds.includes(id) && /غير متواجد|غايب|غياب|معتذر|ما\s?(راح\s)?[بحه]?[يت]?(جي|يجي|تجي|كون)|(مو|مش|ما\s?هو|ما\s?هي|ماهي|ماهو)\s+(موجود|متواجد)/.test(N(quoted)))) evs.push({ doctor_id: id, name: sn(d), __exact: true, __v2: true, kind: "resume" });
+  }
+  if (/(^|\s)و?(مو|موب|مب|مهب|مش|ليس|ليست)\s+اليوم(\s|$)/.test(N(text)) && evs.some(e => e.kind === "absent_today" && !e.date)) dbt("الرسالة تقول «مو اليوم»");
+  // يوم مكتوب وما دخل في أي حدث = القراءة فاتها شي
+  if (evs.length && !asks.length && !QWORD.test(N(text))) { const w = lostDay(text, evs, iso, m); if (w) dbt(`«${w}» مكتوبة وما انحسبت`, false, false, true); }
   // أيام بأوقات مختلفة لنفس الطبيب → جدول واحد
   const wk = evs.filter(e => e.__grp);
   for (const id of new Set(wk.map(e => e.doctor_id))) {
@@ -317,6 +336,24 @@ export function toEvents(raw, { text, quoted = "", by = "", state, W }) {
   return { evs, asks, doubts };
 }
 
+/** (3.8.4) حدث المُغطّى في يوم on: «غير متواجد»، أو باقي دوامه، أو null (إجازة/غايب من قبل، ما يداوم، أو مو واضح) */
+function goneFor(e, on, { W, iso, evs = [], vacIn = [] }) {
+  const d = W.byId(e.__cover); if (!d || !W.env.works(d, on) || W.env.onVac(d, on) || W.env.away(d, on) || (on === iso && W.env.st(d)?.kind === "absent")) return null;
+  if (vacIn.some(v => v.id === d.id && v.start <= on && (!v.end || v.end >= on)) || evs.some(x => x.doctor_id === d.id && !x.__cover && (x.date || iso) === on && x.kind !== "vacation")) return null;
+  const R = coverRest(shiftsFor(W.eff(d, on), wdOf(on)), e.__tmp ? e.__tmp.shifts : [{ s: e.at_min, e: e.until_min }]); if (!R) return null;
+  const b = { doctor_id: d.id, name: sn(d), __exact: true, __v2: true, ...(on !== iso ? { date: on } : {}), __gone: e.doctor_id };
+  return R === "all" ? { ...b, kind: "absent_today" } : { ...b, kind: "starts_at", at_time: hhmm(R.s), until_time: hhmm(R.e), at_min: R.s, until_min: R.e };
+}
+/** يوم مكتوب («بكره»، «الخميس») وما فيه حدث يستخدمه → الكلمة نفسها، أو "" */
+function lostDay(text, evs, iso, m) {
+  const t = N(String(text)).replace(/(^|\s)(لا|ما فيه|ما في|اي)\s+احد(?=\s|$)/g, " ").replace(/(^|\s)(مو|مب|موب|مش|ليس)\s+\S+/g, " "), T = t.split(" "), used = new Set(), wds = new Set();
+  for (const e of evs) { for (const x of [e.start_date, e.end_date, e.end_date && plus(e.end_date, 1), e.__tmp?.from, e.__tmp?.until, !e.start_date && !e.__tmp ? e.date || iso : ""]) if (isISO(x)) { used.add(x); wds.add(wdOf(x)); } for (const x of [...(e.__week?.days || []), ...(e.__grp?.days || []), ...(e.days || [])]) wds.add(x); if (e.kind === "vacation" || e.__tmp) for (let x = e.start_date || e.__tmp?.from, k = 0; isISO(x) && k < 7 && x <= (e.end_date || e.__tmp?.until || plus(x, 7)); x = plus(x, 1), k++) { used.add(x); wds.add(wdOf(x)); } }
+  for (let i = 0; i < T.length; i++) {
+    if (/^و?(بكره|بكرا|باكر|غدا|غد)$/.test(T[i])) { const x = plus(iso, T[i - 1] === "بعد" ? 2 : 1); if (!used.has(x) && !(m < 300 && used.has(plus(x, -1)))) return T[i]; continue; }
+    const k = DAYK.findIndex(w => new RegExp(`^و?(ال|لل|بال)${w}\\S?$`).test(T[i])); if (k >= 0 && !wds.has(k)) return T[i];
+  }
+  return "";
+}
 /** أيام البديل + اليوم اللي يغطيه (لو مو من أيامه) */
 const withDay = (d, iso) => [...new Set([...(d.workdays || []), wdOf(iso)])].sort((a, b) => a - b);
 function build(e, d, { D, start, abs, absVac, iso, m, W, both, dbt }) {
@@ -417,7 +454,10 @@ export function userMsg({ text, quoted = "", by = "", state }) {
  */
 export async function understand({ text, quoted = "", by = "", state, rules = [] }, read) {
   const W = world(state), sys = promptFor(state, W, rules), usr = userMsg({ text, quoted, by, state }), arg = { text, quoted, by, state, W };
-  const r1 = await read(sys, usr, false); if (!r1 || !Array.isArray(r1.events)) return null;
+  // (3.8.4) إعلان طبيب جديد: الرسالة نفسها هي المرجع، مهما قراها الذكاء («رجوع من إجازة»، أو ولا شي، أو على زميل بنفس الاسم الأول)
+  const rs = (who, x = {}) => resolve({ who, spec: "", kind: "stop", iso: state.iso, m: state.m, text, quoted: [], ...x }, W.docs, W.env), A = announce(text, { today: state.iso, known: n => rs(n).ok }), named = A?.strong ? mentioned(text, W.docs).map(d => d.id) : [];
+  const ann = r => !A?.strong || !Array.isArray(r?.events) ? r : { ...r, unsure: false, events: [...r.events.filter(e => { const x = e?.who && e.kind !== "new_doctor" ? rs(e.who, { spec: e.spec || "" }) : null; return x?.ok && x.d && named.includes(x.d.id); }), { who: A.name, spec: A.dept, kind: "new_doctor", start: A.start, quote: "" }] };
+  const r1 = ann(await read(sys, usr, false)); if (!r1 || !Array.isArray(r1.events)) return null;
   const a = toEvents(r1, arg);
   const done = (evs, asks, x = {}) => ({ evs, asks, lines: describe(evs, W), notes: [...new Set(evs.map(e => e.__note).filter(Boolean))], doubts: a.doubts.map(d => d.why), ...x });
   const night = /(^|\s)و?(غدا|بكره|بكرا|باكر)(\s|$)/.test(N(text)) && state.m < 300 && !/بعد (بكره|غد)/.test(N(text));
@@ -447,7 +487,7 @@ export async function understand({ text, quoted = "", by = "", state, rules = []
   if (!a.doubts.length) return finish(a.evs, []);
 
   // فيه شك → الموديل الأقوى يقراها من جديد (ما يشوف القراءة الأولى)
-  const r2 = await read(sys, usr, true).catch(() => null), hard1 = a.doubts.some(d => d.hard) || a.asks.length > 0, lean1 = a.doubts.some(d => d.lean);
+  const r2 = ann(await Promise.resolve(read(sys, usr, true)).catch(() => null)), hard1 = a.doubts.some(d => d.hard) || a.asks.length > 0, lean1 = a.doubts.some(d => d.lean);
   if (!r2 || !Array.isArray(r2.events)) {                                          // ما رد: الأكيد ينحفظ، والمشكوك فيه ينسأل
     if (!hard1 && !lean1 && !r1.unsure) return finish(a.evs, [], { second: "none" });
     const own = a.doubts.find(d => d.hard && !d.ask);                              // شك على الأحداث نفسها (مو على اسم) → ما ينحفظ منها شي
@@ -472,11 +512,16 @@ export async function understand({ text, quoted = "", by = "", state, rules = []
   // اللي اتفقوا عليه ينحفظ، واللي اختلفوا فيه ينسأل
   const agreed = [...S1].filter(([k]) => S2.has(k)).map(([, e]) => e), d1 = [...S1].filter(([k]) => !S2.has(k)).map(([, e]) => e), d2 = [...S2].filter(([k]) => !S1.has(k)).map(([, e]) => e);
   const asks = b.asks.length ? askOf(b.asks, arg, W) : a.asks.length && !d2.length ? askOf(a.asks, arg, W) : [];
-  if ((d1.length || d2.length) && !asks.length) asks.push({ why: "قريتها مرتين وطلع لي معنيين", opts: [d1, d2].filter(l => l.length).map(l => ({ label: describe(l, W).join(" ؛ "), evs: l })) });
+  if ((d1.length || d2.length) && !asks.length) {
+    // (3.8.4) البديل مربوط بإجازة الغايب: ما ينحفظ لحاله والإجازة لسى سؤال — يمشي مع الخيار اللي يختاره
+    const isV = (l, id) => l.some(e => e.kind === "vacation" && e.doctor_id === id), dep = agreed.filter(e => e.__cover && (isV(d1, e.__cover) || isV(d2, e.__cover))); for (const e of dep) agreed.splice(agreed.indexOf(e), 1);
+    asks.push({ why: "قريتها مرتين وطلع لي معنيين", opts: [d1, d2].filter(l => l.length).map(l => [...l, ...dep.filter(e => isV(l, e.__cover))]).map(l => ({ label: describe(l, W).join(" ؛ "), evs: l })) });
+  }
   return finish(agreed, asks, { second: "differ" });
 }
 const endAsk = (e, W, state) => { const abs = W.byId(e.__cover), tm = plus(state.iso, 6), mk = until => { const { __noEnd, __one, ...x } = e; if (until === state.iso && __one?.length === 1) { const { __tmp, ...y } = x, a = __one[0].s, u = __one[0].e > a ? __one[0].e : __one[0].e + 1440; return { ...y, kind: "starts_at", at_time: hhmm(a), until_time: hhmm(u), at_min: a, until_min: u }; } return { ...x, __tmp: { ...x.__tmp, until } }; };
-  return { why: `د. ${sn(abs)} ما له إجازة مسجّلة، فما أعرف متى يخلص البديل`, opts: [{ label: `د. ${sn(W.byId(e.doctor_id))} بديل د. ${sn(abs)} اليوم بس`, evs: [mk(state.iso)] }, { label: `أسبوع، لين ${dayTxt(tm)}`, evs: [mk(tm)] }] }; };
+  const one = mk(state.iso), g = goneFor(one, state.iso, { W, iso: state.iso });
+  return { why: `د. ${sn(abs)} ما له إجازة مسجّلة، فما أعرف متى يخلص البديل`, opts: [{ label: `د. ${sn(W.byId(e.doctor_id))} بديل د. ${sn(abs)} اليوم بس${g?.kind === "absent_today" ? ` (د. ${sn(abs)} غير متواجد)` : ""}`, evs: [one, ...(g ? [g] : [])] }, { label: `أسبوع، لين ${dayTxt(tm)} (د. ${sn(abs)} إجازة)`, evs: [{ doctor_id: abs.id, name: sn(abs), __exact: true, __v2: true, kind: "vacation", start_date: state.iso, end_date: tm, date: "" }, mk(tm)] }] }; };
 /** اسم يحتمل أكثر من طبيب → خيار لكل واحد */
 function askOf(asks, arg, W) {
   return asks.map(q => {
@@ -486,8 +531,10 @@ function askOf(asks, arg, W) {
       const raw = q.role === "for" ? { ...q.raw, for_who: d.name.split(/\s*[–-]\s*/)[0], for_spec: "" } : { ...q.raw, who: sn(d), spec: "", all: false };
       const x = toEvents({ events: [raw] }, { ...arg, text: arg.text + "\n" + sn(d) });
       const v = x.evs.filter(e => q.role === "for" ? e.__cover === id : e.doctor_id === id);
-      if (v.length) opts.push({ label: `${describe(v, W).join(" ؛ ")} (${d.dep})`, evs: v });
+      if (v.length) v.push(...x.evs.filter(e => e.__gone && !v.includes(e))), opts.push({ label: `${describe(v, W).join(" ؛ ")} (${d.dep})`, evs: v });
     }
+    // (3.8.4) الاسم مو في الجدول → ممكن طبيب جديد
+    const nm = q.role !== "for" && (q.how === "none" || q.how === "partial") ? nameLike(arg.text, String(q.raw?.who || "").trim()) : ""; if (N(nm).length >= 3 && (q.how === "none" || N(nm).includes(" "))) opts.push({ label: `🆕 طبيب جديد: د. ${nm}`, evs: [{ kind: "new_doctor", doctor_id: "", name: nm, __new: true }] });
     return { why: q.why, opts };
   });
 }

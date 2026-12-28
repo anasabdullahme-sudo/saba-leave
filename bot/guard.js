@@ -501,6 +501,7 @@ export function saveUndo(code, { by = "", text = "", snap, what = "" }) {
   save(); return code;
 }
 export const lastUndo = (maxAgeMs = 6 * 3600e3) => Object.entries(S.undo).filter(([, v]) => !v.undone && Date.now() - v.at < maxAgeMs).sort((a, b) => b[1].at - a[1].at)[0]?.[0] || "";
+export const lastUndoAt = () => { const k = lastUndo(); return k ? S.undo[k].at : 0; };
 export const undoCodeIn = txt => { const m = /#([RU][A-Z0-9]{2,3})(?![A-Z0-9])/.exec(String(txt || "")); return m && S.undo[m[1]] ? m[1] : ""; };
 const J = x => JSON.stringify(x ?? null);
 /** يرجّع أطباء ids لحالتهم في النسخة snap: حالة اليوم، الخطط، الدوام الثابت، الإجازات. mode: "undo" (تراجع) أو "keep" (رجّع اللي كان محفوظ بعد التغيير) */
@@ -738,6 +739,7 @@ export async function onGuardVote(opt, c, { say }) {
   p.done = Date.now(); save();
   const r = await A.applyConfirmed(o.evs, { text: p.text, quoted: p.quoted, by: p.by + (p.to === "author" && !p.esc ? " (أكّدها بنفسه)" : " (تأكيد)"), key: p.key, note: p.to === "author" && !p.esc ? `🗳 ${p.by} أكّد قصده بنفسه` : "" }).catch(e => ({ ok: false, why: String(e?.message || e).slice(0, 140) }));
   stat(r.ok ? "confirmed" : "confirm_fail");
+  if (r.asked) return p.to === "admin" ? undefined : say("تمام — المشرف بيراجعها ويضيفها.");   // (3.8.4) «🆕 طبيب جديد»: وصل أنس سؤال «أضيفه؟»
   await say(r.ok ? (p.to === "admin" ? "✅ تم، انحفظت." : "✅ تم — انحفظت في الجدول. شكراً 🌷") : `❌ ما انحفظت${r.why ? ": " + r.why : ""}${p.to === "admin" ? ". اكتب لي المقصود بجملة وحدة، أو عدّلها من صفحة الأطباء." : " — بحوّلها للمشرف."}`);
   if (!r.ok && p.to === "author") await A.dmAdmin(`❌ ${p.by}: «${one(p.text, 200)}»\nأكّد قصده («${o.label}») بس ما انحفظت${r.why ? ": " + r.why : ""}. عدّلها من صفحة الأطباء.`);
 }
@@ -827,7 +829,7 @@ function permSnap() {
   const b = A.getBoard() || {}, pl = A.getPlan() || {}, docs = {}, vacs = {}, plan = {};
   for (const p of b.departments || []) for (const d of p.doctors || []) docs[d.id] = { n: A.shortName(d.name), dep: p.name || "", t: schedTxt(d), k: stableJ([d.workdays || [], d.shifts || [], d.alts || [], d.tmp || null]) };
   for (const v of b.vacations || []) vacs[v.id || `${v.doctorId}:${v.start}`] = { d: v.doctorId, s: v.start || "", e: v.end || "" };
-  for (const i of (pl.items || []).filter(i => i.kind === "set_schedule" || i.kind === "remove_doctor")) plan[i.id] = { d: i.doctorId, date: i.date || "", t: planTxt(i) };
+  for (const i of (pl.items || []).filter(i => i.kind === "set_schedule" || i.kind === "remove_doctor" || i.kind === "add_doctor")) plan[i.id] = { d: i.doctorId, date: i.date || "", t: i.kind === "add_doctor" ? `طبيب جديد ينزل في الجدول (${i.doc?.dept || "—"})` : planTxt(i), ...(i.kind === "add_doctor" ? { n: i.doc?.name || "" } : {}) };
   return { ver: SNAP_VER, docs, vacs, plan };
 }
 // (3.7.5) المقارنة بالمحتوى مو بترتيب الخانات. Firestore ما يثبّت ترتيب خانات الـmap: نفس الدوام يرجع مرة {s,e} ومرة {e,s} بعد أي حفظ للجدول
@@ -846,7 +848,7 @@ export function permDiff(a, b, today = "") {
     if (x.k !== y.k && a.ver === b.ver) out.push(x.t !== y.t ? `🕘 د. ${nm(id)} — الدوام الثابت صار: ${y.t} (كان: ${x.t})` : `🕘 د. ${nm(id)} — تعديل في تفاصيل الدوام (أيام بدوام مختلف / المؤقت): ${y.t}`); }
   for (const [k, v] of Object.entries(b.vacs)) { const o = a.vacs[k]; if (!o) out.push(`🏖 د. ${nm(v.d)} — إجازة جديدة ${vTxt(v)}`); else if (o.s !== v.s || o.e !== v.e) out.push(`🏖 د. ${nm(v.d)} — الإجازة تعدّلت: ${vTxt(v)} (كانت ${vTxt(o)})`); }
   for (const [k, v] of Object.entries(a.vacs)) if (!b.vacs[k] && !(today && v.e && v.e < today)) out.push(`🏖 د. ${nm(v.d)} — انشالت إجازة ${vTxt(v)}`);   // إجازة خلصت وانشالت لحالها مو تغيير
-  for (const [k, v] of Object.entries(b.plan)) if (!a.plan[k]) out.push(`📅 د. ${nm(v.d)} — من ${dmy(v.date)}: ${v.t}`);
+  for (const [k, v] of Object.entries(b.plan)) if (!a.plan[k]) out.push(`📅 د. ${v.n || nm(v.d)} — من ${dmy(v.date)}: ${v.t}`);
   return out;
 }
 /** مرة كل يوم (من 10 بالليل): لو فيه تغيير في الثابت من أمس → رسالة وحدة لأنس. ما فيه تغيير → ولا رسالة. force للاختبار */
