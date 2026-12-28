@@ -434,27 +434,37 @@ async function loadWb(buf) {
     const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await z.generateAsync({ type: "nodebuffer" })); return wb;
   }
 }
+// (3.8.5) الإدارة غيّرت شكل الشيت: رقم الملف صار «File Number»، و«Patient ID» صار رقم الهوية (10 أرقام) → كان يطلع صفر سطور.
+// العمود ينختار من العنوان ومن البيانات نفسها: «File No/Number/رقم الملف» أول، و«Patient ID» بس لو ما فيه غيره فيه أرقام ملفات (الشيت القديم)
+const FILE_H = /file\s*[-_.]?\s*(no|num|#)|رقم\s*(ال)?ملف/, PID_H = /patient\s*id/, DESC_H = /desc|service|الخدمة|الوصف/;
+const kindOf = desc => ECG_RE.test(desc) ? "ecg" : PANO_RE.test(desc) ? "pano" : "";
+const fileOf = c => fileNums(String(c.text || c.value || ""))[0];
 async function readSheet(buf) {
   const wb = await loadWb(buf);
   const ws = wb.worksheets[0]; if (!ws) return null;
-  let hr = 0, fc = 0, dc = 0, tc = 0, sc = 0;
+  let hr = 0, tc = 0, sc = 0, files = [], pids = [], descs = [];
   for (let r = 1; r <= Math.min(8, ws.rowCount) && !hr; r++) {
     ws.getRow(r).eachCell((c, i) => {
       const v = String(c.text || c.value || "").toLowerCase();
-      if (/file\s*no|رقم الملف|patient\s*id/.test(v)) fc = i;
-      if (/desc|service|الخدمة|الوصف/.test(v)) dc = i;
-      if (/date|تاريخ/.test(v)) tc = i;
+      if (FILE_H.test(v)) files.push(i); else if (PID_H.test(v)) pids.push(i);
+      if (DESC_H.test(v)) descs.push(i);
+      if (/date|تاريخ/.test(v) && !/birth|dob|ميلاد/.test(v)) tc = i;
       if (/statu|الحالة/.test(v)) sc = i;
     });
-    if (fc) hr = r;
+    if (files.length || pids.length) hr = r;
   }
-  if (!hr || !dc) return null;
+  if (!hr || !descs.length) return null;
+  // أكثر عمود فيه المطلوب فعلاً (تعادل → الأخير، مثل قبل)
+  const best = (cols, hit) => cols.map(i => { let n = 0; for (let r = hr + 1; r <= ws.rowCount; r++) if (hit(ws.getRow(r), i)) n++; return [i, n]; }).reduce((b, x) => x[1] >= b[1] ? x : b, [0, 0]);
+  const dc = best(descs, (row, i) => kindOf(String(row.getCell(i).text || "")))[0];
+  const isRow = row => kindOf(String(row.getCell(dc).text || "")), hasFile = (row, i) => isRow(row) && fileOf(row.getCell(i));
+  const f = best(files, hasFile), fc = f[1] ? f[0] : best(pids, hasFile)[0] || f[0];
   if (!sc) { sc = ws.getRow(hr).cellCount + 1; ws.getRow(hr).getCell(sc).value = "Statue"; }
   const rows = [], prows = [];
   for (let r = hr + 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r), desc = String(row.getCell(dc).text || "");
-    const kind = ECG_RE.test(desc) ? "ecg" : PANO_RE.test(desc) ? "pano" : ""; if (!kind) continue;
-    const num = fileNums(String(row.getCell(fc).text || row.getCell(fc).value || ""))[0];
+    const kind = kindOf(desc); if (!kind) continue;
+    const num = fileOf(row.getCell(fc));
     if (!num) continue;
     (kind === "ecg" ? rows : prows).push({ r, num, at: cellTime(row.getCell(tc)) });
   }
@@ -741,7 +751,7 @@ async function importExport(buf) {
   return `✅ استوردت ${added} صورة من ${hm(from).split(" ")[0]} لين آخر التصدير${dup ? ` (${dup} كانت موجودة)` : ""}.\n• برقم ملف: ${imp.filter(x => x.num && x.kind !== "invoice").length}${inv ? `\n• فواتير (ما تدخل في الملف، أخذت منها الرقم): ${inv}` : ""}` +
     (noNum.length ? `\n• بدون رقم (${noNum.length}) — أرسلتها لكم، ردّوا على كل صورة برقمها: ${noNum.map(x => `${x.by} ${hm(x.at)}`).join(" | ")}` : "");
 }
-export { resolvePending as _resolve, purgeDue as _purge, conf as _conf, readEcg as _readEcg };
+export { resolvePending as _resolve, purgeDue as _purge, conf as _conf, readEcg as _readEcg, readSheet as _readSheet };
 /* (2.25.0) قائمة أنس (تصويت واتساب): ECG / بانوراما برقم الملف */
 export async function ecgFor(num) {
   const now = Date.now(), out = [];
