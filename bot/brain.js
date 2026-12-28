@@ -8,7 +8,7 @@ import { startIn, depFor, cleanName, specOfName, extrasIn, missing, dayAr, annou
 import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap } from "./week.js";
 import { ai, aiReady } from "./ai.js";
 import { block as changeLog } from "./changelog.js";
-import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName, deniesVacation, realBranch, coverWord, standingCover, coverPairs, coverSaid, coverRest, saidYesRemove } from "./rules.js";
+import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName, deniesVacation, realBranch, coverWord, standingCover, coverPairs, coverSaid, coverRest, saidYesRemove, saidKeep } from "./rules.js";
 import { mentioned } from "./who.js";
 import { coverSchedule, world } from "./understand.js";
 import { lessonsBlock, lessonCmd, addFix } from "./lessons.js";
@@ -181,7 +181,7 @@ const RULES = `أنت مساعد أنس (مشرف عيادات سابا — فر
 - رسالة تبدأ بـ «لا» = رفض الاقتراح المنتظر (use_proposal = false)؛ طبّق اللي كتبه بعدها بس. نفس دوامه المسجّل بالضبط؟ قل «نفس دوامه» وبدون أفعال.
 - «فلان نفس دوامه / بشفته الطبيعي» = ما يتغيّر شي (إلا لو هو في إجازة ويرجع → end_vacation).
 - تغيير كبير (دوام ثابت، إضافة/حذف طبيب، تراجع) وأنت فاهمه من كلامه الصريح → طبّق. لو فاهمه من استنتاجك أو من رسالة قروب محوّلة بس → confirm_first = true و actions = اللي بتسويه، واسأله «أطبّق؟».
-- لو عندك «اقتراح ينتظر موافقته» ووافق («ايوه/طبق/تمام») → use_proposal = true. لو عدّل عليه → اكتب الأفعال الجديدة كاملة.
+- لو عندك «اقتراح ينتظر موافقته» ووافق («نعم/ايوه/طبق/تمام») → use_proposal = true و actions فاضية (ينفّذ الاقتراح كامل). لو عدّل عليه → اكتب الأفعال الجديدة كاملة.
 - سؤال (متى دوامه؟ ليش سويت كذا؟ وش صار؟) → جاوب من البيانات بس، بدون أفعال. لو أخطأت قبل، اعترف بجملة واقترح التصحيح.
 - تصحيح لشي انحفظ غلط → صحّح الحالة النهائية كاملة (مثلاً: ألغِ الخطة الغلط بـ cancel_plan، وحط الصح).
 - رسالة محوّلة من القروب = كلام الاستقبال؛ افهمها زي رسالة قروب وطبّق اللي فيها (التغييرات اليومية على طول، الدائمة بتأكيد).
@@ -205,7 +205,7 @@ const RULES = `أنت مساعد أنس (مشرف عيادات سابا — فر
 - add_doctor: name (الاسم بس)، spec (تخصصه مثل ما انكتب)، dept (لازم قسم من أقسام الجدول — لو ما تعرفه اسأل قبل ما تضيف)، days, start_time, end_time, room, ext, fee، و start_date لو يباشر يوم جاي (ينزل في الجدول يومها لحاله). اللي ما انكتب اتركه فاضي — لا تنسخه من طبيب ثاني.
 - طبيب جديد «ينزل في الجدول يومها» (في «خطط محفوظة») لسى مو في الجدول: تعديله قبل ما ينزل (غرفة، تحويلة، كشفية، دوام، يوم المباشرة) = add_doctor بنفس الاسم + اللي تغيّر بس. إلغاؤه = cancel_plan بـ doctor_id حقه.
 - move_doctor: doctor_id + dept — ينقل الطبيب لقسم ثاني.
-- remove_doctor: doctor_id (و start_date لو من يوم جاي) — يشيل الطبيب من الجدول كله نهائياً. بس لو أنس قال صراحة إنه ترك/ما عاد يداوم في البوادي. «شيله يوم الإثنين» مو حذف: هذا schedule (set_days) أو branch_day. والنظام دايم يسأله قبل الحذف.
+- remove_doctor: doctor_id (و start_date لو من يوم جاي) — يشيل الطبيب من الجدول كله نهائياً. بس لو أنس قال صراحة إنه ترك/ما عاد يداوم في البوادي. «شيله يوم الإثنين» مو حذف: هذا schedule (set_days) أو branch_day. حط الفعل نفسه وبس: طلب التأكيد ينكتب لحاله تحت ردك، فلا تكتب «النظام بيسألك».
 - restore_doctor: doctor_id — يرجّع طبيب انشال (من «أطباء انشالوا مؤخراً») لقسمه بدوامه.
 - branch_day: doctor_id + branch (اسم الفرع مثل الصفا، السليمانية) — الطبيب يكون في فرع ثاني: days = أيام الأسبوع (دائم كل أسبوع) أو date = YYYY-MM-DD (يوم واحد). clear = true يشيلها. لو أنس ما قال يوم واحد ولا دائم → اسأله.
 - alias: doctor_id + alias (اسم ثاني يكتبونه في القروب).
@@ -394,6 +394,10 @@ export async function handle(m, text, { forwarded = false } = {}) {
   }
   const corrHead = () => corr ? `↩️ رجّعت التغيير السابق أول (#${corr.code}): ${corr.names.join("، ")} ${corr.names.length > 1 ? "رجعوا مثل ما كانوا" : "رجع مثل ما كان"} قبله${corrKept.length ? ` — و${corrKept.join("، ")} خلّيته زي ما انحفظ لأن تصحيحك ما يخصه` : ""}.\n\n` : "";
   const dmC = t => A.dmAdmin(corrHead() + t);
+  // (3.8.6) «نعم» على اقتراح معروض = ينفّذ الاقتراح نفسه كامل بالكود. 28/12: الذكاء رجّع جزء من الاقتراح والباقي راح بدون تنبيه، و«نعم» على الحذف كانت ترجّع نفس السؤال كل مرة
+  const pq = corr || forwarded ? null : propReply(text, quoted);
+  if (pq === "old") { noteIn(user); await dmC("هذا اقتراح قديم، وما سويت منه شي الحين. اكتب لي الطلب مرة ثانية."); return true; }
+  if (pq === "no") { proposal = null; persist(); noteIn(user); await dmC("تمام، ما سويت شي من الاقتراح."); return true; }
   const { system, pdocs, pclar } = await buildCtx(user);
   const hist = chat.filter(x => Date.now() - x.at < 24 * 3600e3).slice(-16).map(x => ({ role: x.role, parts: [{ text: x.text }] }));
   while (hist.length && hist[0].role !== "user") hist.shift();
@@ -401,7 +405,7 @@ export async function handle(m, text, { forwarded = false } = {}) {
   if (contents.length && contents[contents.length - 1].role === "user") contents[contents.length - 1].parts[0].text += "\n" + user; else contents.push({ role: "user", parts: [{ text: user }] });
   const sock = A.getSock(), jid = m.key?.remoteJid;
   try { if (jid) await sock?.sendPresenceUpdate("composing", jid); } catch {}
-  let out = await callAI(system, contents);
+  let out = pq === "yes" ? { understood: "", reply: "تمام.", use_proposal: true, actions: [] } : await callAI(system, contents);
   try { if (jid) sock?.sendPresenceUpdate("paused", jid); } catch {}
   if (!out && corr) { noteIn(user); await dmC("ما قدرت أقرا تصحيحك الحين (الذكاء ما رد) — اكتب لي الصح كامل مرة ثانية."); return true; }   // (3.7.1) التراجع صار؛ لازم يدري
   if (!out) return false;                                        // الذكاء ما رد → group.js يكمل بالطريقة القديمة
@@ -452,13 +456,24 @@ export async function handle(m, text, { forwarded = false } = {}) {
   const NO = /^(لا|لاء|لأ|no|الغ|الغي|الغيه|كنسل|cancel|غلط|لا تسوي|لا تطبق|وقف)(\s|$|[،,.!؟])/i.test(nt);
   const YES = /^(ايوه|ايوا|اي|نعم|تمام|طبق|طبقه|طبقها|موافق|اوكي|ok|okay|يلا|سو|سوه|سويه|اعتمد|صح|ابشر|زين|كمل)(\s|$|[،,.!])/i.test(nt);
   if (NO || (out.use_proposal && !YES && nt.length > 60)) { if (out.use_proposal) A.log.warn({ text: nt.slice(0, 80) }, "use_proposal انرفض — مو موافقة"); out.use_proposal = false; if (NO) { proposal = null; persist(); } }
-  if (out.use_proposal && proposal?.actions?.length && !actions.length) actions = proposal.actions;
+  const shown = proposal?.actions || [], sameAct = (a, b) => a.type === b.type && (a.doctor_id || a.name || "") === (b.doctor_id || b.name || "") && (a.start_date || a.date || "") === (b.start_date || b.date || "");
+  const keep = saidKeep(nt) || /(^|\s)(خل|خلي|اترك|الا|عدا|ماعدا|بدون|غير)(\s|$)/.test(nt), agreed = a => YES && !NO && !keep && shown.some(b => sameAct(a, b));   // «تمام خله» = موافقة على الباقي بس، والطبيب ما ينشال
+  actions = actions.map(a => a.__bad && agreed(a) ? shown.find(b => sameAct(a, b)) : a);   // وافق على جزء معروض: الفعل المعروض نفسه مفحوص قبل، وما يحتاج يكتب الأسماء مرة ثانية
+  // الحذف ما يكفي فيه إن الذكاء يقول «وافق»: لازم كلمة موافقة من أنس نفسه
+  if (pq !== "yes" && out.use_proposal && !keep && [...actions, ...(actions.length ? [] : shown)].some(a => a.type === "remove_doctor") && !YES && !/(^|\s)(نعم|ايوه|ايوا|موافق|تمام|اوكي|طبق|طبقه|طبقها|سوه|سويه|شيله|شيلها|شيلهم|احذفه|احذفها|احذفهم|اعتمد)(\s|$)/.test(nt)) {
+    await dmC([String(out.reply || "").trim() && noSysAsk(out.reply), `ما سويت شي لسى. ${PROP_HEAD}\n${proposal?.summary || actions.map(describe).join("\n")}\n\nأطبّق؟ رد «نعم» أو «لا».`].filter(Boolean).join("\n\n")); return true;
+  }
+  if (!out.use_proposal && actions.length && actions.every(agreed)) out.use_proposal = true;
+  if (out.use_proposal && shown.length && !actions.length) actions = keep ? shown.filter(a => a.type !== "remove_doctor") : shown;
+  if (out.use_proposal && keep) actions = actions.filter(a => a.type !== "remove_doctor");
+  const leftOut = out.use_proposal ? shown.filter(b => !actions.some(a => a.type === b.type && (a.doctor_id || a.name || "") === (b.doctor_id || b.name || ""))) : [];   // من الاقتراح وما انطلب ينفّذ → ينكتب، ما يضيع بسكات
   let reply = String(out.reply || "").split("\n").filter(l => !/✅|انحفظ|حفظته|تم الحفظ/.test(l)).join("\n").trim();
   reply = reply.replace(/^\s*(?:ما\s*فيه|مافيه|ما\s*في|بدون|لا\s*يوجد)\s+(?:أي\s+)?(?:أفعال|افعال|actions?)\s*(?:هنا|مطلوبة|للتنفيذ|تتنفذ)?\s*[،,.:؛\-—]*\s*(?:بس|لكن)?\s*/i, "").replace(/\b(?:from_time|to_time|until_time|at_time|start_time|end_time|doctor_id|actions?)\b/g, "").trim();   // (3.5.0)
+  reply = noSysAsk(reply);
   if (actions.length) for (const [a, b] of TENSE) reply = reply.replace(a, b);   // التنفيذ بعد الرد — ما نقول «عدّلت» قبل ما ينحفظ
   // (28/11) «نعم» رد على سؤال البوت نفسه («أشيله من الجدول؟ … ورد «نعم» أو «لا»») = هذا هو التأكيد — ما نسأله مرة ثانية
   const yesToAsk = YES && /ورد «نعم»|أشيله|أطبّق؟|أطبق؟/.test(String(quoted || ""));
-  if (actions.some(a => a.type === "remove_doctor") && !out.use_proposal && !yesToAsk) out.confirm_first = true;   // (2.13.0) الحذف دايم بتأكيد
+  if (actions.some(a => a.type === "remove_doctor" && !agreed(a)) && !out.use_proposal && !yesToAsk) out.confirm_first = true;   // (2.13.0) الحذف دايم بتأكيد
   if (yesToAsk) out.confirm_first = false;
   // (28/11) «نفس بيانات د. إيهاب» طلع منها add_doctor مرتين لنفس الطبيب (الأول ناقص بدون دوام) → ندمجها في وحدة
   { const seen = new Map(); actions = actions.filter(a => { if (a.type !== "add_doctor") return true; const k = nn(a.name || "").replace(/^(د|دكتور|الدكتور)\s*\.?\s*/, "").trim(); const p = seen.get(k); if (!p) { seen.set(k, a); return true; } for (const [f, v] of Object.entries(a)) if (v != null && v !== "" && !(Array.isArray(v) && !v.length) && (p[f] == null || p[f] === "" || (Array.isArray(p[f]) && !p[f].length) || ["shifts", "dept", "fee"].includes(f))) p[f] = v; return false; }); }
@@ -481,7 +496,7 @@ export async function handle(m, text, { forwarded = false } = {}) {
     const bad = actions.map(a => check(a)).filter(Boolean);
     if (bad.length) { await dmC(`${reply}\n\n⚠️ ${bad.join("\n⚠️ ")}`); return true; }
     proposal = { at: Date.now(), actions, summary: actions.map(describe).join("\n") }; persist();
-    await dmC(`${reply}\n\nاللي بسويه لو وافقت:\n${proposal.summary}`);
+    await dmC(`${reply}\n\n${PROP_HEAD}\n${proposal.summary}\n\nأطبّق؟ رد «نعم» أو «لا».`.trim());
     return true;
   }
   const ask = held.length ? askDurText(held) : "";
@@ -539,7 +554,10 @@ export async function handle(m, text, { forwarded = false } = {}) {
   // (2.19.4) رسالة جاهزة + فعل ما انطبق → تنبيه فوق الرسالة (عشان ما تنسخ تغيير ما صار)
   const bad = lines.filter(l => /^(⚠️ ما طبّقت|❌)/.test(String(l).trim()));
   const warn = bad.length && String(reply).length > 150 && /السلام عليكم|جاهز|للنسخ|تعميم|تنبيهات|تغييرات/.test(reply) ? `⚠️ انتبه: الرسالة الجاهزة تحت فيها تغيير ما انطبق — لا تنسخها قبل ما تعدّله:\n${bad.map(l => "• " + String(l).replace(/^(⚠️ ما طبّقت: |❌ )/, "")).join("\n")}` : "";
-  await dmC([warn, reply, lines.join("\n"), gSaved, ask].filter(Boolean).join("\n\n"));
+  // (3.8.6) اللي انقال أو انعرض وما انسوى ينكتب بصراحة
+  const untouched = [...leftOut.map(describe), ...saidNotDone(reply, actions, leftOut)];
+  const left = untouched.length ? `⚠️ ما سويت هذا — لو تبغاه اكتبه لي لحاله:\n${untouched.join("\n")}` : "";
+  await dmC([warn, reply, lines.join("\n"), left, gSaved, ask].filter(Boolean).join("\n\n"));
   // (3.5.0) «لا …» بعد رد البوت وانطبق تصحيح فعلي → درس (الطلب الأصلي ← المقصود بكلام أنس)
   try {
     if (!learned && corr && /^(لا|لاء|غلط|خطا|مو|مش|قصدي|اقصد)(\s|$|[،,.!])/.test(nt) && nt.split(" ").length >= 3 && !forwarded && lines.some(l => /✅/.test(String(l)))) {
@@ -549,6 +567,31 @@ export async function handle(m, text, { forwarded = false } = {}) {
   } catch {}
   await AS.after(actions);
   return true;
+}
+// (3.8.6) الرد على اقتراح معروض: "yes" / "no" / "old" (سحب اقتراح غير اللي ينتظر) / "" = يكمّل للذكاء
+const PROP_HEAD = "اللي بسويه لو وافقت:", PROP_RE = /اللي (?:بسويه لو وافقت|كنت بسويه):/;
+const YES1 = new Set("نعم ايوه ايوا اي ايه اوكي اوك ok okay yes yep تمام موافق طبق طبقه طبقها طبقهم سو سوه سويه سوها يلا اعتمد اعتمده صح ابشر زين كمل اكيد شيله شيلها شيلهم احذفه احذفها احذفهم".split(" ")), NO1 = new Set("لا لاء no الغ الغي الغيه الغيها كنسل cancel".split(" "));
+function propReply(text, quoted) {
+  const T = String(text || "").trim(), w = nn(T).replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  const yes = w.length ? w.length <= 4 && w.every(x => YES1.has(x)) : /^(👍|✅|👌)/u.test(T), no = w.length ? w.length <= 2 && w.every(x => NO1.has(x)) : /^(❌|👎)/u.test(T);
+  if (!yes && !no) return "";
+  const flat = x => nn(x).replace(/[^\p{L}\p{N}]+/gu, " ").trim(), isProp = x => PROP_RE.test(String(x || ""));
+  const live = !!proposal?.actions?.length && Date.now() - proposal.at < 6 * 3600e3;
+  if (quoted) {
+    if (!isProp(quoted)) return "";                                                 // سحب رسالة ثانية → مو جواب الاقتراح
+    const body = flat(String(quoted).split(PROP_RE)[1].split("أطبّق؟")[0]), sum = flat(proposal?.summary || "");
+    if (!live || (body && !sum.startsWith(body.slice(0, 200)) && !body.startsWith(sum.slice(0, 200)))) return yes ? "old" : "";
+  } else if (!live || !isProp(lastFull || lastModel())) return "";                  // بدون سحب: لازم الاقتراح يكون آخر رسالة من البوت
+  return yes ? "yes" : "no";
+}
+// «النظام بيسألك تأكيد» — ما فيه نظام ثاني: البوت هو اللي يسأل، وسؤاله مكتوب تحت
+const noSysAsk = t => String(t || "").replace(/\s*\([^()\n]*(?:النظام[^()\n]*(?:يسألك|يسالك)|(?:يسألك|يسالك)[^()\n]*النظام)[^()\n]*\)/g, "").replace(/[،,]?\s*(?:و)?النظام\s+(?:راح\s+)?(?:ب|سي|س)?(?:يسألك|يسالك)[^.\n]*\.?/g, "").replace(/[ \t]+$/gm, "").trim();
+/** أسطر «• د. فلان: …» في رد فيه وعد بالتنفيذ، والطبيب ما له أي فعل */
+function saidNotDone(reply, actions, left = []) {
+  const R = String(reply || ""); if (!/بطب[ّ]?ق|بنفذ|بنفّذ|بسوي|بشيل|بعدل|بعدّل/.test(R) || /السلام عليكم|للنسخ|تعميم/.test(R)) return [];
+  const L = R.split("\n").filter(l => /^\s*[•\-*]/.test(l)); if (!L.length || L.length > 10) return [];
+  const did = new Set([...actions, ...left].flatMap(a => [a.doctor_id, a.until_return_of]).filter(Boolean));
+  return L.filter(l => { const M = mentioned(l.split(/[:：]/)[0], A.docs()); return M.length === 1 && !did.has(M[0].id); }).map(l => "• " + l.replace(/^\s*[•\-*]\s*/, "").trim());
 }
 // (2.21.0) جدول أسبوع لطبيب واحد بأوقات مختلفة → فعل واحد (mode: week) بدل أفعال تمسح بعض
 function weekActs(actions, text) {
