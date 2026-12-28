@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>سابا — فحص صحة</title>
+<style>
+  body{margin:0;width:300px;font:14px/1.6 "Segoe UI",Tahoma,Arial,sans-serif;color:#17231f;background:#f6f8f7}
+  header{background:#0B6E4F;color:#fff;padding:10px 14px;font-weight:700}
+  main{padding:12px 14px;display:grid;gap:10px}
+  .st{font-weight:700}.on{color:#0B6E4F}.off{color:#a23b2a}.wait{color:#9a6a00}
+  .code{font:700 28px/1.2 Consolas,monospace;letter-spacing:4px;text-align:center;direction:ltr;background:#fff;border:1px dashed #0B6E4F;border-radius:10px;padding:8px}
+  .hint{color:#4a5a55;font-size:13px}
+  label{display:grid;gap:4px;font-size:13px;color:#4a5a55}
+  input[type=text]{font:inherit;padding:6px 8px;border:1px solid #c5d1cc;border-radius:8px}
+  button{font:700 14px inherit;font-family:inherit;padding:8px;border:0;border-radius:8px;cursor:pointer;background:#0B6E4F;color:#fff}
+  button.sec{background:#e3ebe8;color:#17231f}
+  small{color:#6b7a75}
+</style>
+</head>
+<body>
+<header>سابا — فحص صحة</header>
+<main>
+  <div class="st" id="st">…</div>
+  <div id="pair" hidden>
+    <div class="code" id="code"></div>
+    <div class="hint">أرسل هذا لبوت سابا في الخاص:<br><b id="cmd"></b></div>
+  </div>
+  <label>اسم الجهاز (يطلع لأنس)
+    <input type="text" id="name" maxlength="30" placeholder="مثال: الاستقبال 1">
+  </label>
+  <button id="save" class="sec">حفظ الاسم</button>
+  <button id="pause"></button>
+  <small id="use"></small>
+  <small id="last"></small>
+  <small id="ver"></small>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

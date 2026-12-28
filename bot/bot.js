@@ -14,6 +14,8 @@ import { initCompare, isPackDoc, onPackDoc, compareText, COMPARE_RE } from "./co
 import { initEcg, isEcgGroup, onGroup as ecgGroup, onTeamDM as ecgDM, panoHttp, ecgFor, panoRequest, fileNums } from "./ecg.js";
 import { initPolls, onPoll, sendPoll, onPollVote } from "./polls.js";
 import { initLink, attachLink, linkOn, linkUp, linkJob, isOffline, takeQueue, waitingAlert, OPENED_RE, queueReminder, dueReminders, doneReminders, saveResult, getResult, updResult, linkVer, verAtLeast } from "./sehalink.js";
+import { initCheck, attachCheck, checkJob, checkOn, checkUp, pairApprove, unpair, devicesText } from "./sehacheck.js";
+import { makeRoute, parseDevCmd } from "./seharoute.js";
 import { MANASA_RE, parseManasa } from "./manasa.js";
 import { importStaff, staffAsk, staffCount } from "./staff.js";
 import { ai, aiReady, initAI, aiStats } from "./ai.js";
@@ -37,7 +39,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.8.6";
+const VERSION = "3.9.0";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -821,7 +823,7 @@ function sehaVerdict(x, r) {
    • يرسل بالخاص هوية/بيانات فيها «منصه» → نبحث ونعطيه الحالة بس، وهو يرد «ارسل» عشان نسوي الإجراء
    • يرد «صورة» على نتيجة إجازة «مكتملة» → ملف الإجازة PDF من صحة (يمر من البوت ولا ينحفظ)
    تذكير الطبيب: ينتظر الساعة 10:30م — رسالة وحدة لكل طبيب فيها كل مراجعينه، والمراجع ياخذ «تم تذكير الطبيب» بنفس الوقت */
-const sehaReady = () => linkOn();
+const sehaReady = () => linkOn() || checkOn();
 const SEHA_BACK = "🔄 رجّعها للانتظار", SEHA_KEEP = "✋ خلّها مثل ما هي";
 const sehaJob = r => ({ idNumber: String(r.idNumber || ""), accounts: [r.branch || "bawadi"], name: r.patientName || "", ref: r.ref || "", detail: true,
   psl: String(r.sehaRef || "").trim(), leaveStart: r.leaveStart || "", leaveEnd: r.leaveEnd || "", visitDate: r.visitDate || "", type: r.type || "" });
@@ -848,14 +850,16 @@ async function jidOfPhone(phone) {
   const p = normPhone(phone); if (!/^05\d{8}$/.test(p) || !sock) return "";
   try { const [w] = await sock.onWhatsApp("966" + p.slice(1)); return w?.exists ? w.jid : ""; } catch { return ""; }
 }
-const sehaNotReady = () => !linkOn() ? "⚠️ فحص صحة مو مفعّل — ناقص SEHA_LINK_KEY في Railway."
-  : !linkUp() ? "⚠️ صحتي غير متصل في كمبيوتر البيت — افتح صحة وسجّل دخول وادخل حساب الفرع، وبعدها اطلب مرة ثانية." : "";
+/* (3.9.0) فحص صحة من أجهزة الاستقبال (أداة «سابا — فحص صحة» على الخط /seha-check) — وكمبيوتر البيت احتياط.
+   الجهاز اللي صحتي مستخدمة فيه (أقل من 6 دقايق) ما ينلمس: الأداة نفسها ترفض، والبوت يروح لغيره. */
+const SR = makeRoute({ link: { linkOn, linkUp, linkJob, linkVer, verAtLeast, isOffline }, check: { checkUp, checkOn, checkJob } });
+const sehaNotReady = SR.notReady, sehaOffText = SR.offText, sehaJobRun = SR.run;   // الأجهزة أول؛ ولو ما قدر ولا جهاز وكمبيوتر البيت متصل → يكمل هو (seharoute.js)
 /** نبحث في صحة → { v, x, accounts } */
 async function sehaLookup({ r, id, branch, name }) {
   const accounts = r?.branch ? [r.branch] : branch ? [branch] : SEHA_ORDER;
   const job = r ? sehaJob(r) : { idNumber: id, name: name || "", detail: false };
   job.accounts = accounts;
-  const x = await linkJob(job, { totalMs: accounts.length * 330e3 });
+  const x = await sehaJobRun(job, { totalMs: accounts.length * 330e3 });
   if (isOffline(x)) return { offline: true, x, accounts };
   const v = r ? sehaVerdict(x, r) : rawVerdict(x);
   const hit = (x.result?.hits || [])[0];
@@ -936,30 +940,34 @@ async function sehaRun(c, say, mode) {
   }
   const nr = sehaNotReady(); if (nr) return say(nr);
   const L = await sehaLookup({ r, id: c.id, branch: c.branch, name: c.name });
-  if (L.offline) return say(`⚠️ صحتي ما استلم الطلب في كمبيوتر البيت${L.x?.error === "login" ? " (مو مسجّل دخول)" : ""} — افتحه وجرّب مرة ثانية.`);
+  if (L.offline) return say(sehaOffText(L.x));
   const v = L.v, plan = sehaPlan(v, r);
   let txt = sehaResultText(c, v, plan, mode);
+  if (v.kind === "error" && L.x?.whyText) txt += "\nℹ️ " + L.x.whyText;                // (3.9.0) فرع ما انفحص → نقول ليش، وما نقول «ما رُفعت»
+  if (L.x?.via) txt += `\n🖥 من: ${L.x.via}`;
+  const autoPdf = mode === "ask" && /مكتمل/.test(v.st || "");                          // (3.9.0) «منصه»/الهوية والإجازة مكتملة → الملف يجي على طول
   const ctx = { id: c.id || r?.idNumber || "", reqId: c.reqId || "", name: c.name || r?.patientName || "", phone: c.phone || r?.phone || "", jid: c.jid || "", branch: c.branch || r?.branch || "",
     account: v.account || "", st: v.st || "", kind: v.kind, act: plan.act, psl: String(r?.sehaRef || "").trim(), companionId: r?.type === "companion" ? String(r.companionId || "") : "", done: false };
   if (mode === "auto" && plan.act) { const did = await sehaDo(ctx).catch(e => "❌ " + String(e?.message || e).slice(0, 120)); txt += "\n" + did; ctx.done = true; }
   const tips = [];
   if (mode !== "auto" && plan.act) tips.push("«ارسل» أسوي الإجراء");
-  if (/مكتمل/.test(v.st || "")) tips.push("«صورة» أرسل لك ملف الإجازة");
+  if (/مكتمل/.test(v.st || "") && !autoPdf) tips.push("«صورة» أرسل لك ملف الإجازة");
   if (tips.length) txt += `\n\n↩️ رد على هالرسالة: ${tips.join(" · ")}`;
   const sent = await say(txt);
   saveResult(sent?.key?.id, ctx);
-  log.info({ ref: r?.ref || "", kind: v.kind, st: v.st, act: plan.act, mode }, "صحة: بحث يدوي");
+  log.info({ ref: r?.ref || "", kind: v.kind, st: v.st, act: plan.act, mode, via: L.x?.via || "" }, "صحة: بحث يدوي");
+  if (autoPdf) await sehaPdf(ctx, say, true).catch(e => { log.warn({ err: String(e?.message || e) }, "صحة: الملف التلقائي"); return say("📄 ما قدرت أجيب ملف الإجازة — رد «صورة» على النتيجة وأعيد."); });
 }
 // ملف الإجازة من صحة (مكتملة بس)
-async function sehaPdf(c, say) {
+async function sehaPdf(c, say, quiet = false) {
   if (c.st && !/مكتمل/.test(c.st)) return say(`📄 ما لها طباعة للحين — حالتها في صحة: ${c.st}`);
   if (!c.id) return say("أحتاج رقم الهوية.");
   const nr = sehaNotReady(); if (nr) return say(nr);
-  if (!verAtLeast(linkVer(), "1.15.0")) return say(`⚠️ ملف الإجازة يحتاج الأداة 1.15.0 في كمبيوتر البيت (اللي متصلة الحين ${linkVer() || "قديمة"}) — حدّثها من المتجر.`);
+  if (!checkUp() && !verAtLeast(linkVer(), "1.15.0")) return say(`⚠️ ملف الإجازة يحتاج الأداة 1.15.0 في كمبيوتر البيت (اللي متصلة الحين ${linkVer() || "قديمة"}) — حدّثها من المتجر.`);
   const accounts = c.account ? [c.account] : c.branch ? [c.branch] : SEHA_ORDER;
-  await say(`📄 أجيب ملف الإجازة من صحة (${accounts.map(b => BR_AR[b] || b).join("، ")})…`);
-  const x = await linkJob({ idNumber: c.id, accounts, name: c.name || "", psl: c.psl || "", companionId: c.companionId || "", pdf: true }, { totalMs: accounts.length * 200e3 });
-  if (isOffline(x)) return say("⚠️ صحتي ما استلم الطلب في كمبيوتر البيت — افتحه وجرّب مرة ثانية.");
+  if (!quiet) await say(`📄 أجيب ملف الإجازة من صحة (${accounts.map(b => BR_AR[b] || b).join("، ")})…`);
+  const x = await sehaJobRun({ idNumber: c.id, accounts, name: c.name || "", psl: c.psl || "", companionId: c.companionId || "", pdf: true }, { totalMs: accounts.length * 200e3 });
+  if (isOffline(x) || (x.status !== "done" && x.whyText)) return say(sehaOffText(x) + (quiet ? "\n📄 ملف الإجازة ما جاء — رد «صورة» على النتيجة بعد شوي." : ""));
   const hit = (x.result?.hits || [])[0], pdf = hit?.pdf;
   if (!pdf?.b64) {
     const why = { "not-complete": `حالتها في صحة: ${hit?.pdfSt || "مو مكتملة"} — ما لها طباعة`, "no-print": "ما لقيت زر الطباعة في صحة", "not-pdf": "صحة ما رجّعت ملف PDF", "no-row": "ما لقيت الإجازة في صحة", "too-big": "الملف كبير (أكثر من 2.5 ميجا)" }[hit?.pdfErr] || (x.result?.error ? (SEHA_ERR[String(x.result.error).split(" ")[0]] || x.result.error) : "ما قدرت أجيب الملف");
@@ -1164,13 +1172,33 @@ async function menuPick(opt, c, { say }) {
 const SEHA_ORDER = ["bawadi", "haramain", "watanak", "tala", "sulaimaniyah"];
 async function sehaCheck(c, say) {
   if (!c.id) return say("أحتاج رقم الهوية عشان أدوّر في صحة.");
-  if (!linkOn()) return say("⚠️ فحص صحة مو مفعّل — ناقص SEHA_LINK_KEY في Railway.");
-  if (!linkUp()) return say("⚠️ صحتي غير متصل في كمبيوتر البيت — افتح صحة وسجّل دخول وجرّب مرة ثانية.");
+  const nr = sehaNotReady(); if (nr) return say(nr);
   const accounts = c.branch ? [c.branch] : SEHA_ORDER;
-  await say(`🏥 أدوّر على ${c.id} في صحة من كمبيوتر البيت ${accounts.length > 1 ? "(ما فيه طلب بالموقع — بجرب كل الحسابات، ياخذ دقايق)" : `(حساب ${BR_AR[c.branch] || c.branch})`}…`);
-  const x = await linkJob({ idNumber: c.id, accounts, name: c.name || "", ref: c.ref || "", detail: true, psl: c.psl || "", type: c.type || "", leaveStart: c.leaveStart || "", visitDate: c.visitDate || "" }, { totalMs: accounts.length * 330e3 });
-  if (isOffline(x)) return say(`⚠️ صحتي ما استلم الطلب في كمبيوتر البيت${x?.error === "login" ? " (مو مسجّل دخول)" : ""} — افتحه وجرّب مرة ثانية.`);
-  return say(sehaText({ ...x, idNumber: c.id, name: c.name || "", ref: c.ref || "", type: c.type || "", leaveStart: c.leaveStart || "", visitDate: c.visitDate || "" }));
+  await say(`🏥 أدوّر على ${c.id} في صحة ${accounts.length > 1 ? "(ما فيه طلب بالموقع — بجرب كل الحسابات، ياخذ دقايق)" : `(حساب ${BR_AR[c.branch] || c.branch})`}…`);
+  const x = await sehaJobRun({ idNumber: c.id, accounts, name: c.name || "", ref: c.ref || "", detail: true, psl: c.psl || "", type: c.type || "", leaveStart: c.leaveStart || "", visitDate: c.visitDate || "" }, { totalMs: accounts.length * 330e3 });
+  if (isOffline(x)) return say(sehaOffText(x));
+  await say(sehaText({ ...x, idNumber: c.id, name: c.name || "", ref: c.ref || "", type: c.type || "", leaveStart: c.leaveStart || "", visitDate: c.visitDate || "" }) + (x.via ? `\n🖥 من: ${x.via}` : ""));
+  // (3.9.0) إجازة الطلب (صف رمز الخدمة، أو أحدث صف) مكتملة → ملفها يجي على طول
+  const hit = (x.result?.hits || [])[0], st = hit ? sehaRowSt(hit, Number.isInteger(hit.pslRow) ? hit.pslRow : 0) : "";
+  if (!/مكتمل/.test(st)) return;
+  const r0 = c.reqId ? memDoc(c.reqId)?.data() : null;
+  return sehaPdf({ id: c.id, name: c.name || "", account: hit.account, branch: c.branch || "", psl: c.psl || "", companionId: r0?.type === "companion" ? String(r0.companionId || "") : "", st }, say, true)
+    .catch(e => { log.warn({ err: String(e?.message || e) }, "صحة: الملف التلقائي"); });
+}
+/* (3.9.0) أجهزة «فحص صحة»: أنس يربط الجهاز بالرقم اللي تعرضه الأداة · «أجهزة صحة» · «افصل جهاز <اسم>» */
+async function sehaDevCmd(m, jid, text) {
+  const d = parseDevCmd(text); if (!d) return false;
+  const say = x => sock.sendMessage(jid, { text: x }, { quoted: m });
+  if (d.cmd === "pair") {
+    const a = pairApprove(d.code, d.name);
+    await say(a.ok ? `✅ انربط الجهاز باسم «${a.name}».\nجرّبه: أرسل هوية مراجع مع كلمة «منصه».` : "ما لقيت جهاز ينتظر بهالرقم.\nتأكد إن كروم مفتوح على الجهاز، وافتح نافذة الأداة وأرسل الرقم اللي فيها (يتغيّر لو انتهى وقته).");
+    if (a.ok) log.info({ name: a.name }, "فحص صحة: ربط جهاز");
+    return true;
+  }
+  if (d.cmd === "list") { await say(devicesText()); return true; }
+  const a = unpair(d.name);
+  await say(a.ok ? `🔌 انفصل «${a.name}» — ما عاد يوصله أي طلب. لو تبغاه يرجع: اربطه من جديد بالرقم اللي يطلع في نافذته.` : a.n ? "فيه أكثر من جهاز بهالاسم — افصله من اسمه الكامل:\n" + devicesText() : `ما لقيت جهاز باسم «${d.name}».\n${devicesText()}`);
+  return true;
 }
 const SEHA_ERR = { login: "صحة في كمبيوتر البيت مو مسجّلة دخول — ادخل فيها وبعدها اطلب مرة ثانية", "form-open": "فيه إجازة مفتوحة في صحة بكمبيوتر البيت — ما لمستها",
   account: "ما قدرت أبدّل الحساب في صحة", noperm: "صحة قالت «لا تملك الصلاحيات» لهالحساب — جرّب مرة ثانية", nav: "ما لقيت صفحة الإجازات المرضية", nofield: "ما لقيت خانة البحث في صحة", timeout: "صحة ما ردت (بطيئة) — جرّب مرة ثانية",
@@ -1184,7 +1212,7 @@ const sehaRow = (H, row) => (row || []).map((v, i) => [String(H?.[i] || "").trim
 function sehaText(x) {
   const R = x.result || {}, who = `${x.name ? x.name + " · " : ""}${x.idNumber}`, err = x.error || R.error;
   const tried = (R.tried || []).map(b => BR_AR[b] || b).join("، ");
-  if (err && !(R.hits || []).length) return `🏥 ${who}\n❌ ${SEHA_ERR[String(err).split(" ")[0]] || err}${tried ? `\n(دوّرت في: ${tried})` : ""}`;
+  if (err && !(R.hits || []).length) return `🏥 ${who}\n❌ ${x.whyText || SEHA_ERR[String(err).split(" ")[0]] || err}${tried ? `\n(دوّرت في: ${tried})` : ""}`;
   const hits = R.hits || [];
   if (!hits.length) return `🏥 ${who}\nما فيه إجازة بهالهوية في صحة${tried ? ` (دوّرت في: ${tried})` : ""}.`;
   const our = ourDates(x);
@@ -1217,6 +1245,8 @@ async function onIncoming(m) {
   if (!team && !admin && !can("PATIENT_DM", "inquiries")) return;                    // (2.20.0) خانة خاص المراجعين
   // (3.1.0) «تم/فتحت» بعد تنبيه «صحتي غير متصل» → نكمل فحص الاستفسارات اللي تنتظر
   if (admin && text && !media && waitingAlert() && OPENED_RE.test(text)) { await sehaResume(t => sock.sendMessage(jid, { text: t }).catch(() => {})); return; }
+  // (3.9.0) أجهزة «فحص صحة» — من أنس بس: «اربط 123456» · «أجهزة صحة» · «افصل جهاز …» (قبل أي قارئ ثاني يلقط الرقم)
+  if (admin && text && !media && await sehaDevCmd(m, jid, text).catch(e => { log.warn({ err: String(e?.stack || e) }, "أجهزة فحص صحة"); return false; })) return;
   // رد أنس على تنبيه «صورة ECG بدون رقم» أو رقم صورة ناقصة
   if ((team || admin) && text && !media && await ecgDM(m, team || "anas", text).catch(e => { log.warn({ err: String(e?.message || e) }, "ECG رد"); return false; })) return;
   if (await handleAdminRelay(m, senderPhone, text).catch(e => { log.warn({ err: String(e?.message || e) }, "رد المسؤول للمراجع"); return false; })) return;   // رد المسؤول على استفسار مراجع
@@ -1928,13 +1958,13 @@ async function main() {
   initHrVac({ db, log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });
   initEcg({ db: diskDb(rawDb, (fs.existsSync("/data") ? "/data/store" : "./store") + "/fdb", log), log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, team: TEAM });   // (3.1.0) ECG والبانوراما على قرص البوت — صفر قراءات
   initPolls({ log, getSock: () => sock }); onPoll("menu", menuPick); onPoll("sehaBack", sehaBackPick);
-  initLink({ log, dmAdmin }); takeQueue();                                            // (3.1.0) خط صحة المباشر — (3.2.0) ما عاد فيه انتظار تلقائي
+  initLink({ log, dmAdmin }); takeQueue(); initCheck({ log });                                            // (3.1.0) خط صحة المباشر — (3.2.0) ما عاد فيه انتظار تلقائي
   // (2.15.0) سيرفر صغير: جهاز الأشعة (SabaPano) يسأل البوت عن طلبات البانوراما ويرجّع الصور — يحتاج «Generate Domain» في Railway + PANO_KEY
   if (!globalThis.__sabaHttp) {
     globalThis.__sabaHttp = http.createServer((req, res) => panoHttp(req, res).catch(e => { log.warn({ err: String(e?.message || e) }, "pano http"); try { if (!res.headersSent) { res.writeHead(500); res.end("error"); } } catch {} }));
     globalThis.__sabaHttp.requestTimeout = 15 * 60e3;
     const ports = [...new Set([+process.env.PORT || 8080, 8080])];                     // Railway: المنفذ اللي يحدده، و8080 احتياط
-    ports.forEach((pt, i) => { const sv = i ? http.createServer(globalThis.__sabaHttp.listeners("request")[0]) : globalThis.__sabaHttp; sv.requestTimeout = 15 * 60e3; sv.on("error", e => log.warn({ err: String(e?.message || e), pt }, "سيرفر")); if (attachLink(sv) && !i) log.info("خط صحة: جاهز على /seha-link"); sv.listen(pt, () => log.info({ port: pt }, "سيرفر البانوراما شغّال")); });
+    ports.forEach((pt, i) => { const sv = i ? http.createServer(globalThis.__sabaHttp.listeners("request")[0]) : globalThis.__sabaHttp; sv.requestTimeout = 15 * 60e3; sv.on("error", e => log.warn({ err: String(e?.message || e), pt }, "سيرفر")); if (attachLink(sv) && !i) log.info("خط صحة: جاهز على /seha-link"); attachCheck(sv, { others: linkOn() ? ["/seha-link"] : [] }); sv.listen(pt, () => log.info({ port: pt }, "سيرفر البانوراما شغّال")); });
   }
   initGroup({ db, log, admin: process.env.ADMIN_PHONE || "", majed: "", getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS });
   initAssist({ log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, teamOf, doctorNames: boardDoctorNames, download: downloadMediaMessage, licText: () => LIC?.groupText() || "",

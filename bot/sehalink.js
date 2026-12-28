@@ -92,6 +92,7 @@ export function attachLink(server) {
   server.on("upgrade", (req, sock, head) => {
     let path = "";
     try { path = new URL(req.url || "/", "http://x").pathname; } catch { /* */ }
+    if (path === "/seha-check") return;                                             // (3.9.0) خط أجهزة «فحص صحة» — يمسكه sehacheck.js
     if (path !== "/seha-link") return sock.destroy();
     wss.handleUpgrade(req, sock, head, ws => onConn(ws));
   });
