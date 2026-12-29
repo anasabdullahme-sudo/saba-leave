@@ -891,6 +891,7 @@ async function apply(evs, ctx) {
       if (e.__new) same = null; else if (e.__vstart) same = next.vacations.find(v => v.doctorId === d.id && (e.__vid ? v.id === e.__vid : v.start === e.__vstart)) || null;
       // إجازة شغّالة تخلص قبل البداية الجديدة = إجازة ثانية (ما نمسح الشغّالة)
       if (same && (e.__start || e.__last) && same.start <= t.iso && same.end && same.end < e.start_date) same = null;
+      if (same && e.__set && e.end_date && e.end_date < same.start) same = null;      // تخلص قبل ما تبدأ المسجّلة = إجازة ثانية («إجازة يوم 3/1» والمسجّلة من 5/1)
       if (same) {
         if (e.__set) same.end = e.end_date || "";                                    // (3.8.0) نهاية مؤكدة (كانت مفتوحة، أو أنس وافق يقصّرها)
         else if (e.end_date && (!same.end || e.end_date > same.end)) same.end = e.end_date;   // تمديد، أو كانت مفتوحة وانعرفت نهايتها
@@ -1178,9 +1179,10 @@ function docSeg(text, d) {
   const seg = docLines(text, d), parts = String(seg || "").split(/\n+|[،,؛]+|\.(?=\s|$)|\s+(?=و\s*(?:د\s*\.|د\s|دكتور|دكتوره|دكتورة|الدكتور))/).map(x => x.trim()).filter(Boolean);
   const blocks = [], head = []; let cur = null;
   for (const p of parts) { const k = fuzzyPick(p); if (k) { cur = { id: k.id, parts: [p] }; blocks.push(cur); } else if (cur) cur.parts.push(p); else head.push(p); }
-  const ids = new Set(blocks.map(b => b.id)); if (ids.size < 2) return seg;
-  const mine = blocks.filter(b => b.id === d.id); if (!mine.length) return null;
-  return [...head, ...mine.flatMap(b => b.parts)].join("\n");
+  let own = seg;
+  if (new Set(blocks.map(b => b.id)).size >= 2) { const mine = blocks.filter(b => b.id === d.id); if (!mine.length) return null; own = [...head, ...mine.flatMap(b => b.parts)].join("\n"); }
+  if (/(^|\s)(لهم|لهن|لهما)(\s|$)/.test(norm(own)) && namedIn(String(text || ""), docs()).length > 1) return null;   // «آخر يوم لهم» = جملة مشتركة لأكثر من طبيب
+  return namedIn(own, docs()).some(x => x.id !== d.id) ? null : own;                // باقي معه اسم طبيب ثاني («… وياسر إجازة بكره» بدون فاصلة) → ما انفصلوا
 }
 const DATE_LIKE = /\d{1,2}\s*[\/\-]\s*\d{1,2}|^\d{4}-\d{2}-\d{2}$/;
 const DAY_KINDS = new Set(["absent_today", "late", "appointments_only", "present", "starts_at", "leaves_at"]);
@@ -1263,12 +1265,13 @@ function fixEvents(evs, text, quoted, by) {
       const plan = lastDayPlan((board?.vacations || []).filter(v => v.doctorId === d.id), t.iso, LD.day, LD.after);
       if (plan.mode === "ask" || plan.mode === "later") continue;                   // إجازة شغّالة تغطي اليوم، أو إجازة مسجّلة بعدها: نخليها للفهم العادي
       const mine = out.filter(e => who(e)?.id === d.id), tv = plan.v || null;
-      if (!mine.some(e => ["vacation", "leaves_branch", "moved"].includes(e.kind) || (e.kind === "absent_today" && [LD.day, LD.after].includes(e.date || t.iso)))) continue;
+      const early = e => e.kind === "vacation" && e.end_date && e.end_date < LD.day && (!e.start_date || e.start_date < LD.day);   // إجازة ثانية تخلص قبل آخر يوم → ما تنلمس
+      if (!mine.some(e => (e.kind === "vacation" && !early(e)) || ["leaves_branch", "moved"].includes(e.kind) || (e.kind === "absent_today" && [LD.day, LD.after].includes(e.date || t.iso)))) continue;
       const aft = afterLastDay(seg), quit = saidQuit(seg); let has = false;
       for (const e of mine) {
         if ((e.kind === "absent_today" || e.__branch) && [LD.day, LD.after].includes(e.date || t.iso)) { e.__drop = true; continue; }
         if (e.kind === "leaves_branch" || e.kind === "moved") { if (quit) { e.start_date = LD.after; e.__last = LD.day; has = true; continue; } e.kind = "vacation"; e.end_date = ""; }
-        if (e.kind !== "vacation") continue;
+        if (e.kind !== "vacation" || early(e)) continue;
         if (has) { e.__drop = true; continue; } has = true;
         const aiEnd = e.end_date || "";
         e.start_date = LD.after; e.__last = LD.day;

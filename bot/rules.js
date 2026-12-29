@@ -218,7 +218,8 @@ const WDS = { "احد": 0, "اثنين": 1, "ثلاثاء": 2, "ثلاثا": 2, 
 const WDN = "احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت";
 const DMX = p => `(?<${p}d>\\d{1,2})\\s*(?<${p}s>[\\/\\-])\\s*(?<${p}m>\\d{1,2})(?:\\s*[\\/\\-]\\s*\\d{2,4})?`;
 // يوم مكتوب: اسم يوم (ومعه تاريخه لو انكتب: «الخميس 7/1» = التاريخ هو اللي يمشي) / اليوم / بكره / بعد بكره / تاريخ. ينحط مرة وحدة في أي نمط (خاناته بأسماء)
-const DAYX = `(?:(?:يوم\\s+)?(?:ال)?(?<wd>${WDN})(?<nx>\\s+(?:القادم|الجاي|الجايه))?(?:\\s+(?:الموافق\\s+)?${DMX("a")})?|(?<td>اليوم)|(?<d2>بعد\\s+(?:بكره|بكرا|غد|غدا))|(?<d1>بكره|بكرا|غدا|الغد)|(?:يوم\\s+)?${DMX("b")})(?![\\p{L}\\d])`;
+const WD_A = "اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت";   // «احد» لحالها = «أي أحد» مو يوم الأحد → لازم «الأحد» أو «يوم أحد»
+const DAYX = `(?:(?:(?:يوم\\s+)?(?:هال|ال)?(?<wd>${WD_A})|(?:يوم\\s+(?:هال|ال)?|هال|ال)(?<wd2>احد))(?<nx>\\s+(?:القادم|الجاي|الجايه))?(?:\\s+(?:الموافق\\s+)?${DMX("a")})?|(?<td>اليوم)|(?<d2>بعد\\s+(?:بكره|بكرا|باكر|غد|غدا))|(?<d1>بكره|بكرا|باكر|غدا|الغد)|(?:يوم\\s+)?${DMX("b")})(?![\\p{L}\\d])`;
 /** يوم/شهر → تاريخ: آخر مرة مرّت لو كانت قريبة (45 يوم — «كان آخر يوم له 31/12» يوم 2/1 = قبل يومين)، وإلا أول مرة جاية. «1-9» بالشرطة = ساعات مو تاريخ */
 export function dmNear(d, mo, sep, today) {
   if (!(d >= 1 && d <= 31 && mo >= 1 && mo <= 12) || !ISO(today)) return "";
@@ -230,7 +231,8 @@ export function dmNear(d, mo, sep, today) {
 /** نتيجة DAYX → تاريخ. اسم يوم = أقرب واحد جاي (واليوم نفسه ينحسب)، ومع «القادم» واليوم هو نفسه = الأسبوع الجاي */
 function dayAt(m, today) {
   const g = m?.groups || {};
-  if (g.wd) { const x = g.ad ? dmNear(+g.ad, +g.am, g.as, today) : ""; if (x) return x; const k = (WDS[g.wd] - dWd(today) + 7) % 7; return dPlus(today, k === 0 && g.nx ? 7 : k); }
+  const wd = g.wd || g.wd2;
+  if (wd) { const x = g.ad ? dmNear(+g.ad, +g.am, g.as, today) : ""; if (x) return x; const k = (WDS[wd] - dWd(today) + 7) % 7; return dPlus(today, k === 0 && g.nx ? 7 : k); }
   if (g.td) return today;
   if (g.d2) return dPlus(today, 2);
   if (g.d1) return dPlus(today, 1);
@@ -248,15 +250,16 @@ const OTHER_THING = /^(?:(?:له|لها|لهم)\s+)?(?:(?:في|علي|من)\s+|�
  */
 export function lastDayIn(text, today) {
   const raw = String(text ?? ""), t = flat(raw); if (!t || !ISO(today)) return null;
-  if (/[?؟]/.test(raw) || QW.test(t)) return null;                                // سؤال
   const P = new RegExp(`(^|\\s)([وف]?)${LASTW}(?=\\s|$)`, "u").exec(t); if (!P) return null;
+  const ln = raw.split(/\n+/).find(l => new RegExp(LASTW, "u").test(flat(l))) ?? raw;   // السؤال في نفس سطر «آخر يوم» بس («…الخميس ⏎ مين بيغطي؟» مو سؤال عنه)
+  if (/[?؟]/.test(ln) || QW.test(flat(ln))) return null;
   const tail = t.slice(P.index + P[0].length).trim(), head = t.slice(0, P.index).trim();
   if (/(?:^|\s)(?:مو|مهو|مهي|مب|موب|مش|ماهو|ماهي|ليس|ليست|ما\s+هو|ما\s+هي|ما\s+كان|ما\s+كانت|لا|كان|كانت|كانو)$/.test(head)) return null;   // نفي / ماضي
   if (/^(?:(?:له|لها|لهم|في|من|ل)\s+){0,2}(?:ال|لل|بال|ل|ب)?اجاز/.test(tail) || /اجاز\S*$/.test(head)) return null;      // آخر يوم إجازة / إجازته آخر يوم…
   const work = /اخر\s+(?:دوام|شفت)|اخر\s+يوم\s+(?:عمل|دوام|شغل)/.test(P[0]);
   if (!work && /اجاز/.test(head)) return null;                                  // «إجازتها لين الخميس آخر يوم» = نهاية إجازة، مو آخر دوام
   if (new RegExp(`(?:^|\\s)(?:الى|الي|لين|الين|لغايه|لحد|حتي)\\s+${DAYX}$`, "u").test(head)) return null;   // «… لين الخميس آخر يوم»
-  if (OTHER_THING.test(tail) || new RegExp(`^ل(?!ل?${DOC_T}(?:\\s|$))ل?\\S{3,}`, "u").test(tail)) return null;   // آخر يوم لشي ثاني: «للعرض» / «في الفترة المسائية»
+  if (OTHER_THING.test(tail) || new RegExp(`^لل(?!${DOC_T}(?:[\\s\\/]|$))\\S{2,}`, "u").test(tail)) return null;   // آخر يوم لشي ثاني: «للعرض» / «في الفترة المسائية»
   const cut = tail.split(AFTER_SPLIT)[0];
   let day = "", pre = cut;
   const B = new RegExp(`(?:^|\\s)[وف]?${DAYX}(?:\\s+(?:هو|هي|يكون|بيكون|حيكون|سيكون|راح\\s+يكون))?$`, "u").exec(head);   // «الخميس آخر يوم له»
@@ -307,7 +310,7 @@ export function untilDayIn(text, today) {
   const head = t.slice(0, m.index).trim();
   // «من الأحد إلى الخميس» = أيام الأسبوع (جدول ثابت) مو «لين الخميس» · «من 3/1 إلى 5/1» = مدى له بداية غير اليوم → نخليه للفهم العادي
   const F = new RegExp(`(?:^|\\s)(?:من\\s+)?${DAYX}$`, "u").exec(head), fd = F ? dayAt(F, today) : "";
-  if (F && (F.groups.wd || (fd && fd !== today))) return "";
+  if (F && (F.groups.wd || F.groups.wd2 || (fd && fd !== today))) return "";
   // «تأجل / انتقل دوامه إلى يوم الخميس» = الخميس نفسه، مو «لين الخميس»
   if (/(?:^|\s)\S*(?:تاجل|تاجيل|اجل|اجلنا|اجلت|اجلو|ينتقل|تنتقل|انتقل|نقل|نقلنا|تحول|تحويل|حولنا|حول|يتحول|بدل)\S*(?:\s|$)/.test(head)) return "";
   return dayAt(m, today);
@@ -375,9 +378,9 @@ export function absDays(text, base) {
   let s = String(text ?? ""); if (!ISO(base)) return s;
   const dm = iso => `${+iso.slice(8, 10)}/${+iso.slice(5, 7)}`, B = "(^|[\\s،,.؛:*«(])", E = "(?=$|[\\s،,.؛:*»)!؟?])";
   s = s.replace(new RegExp(`${B}بعد\\s+(?:بكره|بكرة|بكرا|غدٍ|غد|غداً|غدا)${E}`, "gu"), (_, p) => `${p}يوم ${dm(dPlus(base, 2))}`);
-  s = s.replace(new RegExp(`${B}(?:بكره|بكرة|بكرا|غداً|غدا|الغد)${E}`, "gu"), (_, p) => `${p}يوم ${dm(dPlus(base, 1))}`);
+  s = s.replace(new RegExp(`${B}([وف]?)(?:بكره|بكرة|بكرا|باكر|غداً|غدا|الغد)${E}`, "gu"), (_, p, c) => `${p}${c}يوم ${dm(dPlus(base, 1))}`);
   s = s.replace(new RegExp(`${B}([وف]?)اليوم${E}`, "gu"), (_, p, c) => `${p}${c}يوم ${dm(base)}`);
-  s = s.replace(new RegExp(`${B}((?:يوم\\s+)?[وف]?(?:بال|لل|ال|ب|ل)?(?:[أاإ]حد|[أاإ]ثنين|ثلاثاء|ثلاثا|[أاإ]ربعاء|[أاإ]ربعا|خميس|جمع[ةه]|سبت))(\\s+(?:القادم|الجاي|الجاية|الجايه))?(?!\\s*\\*?\\s*(?:الموافق\\s+)?[\\d٠-٩]{1,2}\\s*[\\/\\-])(?![\\p{L}])`, "gu"),
-    (_, p, w, nx) => { const k0 = WDS[n(w).replace(/^يوم\s+/, "").replace(/^[وف]?(?:بال|لل|ال|ب|ل)?(?=(?:احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت)$)/, "")]; if (k0 == null) return _; const k = (k0 - dWd(base) + 7) % 7; return `${p}${w} ${dm(dPlus(base, k === 0 && nx ? 7 : k))}`; });
+  s = s.replace(new RegExp(`${B}((?:[وف]?يوم\\s+)?[وف]?(?:بال|لل|هال|ال|ب|ل)?(?:[أاإ]ثنين|ثلاثاء|ثلاثا|[أاإ]ربعاء|[أاإ]ربعا|خميس|جمع[ةه]|سبت)|(?:[وف]?يوم\\s+(?:ال)?|[وف]?(?:بال|لل|هال|ال))[أاإ]حد)(\\s+(?:القادم|الجاي|الجاية|الجايه))?(?!\\s*\\*?\\s*(?:الموافق\\s+)?[\\d٠-٩]{1,2}\\s*[\\/\\-])(?![\\p{L}])`, "gu"),
+    (_, p, w, nx) => { const k0 = WDS[n(w).replace(/^[وف]?يوم\s+/, "").replace(/^[وف]?(?:بال|لل|هال|ال|ب|ل)?(?=(?:احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت)$)/, "")]; if (k0 == null) return _; const k = (k0 - dWd(base) + 7) % 7; return `${p}${w} ${dm(dPlus(base, k === 0 && nx ? 7 : k))}`; });
   return s;
 }
