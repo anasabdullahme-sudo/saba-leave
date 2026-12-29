@@ -294,10 +294,21 @@ export function vacPick(id, iso = A.nowR().iso, nowOnly = false) {              
   return near.length || nowOnly ? near : L.length === 1 ? L : [];
 }
 const YES_RM = { test: t => saidYesRemove(A.norm(t)) };                         // (3.8.0) نفس قاعدة القروب: «تمام خله» / «اوكي لا تشيله» = يبقى
-const isBotQ = q => /✅|📋|↩️|🗓|🌙|🔎|#[A-Z0-9]{3,5}(?![A-Z0-9])/.test(String(q || ""));   // رسالة من البوت نفسه (تقرير / اقتراح)
+const isBotQ = q => /✅|📋|↩️|🗓|🌙|🔎|اللي (?:بسويه لو وافقت|كنت بسويه):|أطبّق؟|ما سويت هذا|ما انحفظ|ما دخل في الاقتراح|اعتماد النقطة|آخر دوام له [^\n]*، وبعده|#[A-Z0-9]{3,5}(?![A-Z0-9])/.test(String(q || ""));   // رسالة من البوت نفسه (تقرير / اقتراح)
 const START_W = /(^|\s)[وف]?(تبدا|يبدا|تبدي|بدايتها|بدايته|بدايه\s+(ال)?اجاز\S*|تتاجل|تاجلت|اجلها|اجلت|تتقدم|تقدمت|قدمها)(\s|$)/;
-/** سطر الطبيب من النص (أو النص كله لو ما انذكر اسمه) */
-const vacSeg = (a, src) => { const d = docOf(a.doctor_id), segs = d ? segsFor(d, src).map(s => s[0]) : []; return segs.length && mentioned(src, A.docs()).length > 1 ? segs.join("\n") : src; };
+/** كلام الطبيب نفسه من النص (النص كله لو ما انذكر غيره). سطر ما فيه غيره = السطر كله؛ سطر فيه أكثر من طبيب = من اسمه لين الاسم اللي بعده، وأول واحد في السطر له اللي قبل اسمه («إجازة مفتوحة للدكتورة هند … ود ياسر …») */
+const vacSeg = (a, src) => {
+  const d = docOf(a.doctor_id), all = d ? mentioned(src, A.docs()) : []; if (!d || all.length <= 1) return src;
+  const out = [];
+  for (const line of String(src || "").split(/\n+/)) {
+    const L = mentioned(line, A.docs()); if (!L.some(x => x.id === d.id)) continue;
+    if (L.length === 1) { out.push(line); continue; }
+    const at = x => { const g = segsFor(x, line)[0]?.[0]; return g ? line.indexOf(g) : -1; }, mine = segsFor(d, line).map(g => g[0]), i0 = at(d);
+    if (i0 > 0 && L.every(x => x.id === d.id || at(x) < 0 || at(x) > i0)) out.push(line.slice(0, i0));
+    out.push(...mine);
+  }
+  return out.length ? out.join("\n") : src;
+};
 /**
  * (3.9.3) قواعد ثابتة بعد الذكاء (29/12):
  *  • «آخر يوم له يوم كذا» = اليوم المذكور دوام عادي، واللي بعده (إجازة / غير متواجد / فرع ثاني) يبدأ من اليوم التالي. ما ينحذف إلا لو كتب «احذفه/شيله».
@@ -332,7 +343,7 @@ function dayRules(list, T2, txt, quoted = "") {
       return o;
     });
     if (bh && out.some(a => a.doctor_id === d.id && a.__bw)) out = out.filter(a => !(a.doctor_id === d.id && a.type === "branch_day"));   // الشفت الثاني في فرع ثاني ما يهمنا — ما ينحط «يوم في فرع ثاني» فوق دوام البوادي
-    const L = lastDayIn(src, t.iso);
+    const L = pool.length > 1 && /(^|\s)(لهم|لهن|لهما)(\s|$)/.test(nn(S0)) ? null : lastDayIn(src, t.iso);   // «آخر يوم لهم» = جملة مشتركة لأكثر من طبيب → ما نطبّقها على واحد ونترك الثاني
     if (L && L.day >= t.iso) {
       const X = L.day, after = L.after, aft = afterLastDay(src);
       const plan = lastDayPlan((A.getBoard()?.vacations || []).filter(v => v.doctorId === d.id || (d.code && String(v.code) === String(d.code))), t.iso, X, after), tv = plan.v || null;
@@ -343,13 +354,16 @@ function dayRules(list, T2, txt, quoted = "") {
         continue;
       }
       // الذكاء نفسه فهم إنه بيغيب / يطلع؟ لو لا (رجّع شي ثاني أو ولا شي) → القاعدة لحالها ما تحفظ: تعرض وتنتظر «نعم»
-      const understood = out.some(a => a.doctor_id === d.id && (a.type === "remove_doctor" || (!a.__bad && (a.type === "vacation" || a.type === "branch_day" || (a.type === "status" && a.kind === "absent_today")))));
+      const early = a => a.type === "vacation" && ISO(a.end_date) && a.end_date < X && (!ISO(a.start_date) || a.start_date < X);   // إجازة ثانية تخلص قبل آخر يوم («إجازة بكره وآخر يوم لها الخميس») → ما تنلمس
+      const understood = out.some(a => a.doctor_id === d.id && (a.type === "remove_doctor" || (!a.__bad && ((a.type === "vacation" && !early(a)) || a.type === "branch_day" || (a.type === "status" && a.kind === "absent_today")))));
       // السطر اللي ينحفظ: من اليوم التالي. إجازة مسجّلة تغطي ذاك اليوم = نفسها تتأخر بدايتها ونهايتها ونوعها يبقون (إلا لو كتب غيرهم). اللي خلصت قبل ما تنلمس (سطر جديد)
       const mk = (r, aiEnd) => {
-        const end = ISO(aiEnd) && aiEnd >= after && endWritten(src, after, t.iso) ? aiEnd : tv && plan.mode !== "later" && tv.end && tv.end >= after ? tv.end : "";
+        const written = ISO(aiEnd) && aiEnd >= after && endWritten(src, after, t.iso);
+        const sep = plan.mode === "later" && written && aiEnd < tv.start, use = tv && !sep ? tv : null;   // كتب نهاية قبل الإجازة المسجّلة الجاية → سطر لحاله، ما تندمج
+        const end = written ? aiEnd : use && plan.mode !== "later" && use.end && use.end >= after ? use.end : "";
         return { ...r, type: "vacation", doctor_id: d.id, start_date: after, ...(end ? { end_date: end } : { __open: true }), __last: X, __start: true,
-          vtype: aft.explicit || !tv || plan.mode === "later" ? aft.label : tv.type || aft.label, ...(tv ? { __vid: tv.id || "", __vstart: tv.start } : { __new: true }),
-          ...(plan.mode === "later" ? { __confirm: true, __note: `عنده إجازة مسجّلة من ${dmy(tv.start)}${tv.end ? " لين " + dmy(tv.end) : " (مفتوحة)"} — بتندمج في هذي` } : {}) };
+          vtype: aft.explicit || !use || plan.mode === "later" ? aft.label : use.type || aft.label, ...(use ? { __vid: use.id || "", __vstart: use.start } : { __new: true }),
+          ...(use && plan.mode === "later" ? { __confirm: true, __note: `عنده إجازة مسجّلة من ${dmy(use.start)}${use.end ? " لين " + dmy(use.end) : " (مفتوحة)"} — بتندمج في هذي` } : {}) };
       };
       let kept = false, has = false;
       out = out.flatMap(a => {
@@ -358,7 +372,7 @@ function dayRules(list, T2, txt, quoted = "") {
         if (a.__bad) return [a];
         if (a.type === "status" && a.kind === "absent_today" && [X, after].includes(ISO(a.date) ? a.date : t.iso)) return [];
         if (a.type === "branch_day" && aft.kind === "branch") return [];
-        if (a.type !== "vacation") return [a];
+        if (a.type !== "vacation" || early(a)) return [a];
         if (has) return []; has = true;
         const { end_date, __open, __fixed, ...r } = a;
         return [mk(r, end_date)];
@@ -377,8 +391,10 @@ function guardActs(list, T2, txt = "", quoted = "") {
     // (3.9.3) 29/12: «إجازته المفتوحة تبدأ من 1/1» انحفظت «لين 31/12» — الذكاء حط نهاية من عنده. «مفتوحة» في كلام الطبيب نفسه وما فيه نهاية مكتوبة = بدون نهاية مهما رجّع.
     //   «مفتوحة» جاية من تقرير البوت المسحوب بس (أو من سطر طبيب ثاني) → مثل قبل: تنفتح بس لو الذكاء ما رجّع نهاية
     if (a.type === "vacation") {
-      const own = vacSeg(a, quoted && !isBotQ(quoted) ? T2 : txt), noEnd = !ISO(a.end_date) || a.end_date === a.start_date;
-      if (isOpenEnded(own) ? (noEnd || !endWritten(own, a.start_date, t.iso)) : (noEnd && isOpenEnded(vacSeg(a, T2)))) { const { end_date, ...r } = a; a = { ...r, __open: true, ...(ISO(end_date) && end_date !== a.start_date ? { __fixed: true } : {}) }; }
+      const own = vacSeg(a, quoted && !isBotQ(quoted) ? T2 : txt), noEnd = !ISO(a.end_date) || a.end_date === a.start_date, me = a;
+      // إجازتين لنفس الطبيب في رسالة وحدة («إجازة بكره … وبعدها إجازة مفتوحة»): «مفتوحة» للي بدون نهاية، واللي لها نهاية تبقى مثل ما هي
+      const sib = ISO(a.end_date) && list.some(b => b !== me && b.type === "vacation" && b.doctor_id === a.doctor_id && !ISO(b.end_date));
+      if (!sib && (isOpenEnded(own) ? (noEnd || !endWritten(own, a.start_date, t.iso)) : (noEnd && isOpenEnded(vacSeg(a, T2))))) { const { end_date, ...r } = a; a = { ...r, __open: true, ...(ISO(end_date) && end_date !== a.start_date ? { __fixed: true } : {}) }; }
     }
     if (a.type === "vacation" && START_W.test(nn(txt))) a = { ...a, __start: true };   // (3.9.3) «تبدأ من / بدل» = أنس يحدد البداية بنفسه
     // «إجازته تبدأ من 1/1» وما كتب نهاية: النهاية المسجّلة تبقى مثل ما هي (مفتوحة تبقى مفتوحة) — ما نسأله «لين متى» عن شي ما غيّره
@@ -590,7 +606,8 @@ export async function handle(m, text, { forwarded = false } = {}) {
     const bad = actions.map(a => check(a)).filter(Boolean);
     if (bad.length) { await dmC(`${reply}\n\n⚠️ ${bad.join("\n⚠️ ")}`); return true; }
     proposal = { at: Date.now(), actions, summary: actions.map(describe).join("\n") }; persist();
-    await dmC(`${reply}\n\n${PROP_HEAD}\n${proposal.summary}\n\nأطبّق؟ رد «نعم» أو «لا».`.trim());
+    // (3.9.3) تغيير دوام ناقصه المدة وما دخل في الاقتراح → ينكتب، ما يضيع بسكات
+    await dmC(`${reply}\n\n${PROP_HEAD}\n${proposal.summary}\n\nأطبّق؟ رد «نعم» أو «لا».${held.length ? `\n\nℹ️ وهذا ما دخل في الاقتراح (ما انكتبت مدته) — اكتبه لي لحاله بعدها:\n${held.map(describe).join("\n")}` : ""}`.trim());
     return true;
   }
   const ask = held.length ? askDurText(held) : "";
