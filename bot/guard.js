@@ -7,7 +7,7 @@
 import fs from "fs";
 import path from "path";
 import { aiStrong, strongReady, aiStats } from "./ai.js";
-import { nameCandidates } from "./rules.js";
+import { nameCandidates, absDays, dmNear } from "./rules.js";
 import { lessonsBlock } from "./lessons.js";
 import { firePoll } from "./polls.js";
 import { nowMs, inCompare } from "./clock.js";
@@ -977,6 +977,7 @@ export function reviewItems(rep) {
 export function adoptOf(text, quoted = "", lastBot = "") {
   const nrm = String(text || "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ً-ْـ]/g, "").replace(/(\d)\s*و\s*(\d)/g, "$1 $2").trim();
   const m = /^(?:اعتمد|اعتمده|اعتمدها|طبق|طبقه|طبقها)\s+(?:(?:النقطه|نقطه|النقاط|رقم|الملاحظه|ملاحظه)\s+)?(.+)$/.exec(nrm); if (!m) return null;
+  if (!quoted && !/^اعتمد/.test(nrm)) return null;                                // بدون سحب التقرير: «اعتمد» بس («طبق 2» ممكن تكون عن شي ثاني)
   const nums = []; for (const w of m[1].split(/\s+و\s*|\s*[,،]\s*|\s+/).filter(Boolean)) { const k = /^#?\d{1,2}$/.test(w) ? +w.replace("#", "") : ORD[w]; if (!k) return null; if (!nums.includes(k)) nums.push(k); }
   if (!nums.length) return null;
   const src = REP_RE.test(quoted) ? quoted : !quoted && REP_RE.test(lastBot) ? lastBot : !quoted && S.night?.last && Date.now() - (S.night.lastAt || 0) < 20 * 3600e3 ? S.night.last : "";
@@ -990,7 +991,9 @@ export function adoptOf(text, quoted = "", lastBot = "") {
   const day = (/أمس\s*\(?\s*((?:الأحد|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت)\s+\d{1,2}\/\d{1,2})/.exec(src) || [])[1] || "";
   const body = picks.map(it => `[اعتماد من تقرير المراجعة — النقطة ${it.n}]\nالرسالة الأصلية (كتبها ${it.by || "—"}${day ? ` أمس ${day} — «اليوم/بكره» فيها محسوبة من ذاك اليوم` : ""}): «${it.text}»\nاللي انحفظ منها: ${it.res || "—"}\nالصحيح اللي لازم يكون محفوظ: ${it.right}`).join("\n\n");
   // rules = النص اللي تمشي عليه القواعد الثابتة: الرسالة + «الأقرب» بس (سطر «اللي انحفظ» فيه الغلط نفسه — «لين 31/12» — وما نبيه ينحسب كلام مكتوب)
-  return { nums, rules: picks.map(it => `${it.text}\n${it.right}`).join("\n"), text: `${body}\n\nالمطلوب: عدّل الجدول عشان يطابق «الصحيح» بالضبط، على نفس الطبيب المذكور في الرسالة الأصلية. لا تضيف شي مو مكتوب في «الصحيح».`, head: `📌 اعتماد ${nums.length > 1 ? "النقاط " + nums.join(" و") : "النقطة " + nums[0]} من ${L === P.shadow && !stored.length ? "ملاحظات المراجع الثاني" : "مراجعة رسايل أمس"}${picks.map(it => `\n• ${it.by || "—"}: «${one(it.text, 70)}»`).join("")}\n\n` };
+  // «بكره / اليوم / الخميس» في رسالة أمس محسوبة من يوم كتابتها → نحولها تواريخ صريحة قبل ما تمشي عليها القواعد (وإلا «بكره» تصير بكرة اليوم)
+  const dm0 = /(\d{1,2})\/(\d{1,2})/.exec(day), base = dm0 ? dmNear(+dm0[1], +dm0[2], "/", A.nowR().iso) : "", abs = x => (base ? absDays(x, base) : x);
+  return { nums, rules: picks.map(it => `${abs(it.text)}\n${abs(it.right)}`).join("\n"), text: `${body}\n\nالمطلوب: عدّل الجدول عشان يطابق «الصحيح» بالضبط، على نفس الطبيب المذكور في الرسالة الأصلية. لا تضيف شي مو مكتوب في «الصحيح».`, head: `📌 اعتماد ${nums.length > 1 ? "النقاط " + nums.join(" و") : "النقطة " + nums[0]} من ${L === P.shadow && !stored.length ? "ملاحظات المراجع الثاني" : "مراجعة رسايل أمس"}${picks.map(it => `\n• ${it.by || "—"}: «${one(it.text, 70)}»`).join("")}\n\n` };
 }
 /**
  * اختبار ذاتي بعد كل نسخة جديدة (مرة وحدة): فحص الكود على الجدول الحي + ٣ أسئلة حقيقية للمراجع الثاني (صح / طبيب غلط / نوع غلط).

@@ -11,7 +11,7 @@ import { ai, aiReady, aiStats } from "./ai.js";
 import { initMenu, sendMenu, MENU_RE } from "./menu.js";
 import { readStats } from "./store.js";
 import { nowMs } from "./clock.js";
-import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid, deniesVacation, saidYesRemove, saidKeep, fitPair, coverPairs, coverSaid, coverRest, lastDayIn, afterLastDay, saidQuit, untilDayIn, bawadiHours, bawadiFit, saidVacEnd } from "./rules.js";
+import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid, deniesVacation, saidYesRemove, saidKeep, fitPair, coverPairs, coverSaid, coverRest, lastDayIn, afterLastDay, lastDayPlan, saidQuit, untilDayIn, bawadiHours, bawadiFit, endWritten } from "./rules.js";
 import { sendPoll, onPoll, setPollCc } from "./polls.js";
 import { lessonsBlock, addFix, initLessons } from "./lessons.js";
 import { aiStrong, strongReady } from "./ai.js";
@@ -886,13 +886,19 @@ async function apply(evs, ctx) {
     const dd = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
     for (const { d, e } of vacs) {
       // نفس الإجازة مسجّلة (من الموارد البشرية أو رسالة قبل)؟ ما نكررها — بس نمدّد النهاية لو أطول
-      const same = (next.vacations ||= []).find(v => v.doctorId === d.id && v.start && e.start_date && (dd(v.start, e.start_date) <= 3 || (v.start <= e.start_date && (!v.end || v.end >= e.start_date))));
+      let same = (next.vacations ||= []).find(v => v.doctorId === d.id && v.start && e.start_date && (dd(v.start, e.start_date) <= 3 || (v.start <= e.start_date && (!v.end || v.end >= e.start_date))));
+      // (3.9.3) «آخر يوم له»: السطر المقصود محدد من قبل (إجازة مسجّلة تتأخر بدايتها) أو سطر جديد — ما ندمج بالتخمين
+      if (e.__new) same = null; else if (e.__vstart) same = next.vacations.find(v => v.doctorId === d.id && (e.__vid ? v.id === e.__vid : v.start === e.__vstart)) || null;
+      // إجازة شغّالة تخلص قبل البداية الجديدة = إجازة ثانية (ما نمسح الشغّالة)
+      if (same && (e.__start || e.__last) && same.start <= t.iso && same.end && same.end < e.start_date) same = null;
       if (same) {
         if (e.__set) same.end = e.end_date || "";                                    // (3.8.0) نهاية مؤكدة (كانت مفتوحة، أو أنس وافق يقصّرها)
         else if (e.end_date && (!same.end || e.end_date > same.end)) same.end = e.end_date;   // تمديد، أو كانت مفتوحة وانعرفت نهايتها
         if (e.__v2 && e.start_date < same.start && e.start_date >= t.iso) same.start = e.start_date;
         // (3.9.3) أنس حدد البداية بنفسه (الخاص): إجازة ما بدأت تتحرك بدايتها، واللي بدأت بس لو قال «تبدأ من / آخر يوم له» — 29/12 كانت تبقى على 31/12 وينكتب «تأكدت»
-        if ((e.__set || e.__last) && e.start_date && e.start_date !== same.start && (same.start > t.iso || e.__start || e.__last)) same.start = e.start_date;
+        const lap = same.start <= (e.end_date || "9999-12-31") && (!same.end || same.end >= e.start_date);   // نفس الإجازة فعلاً (متداخلة)، مو وحدة قريبة منها
+        if ((e.__set || e.__last) && e.start_date && e.start_date !== same.start && (e.__start || e.__last || (same.start > t.iso && lap))) same.start = e.start_date;
+        if (e.__last && !e.__set) same.end = e.end_date || "";                       // من القروب: النهاية اللي حسبتها القاعدة (المسجّلة تبقى، أو مفتوحة)
         if (e.vtype) same.type = e.vtype;
         if (same.end && same.end < same.start) same.end = "";
         continue;
@@ -983,6 +989,42 @@ function hoursFix(evs, text, at) {
   let out = evs.filter(e => { const id = who(e)?.id; if (!id || !hs.some(h => h.id === id)) return true; return KEEP.has(e.kind); });
   for (const h of hs) out.push({ doctor_id: h.id, name: h.name, kind: "starts_at", date: h.date, at_min: h.from, until_min: h.until, __exact: true, at_time: "", until_time: "" });
   out.unclear = false;
+  return out;
+}
+/**
+ * (3.9.3) بعد قراءة الأوقات: «دوامه … إلى يوم الخميس» = من الحين لين الخميس (مو الخميس بس) · دوام مقسوم بين فرعين («4-1 البوادي ⏎ 9-4 الحرمين») = ساعات البوادي بس.
+ * تشتغل على أحداث «دوام اليوم» اللي طلعت (من الذكاء أو من قراءة الأوقات). ما قدرنا نفصل كلام الطبيب عن غيره → ما نلمس.
+ */
+function spanFix(evs, text) {
+  if (!Array.isArray(evs) || !evs.length) return evs;
+  const t = nowR(), who = e => (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
+  const hm24 = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const rng = e => { const f = e.at_min ?? toMin(e.at_time), u0 = e.until_min ?? toMin(e.until_time); return f == null || u0 == null ? null : { f, u: u0 > f ? u0 : u0 + 1440 }; };
+  let out = evs.slice(); const seen = new Set();
+  try {
+    for (const e0 of evs) {
+      const d = who(e0); if (!d || seen.has(d.id)) continue; seen.add(d.id);
+      const seg = docSeg(text, d); if (!seg) continue;
+      const bh = bawadiHours(seg), until = untilDayIn(seg, t.iso); if (!bh && !until) continue;
+      let mine = out.filter(e => e.kind === "starts_at" && who(e)?.id === d.id && rng(e)); if (!mine.length) continue;
+      const key = e => (/^\d{4}-\d{2}-\d{2}$/.test(e.date || "") ? e.date : "");
+      if (bh) for (const day of new Set(mine.map(key))) {                           // الفترات المكتوبة لنفس اليوم (الكل + البوادي + الفرع الثاني) → فترة البوادي وحدها
+        const G = mine.filter(e => key(e) === day), F = Math.min(...G.map(e => rng(e).f)), U = Math.max(...G.map(e => rng(e).u));
+        const fit = bawadiFit(bh, F, U) || (() => { const r = fitDay(d, bh.a, bh.b, seg, day || t.iso); return r && !(r.f === F && r.t === U) ? { f: r.f, t: r.t } : null; })();
+        if (!fit) continue;
+        const keep = { ...G[0], at_min: fit.f, until_min: fit.t, __exact: true, at_time: hm24(fit.f), until_time: hm24(fit.t), from_time: "", to_time: "", __bw: true };
+        out = out.filter(e => !G.includes(e)); out.push(keep);
+      }
+      if (bh && out.some(e => e.__bw && who(e)?.id === d.id)) out = out.filter(e => !(who(e)?.id === d.id && (["moved", "leaves_branch"].includes(e.kind) || e.__branch)));   // الشفت اللي في الفرع الثاني ما يهمنا
+      mine = out.filter(e => e.kind === "starts_at" && who(e)?.id === d.id && rng(e));
+      if (until && until > t.iso && until <= isoAdd(t.iso, 14) && mine.length === 1 && ["", until, t.iso].includes(key(mine[0]))) {
+        const e = mine[0], r = rng(e), first = t.m < Math.min(r.u, 1440) ? t.iso : isoAdd(t.iso, 1), days = [];
+        for (let x = first; x <= until; x = isoAdd(x, 1)) if (x === until || ((d.workdays || []).length ? d.workdays.includes(wdOf(x)) : wdOf(x) !== 5)) days.push(x);
+        if (days.length > 1) { out = out.filter(x => x !== e); for (const x of days) out.push({ ...e, date: x, __until: until }); }   // اليوم بتاريخه الصريح — لو فاضي الحفظ ياخذ «الخميس» من النص
+      }
+    }
+  } catch (err) { log.warn({ err: String(err?.message || err) }, "قاعدة المدى/البوادي"); return evs; }
+  for (const k of ["unclear", "question", "unknown", "hard", "quiet", "assumed"]) if (evs[k] !== undefined) out[k] = evs[k];
   return out;
 }
 /* ---------- (3.5.0) «لا تسأل إلا للضرورة» — افتراضات أنس بدل الأسئلة (من تحليل محادثته مع البوت 12/2026) ---------- */
@@ -1131,6 +1173,15 @@ function docLines(text, d) {
   const mine = blocks.filter(b => b.id === d.id); if (!mine.length) return text;
   return [...head, ...mine.flatMap(b => b.lines)].join("\n");
 }
+/** (3.9.3) كلام الطبيب نفسه حتى لو معه طبيب ثاني في نفس السطر («د. هند آخر يوم لها الخميس، د. ياسر فاضي»). ما قدرنا نفصل → null (القاعدة ما تشتغل) */
+function docSeg(text, d) {
+  const seg = docLines(text, d), parts = String(seg || "").split(/\n+|[،,؛]+|\.(?=\s|$)|\s+(?=و\s*(?:د\s*\.|د\s|دكتور|دكتوره|دكتورة|الدكتور))/).map(x => x.trim()).filter(Boolean);
+  const blocks = [], head = []; let cur = null;
+  for (const p of parts) { const k = fuzzyPick(p); if (k) { cur = { id: k.id, parts: [p] }; blocks.push(cur); } else if (cur) cur.parts.push(p); else head.push(p); }
+  const ids = new Set(blocks.map(b => b.id)); if (ids.size < 2) return seg;
+  const mine = blocks.filter(b => b.id === d.id); if (!mine.length) return null;
+  return [...head, ...mine.flatMap(b => b.parts)].join("\n");
+}
 const DATE_LIKE = /\d{1,2}\s*[\/\-]\s*\d{1,2}|^\d{4}-\d{2}-\d{2}$/;
 const DAY_KINDS = new Set(["absent_today", "late", "appointments_only", "present", "starts_at", "leaves_at"]);
 const FIRST_P = /(^|\s)(انا|هداوم|حداوم|بداوم|راح اداوم|هاجي|حاجي|باجي|بجي|هكون|حكون|بكون|هبدا|هستقبل|حستقبل|عندي|ساداوم|سأداوم|اعتذر)(\s|$)/;
@@ -1164,7 +1215,8 @@ function fixEvents(evs, text, quoted, by) {
       const r = vacRange(seg);
       if (r) { if (r.sx || !/^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "")) e.start_date = r.start_date; if (r.ex) e.end_date = r.dur != null && /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? isoAdd(e.start_date, r.dur) : r.end_date; }   // (3.0.1) «لمدة أسبوع» من بداية الإجازة نفسها
       if (e.end_date && e.start_date && e.end_date < e.start_date) e.end_date = "";
-      if (isOpenEnded(seg) && (!e.end_date || e.end_date === e.start_date || !saidVacEnd(seg))) e.end_date = "";   // (3.0.0) «لحين إشعار آخر» = مفتوحة، مو يوم واحد · (3.9.3) ولا نهاية من عند الذكاء
+      if (isOpenEnded(seg) && (!e.end_date || e.end_date === e.start_date)) e.end_date = "";   // (3.0.0) «لحين إشعار آخر» = مفتوحة، مو يوم واحد
+      else if (e.end_date) { const own = docSeg(text, d); if (own && isOpenEnded(own) && !endWritten(own, e.start_date, t.iso)) e.end_date = ""; }   // (3.9.3) «مفتوحة» في كلام الطبيب نفسه وما فيه نهاية مكتوبة → نهاية الذكاء تنشال
     }
     // (3.0.0) «في الصفا/السليمانية» بدون كلام صريح عن ترك العمل = يوم في فرع ثاني — ما نشيله ولا نسأل عن الشيل
     //  (3.0.1) «آخر يوم لها، ستباشر في الصفا» = تروح من عندنا (يسأل أنس). وبس لو فيه يوم محدد («اليوم/بكرة/يوم الاثنين/كل ثلاثاء/١٢/١٢») — «سيعود لفرع الحرمين» بدون يوم = انتقال → يسأل أنس قبل الشيل (مو يتجاهلها)
@@ -1202,37 +1254,29 @@ function fixEvents(evs, text, quoted, by) {
     }
     if (drop.size) out = [...out.filter(e => !drop.has(e)), ...add];
   }
-  // (3.9.3) قواعد ثابتة بعد الذكاء (29/12): «آخر يوم له يوم كذا» · «دوامه … إلى يوم الخميس» · دوام مقسوم بين فرعين («4-1 البوادي ⏎ 9-4 الحرمين»)
-  { const seen = new Set(), hm24 = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  // (3.9.3) «آخر يوم له يوم كذا» (29/12): اليوم المذكور دوام عادي، واللي بعده يبدأ من اليوم التالي. القاعدة تعدّل اللي فهمه الذكاء بس — ما تضيف من عندها لو الذكاء ما فهم إنه بيغيب
+  { const seen = new Set();
     for (const e0 of out.slice()) {
       const d = who(e0); if (!d || seen.has(d.id)) continue; seen.add(d.id);
-      const seg = docLines(text, d), mine = out.filter(e => who(e)?.id === d.id);
-      // الدوام المقسوم: ناخذ ساعات البوادي بس · «إلى يوم كذا»: من الحين لين ذاك اليوم (مو ذاك اليوم بس)
-      const bh = bawadiHours(seg), until = untilDayIn(seg, t.iso);
-      if (bh || until) for (const e of mine) {
-        if (e.kind !== "starts_at") continue;
-        let f = toMin(e.at_time), u = toMin(e.until_time); if (f == null || u == null) continue;
-        const fit = bh ? bawadiFit(bh, f, u) : null;
-        if (fit) { f = fit.f % 1440; u = fit.t % 1440; e.at_time = hm24(f); e.until_time = hm24(u); e.from_time = ""; e.to_time = ""; e.__bw = true; }
-        if (until && until > t.iso && (!e.date || e.date === until || e.date === t.iso) && !mine.some(x => x !== e && x.kind === "starts_at")) {
-          const first = t.m < (u > f ? u : 1440) ? t.iso : isoAdd(t.iso, 1), days = [];
-          for (let x = first; x <= until && days.length < 14; x = isoAdd(x, 1)) if (x === until || ((d.workdays || []).length ? d.workdays.includes(wdOf(x)) : wdOf(x) !== 5)) days.push(x);
-          if (days.length > 1) { out = out.filter(x => x !== e); for (const x of days) out.push({ ...e, date: x, __until: until }); }   // اليوم بتاريخه الصريح — لو فاضي الحفظ ياخذ «الخميس» من النص
-        }
-      }
-      if (bh && out.some(e => who(e)?.id === d.id && e.__bw)) out = out.filter(e => !(who(e)?.id === d.id && (["moved", "leaves_branch"].includes(e.kind) || e.__branch)));   // الشفت اللي في الفرع الثاني ما يهمنا — ما ينحط «في فرع X» فوق دوام البوادي
-      // آخر يوم: اليوم المذكور دوام عادي، واللي بعده يبدأ من اليوم التالي. ما نسأل عن الشيل إلا لو فيه كلام صريح إنه ترك العمل
+      const seg = docSeg(text, d); if (!seg) continue;                             // معه طبيب ثاني في نفس الجملة وما انفصلوا → ما نلمس
       const LD = lastDayIn(seg, t.iso); if (!LD || LD.day < t.iso) continue;
-      if ((board?.vacations || []).some(v => v.doctorId === d.id && v.start <= t.iso && (!v.end || v.end >= LD.day))) continue;   // في إجازة شغّالة الحين: «آخر يوم» ممكن تكون آخر يوم إجازة → نخليها للفهم العادي
-      const aft = afterLastDay(seg), quit = saidQuit(seg), ex = !!vacRange(seg)?.ex; let has = false;
-      for (const e of out.filter(e => who(e)?.id === d.id)) {
+      const plan = lastDayPlan((board?.vacations || []).filter(v => v.doctorId === d.id), t.iso, LD.day, LD.after);
+      if (plan.mode === "ask" || plan.mode === "later") continue;                   // إجازة شغّالة تغطي اليوم، أو إجازة مسجّلة بعدها: نخليها للفهم العادي
+      const mine = out.filter(e => who(e)?.id === d.id), tv = plan.v || null;
+      if (!mine.some(e => ["vacation", "leaves_branch", "moved"].includes(e.kind) || (e.kind === "absent_today" && [LD.day, LD.after].includes(e.date || t.iso)))) continue;
+      const aft = afterLastDay(seg), quit = saidQuit(seg); let has = false;
+      for (const e of mine) {
         if ((e.kind === "absent_today" || e.__branch) && [LD.day, LD.after].includes(e.date || t.iso)) { e.__drop = true; continue; }
         if (e.kind === "leaves_branch" || e.kind === "moved") { if (quit) { e.start_date = LD.after; e.__last = LD.day; has = true; continue; } e.kind = "vacation"; e.end_date = ""; }
         if (e.kind !== "vacation") continue;
         if (has) { e.__drop = true; continue; } has = true;
-        e.start_date = LD.after; if (!ex || (e.end_date && e.end_date < LD.after)) e.end_date = ""; e.vtype = aft.label; e.__last = LD.day;
+        const aiEnd = e.end_date || "";
+        e.start_date = LD.after; e.__last = LD.day;
+        e.end_date = aiEnd >= LD.after && endWritten(seg, LD.after, t.iso) ? aiEnd : tv?.end && tv.end >= LD.after ? tv.end : "";
+        e.vtype = aft.explicit || !tv ? aft.label : tv.type || aft.label;
+        if (tv) { e.__vid = tv.id || ""; e.__vstart = tv.start; } else e.__new = true;
       }
-      if (!has) out.push({ doctor_id: d.id, name: shortName(d.name), kind: "vacation", start_date: LD.after, end_date: "", vtype: aft.label, __last: LD.day });
+      if (!has) out.push({ doctor_id: d.id, name: shortName(d.name), kind: "vacation", start_date: LD.after, end_date: tv?.end && tv.end >= LD.after ? tv.end : "", vtype: aft.explicit || !tv ? aft.label : tv.type || aft.label, __last: LD.day, ...(tv ? { __vid: tv.id || "", __vstart: tv.start } : { __new: true }) });
     }
     out = out.filter(e => !e.__drop); }
   // «سارة الين ٨» (اسم + لين + ساعة، رسالة قصيرة) — الذكاء أحياناً يفوّتها
@@ -2149,7 +2193,7 @@ async function groupOld(m) {
   { const mode = uMode(), at = rAt(atMs), u = { text, q2, by, atMs, react, state: { board, today, iso: at.iso, m: at.m } };
     if (mode === "new" && await readGroupNew(m, u)) return;
     if (mode === "shadow" && !m.__fwd && !m.__guardReply) m.__sh = u; }
-  const fixAll = (x, tx, qq) => quietFix(hoursFix(weekFix(fixEvents(x, tx, qq, by), tx, qq), tx, atMs), tx, qq);
+  const fixAll = (x, tx, qq) => quietFix(spanFix(hoursFix(weekFix(fixEvents(x, tx, qq, by), tx, qq), tx, atMs), tx), tx, qq);
   const readEvs = async strong => { let x = await aiParse(text, q2, by, { strong }); if (x == null) { if (strong) return null; x = ruleParse(text, q2); } return goneFix(asNew(fixAll(x, text, q2), text), text); };
   let evs = await readEvs(false);
   // (3.7.0) الحارس — الفحص الأول (كود): الطبيب لازم مذكور في الرسالة نفسها. طبيب ما انذكر أو رسالة ما انفهمت → قراءة ثانية بالموديل الأقوى قبل أي سؤال
@@ -2479,7 +2523,7 @@ export async function understandGroup(text, quoted = "", by = "القروب", at
   if (evs == null) return null;
   evs = fixEvents(evs, text, quoted, by);
   evs = weekFix(evs, text, quoted);
-  evs = hoursFix(evs, text, atMs);
+  evs = spanFix(hoursFix(evs, text, atMs), text);
   evs = quietFix(evs, text, quoted, atMs);
   const tn = nowR(), nn = norm(text);
   if (tn.m < 300 && /(^|\s)(غدا|بكره|بكرا|باكر)(\s|$)/.test(nn) && !/بعد (بكره|غد)/.test(nn) && evs.length) evs.unclear = true;

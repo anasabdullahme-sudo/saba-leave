@@ -8,7 +8,7 @@ import { startIn, depFor, cleanName, specOfName, extrasIn, missing, dayAr, annou
 import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap } from "./week.js";
 import { ai, aiReady } from "./ai.js";
 import { block as changeLog } from "./changelog.js";
-import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName, deniesVacation, realBranch, coverWord, standingCover, coverPairs, coverSaid, coverRest, saidYesRemove, saidKeep, lastDayIn, afterLastDay, untilDayIn, bawadiHours, bawadiFit, saidVacEnd } from "./rules.js";
+import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName, deniesVacation, realBranch, coverWord, standingCover, coverPairs, coverSaid, coverRest, saidYesRemove, saidKeep, lastDayIn, afterLastDay, lastDayPlan, untilDayIn, bawadiHours, bawadiFit, endWritten } from "./rules.js";
 import { mentioned } from "./who.js";
 import { coverSchedule, world } from "./understand.js";
 import { lessonsBlock, lessonCmd, addFix } from "./lessons.js";
@@ -294,6 +294,7 @@ export function vacPick(id, iso = A.nowR().iso, nowOnly = false) {              
   return near.length || nowOnly ? near : L.length === 1 ? L : [];
 }
 const YES_RM = { test: t => saidYesRemove(A.norm(t)) };                         // (3.8.0) نفس قاعدة القروب: «تمام خله» / «اوكي لا تشيله» = يبقى
+const isBotQ = q => /✅|📋|↩️|🗓|🌙|🔎|#[A-Z0-9]{3,5}(?![A-Z0-9])/.test(String(q || ""));   // رسالة من البوت نفسه (تقرير / اقتراح)
 const START_W = /(^|\s)[وف]?(تبدا|يبدا|تبدي|بدايتها|بدايته|بدايه\s+(ال)?اجاز\S*|تتاجل|تاجلت|اجلها|اجلت|تتقدم|تقدمت|قدمها)(\s|$)/;
 /** سطر الطبيب من النص (أو النص كله لو ما انذكر اسمه) */
 const vacSeg = (a, src) => { const d = docOf(a.doctor_id), segs = d ? segsFor(d, src).map(s => s[0]) : []; return segs.length && mentioned(src, A.docs()).length > 1 ? segs.join("\n") : src; };
@@ -305,7 +306,7 @@ const vacSeg = (a, src) => { const d = docOf(a.doctor_id), segs = d ? segsFor(d,
  */
 function dayRules(list, T2, txt, quoted = "") {
   const t = A.nowR(); let out = list.slice();
-  const botQ = /✅|📋|↩️|🗓|🌙|🔎|#[A-Z0-9]{3,5}(?![A-Z0-9])/.test(String(quoted || "")), S0 = quoted && !botQ ? T2 : txt;   // تقرير البوت المسحوب ما تنقرا منه القاعدة (فيه «آخر دوام له…» حقنا)
+  const S0 = quoted && !isBotQ(quoted) ? T2 : txt;   // تقرير البوت المسحوب ما تنقرا منه القاعدة (فيه «آخر دوام له…» حقنا)
   const named = mentioned(S0, A.docs()), actIds = [...new Set(out.filter(a => a.doctor_id && !a.__bad).map(a => a.doctor_id))];
   const pool = named.length ? named : actIds.length === 1 ? [docOf(actIds[0])].filter(Boolean) : [];
   for (const d of pool) {
@@ -323,21 +324,34 @@ function dayRules(list, T2, txt, quoted = "") {
       if (until && until > t.iso && !PERMW.test(nn(src))) {
         const F = o.from ?? o.at, U = o.until;
         if (isSt && F && U && (!ISO(o.date) || o.date === until || o.date === t.iso)) { const { kind, date, at, ...r } = o; o = { ...r, type: "schedule", mode: "all_days", from: F, until: U, end_date: until, __until: true }; }
-        else if (isSc && !ISO(o.end_date)) o = { ...o, end_date: until, __until: true };
+        else if (isSc && !ISO(o.end_date)) {                                         // «من السبت … لين الخميس»: الخميس اللي بعد البداية، مو اللي قبلها
+          const st = ISO(o.start_date) && o.start_date > t.iso ? o.start_date : "", u2 = st ? untilDayIn(src, st) : until;
+          if (u2 && (!st || u2 > st)) o = { ...o, end_date: u2, __until: true };
+        }
       }
       return o;
     });
     if (bh && out.some(a => a.doctor_id === d.id && a.__bw)) out = out.filter(a => !(a.doctor_id === d.id && a.type === "branch_day"));   // الشفت الثاني في فرع ثاني ما يهمنا — ما ينحط «يوم في فرع ثاني» فوق دوام البوادي
     const L = lastDayIn(src, t.iso);
-    // في إجازة شغّالة الحين وتغطي ذاك اليوم → «آخر يوم» لها معنيين (آخر يوم إجازة / آخر يوم دوام): ما نخمّن، نسأل أنس
-    const onVac = L && (A.getBoard()?.vacations || []).some(v => (v.doctorId === d.id || (d.code && String(v.code) === String(d.code))) && v.start <= t.iso && (!v.end || v.end >= L.day));
-    if (L && L.day >= t.iso && onVac) {
-      const why = `د. ${A.shortName(d.name)} مسجّل في إجازة الحين، و«آخر يوم ${dayName(L.day)}» لها معنيين — اكتب لي أيهم: «إجازته لين ${dayName(L.day)} ${dmy(L.day)}» أو «يرجع يداوم وآخر دوام له ${dayName(L.day)}»`;
-      const mine = out.filter(a => a.doctor_id === d.id && !a.__bad);
-      out = mine.length ? out.map(a => a.doctor_id === d.id && !a.__bad ? { ...a, __bad: why } : a) : [...out, { type: "vacation", doctor_id: d.id, __bad: why }];
-    }
-    else if (L && L.day >= t.iso) {
-      const aft = afterLastDay(src), X = L.day, after = L.after; let kept = false, has = false;
+    if (L && L.day >= t.iso) {
+      const X = L.day, after = L.after, aft = afterLastDay(src);
+      const plan = lastDayPlan((A.getBoard()?.vacations || []).filter(v => v.doctorId === d.id || (d.code && String(v.code) === String(d.code))), t.iso, X, after), tv = plan.v || null;
+      if (plan.mode === "ask") {                                                    // في إجازة شغّالة الحين وتغطي ذاك اليوم → «آخر يوم» لها معنيين: ما نخمّن، نسأل أنس
+        const why = `د. ${A.shortName(d.name)} مسجّل في إجازة الحين، و«آخر يوم ${dayName(X)}» لها معنيين — اكتب لي أيهم: «إجازته لين ${dayName(X)} ${dmy(X)}» أو «يرجع يداوم وآخر دوام له ${dayName(X)}»`;
+        const mine = out.filter(a => a.doctor_id === d.id && !a.__bad);
+        out = mine.length ? out.map(a => a.doctor_id === d.id && !a.__bad ? { ...a, __bad: why } : a) : [...out, { type: "vacation", doctor_id: d.id, __bad: why }];
+        continue;
+      }
+      // الذكاء نفسه فهم إنه بيغيب / يطلع؟ لو لا (رجّع شي ثاني أو ولا شي) → القاعدة لحالها ما تحفظ: تعرض وتنتظر «نعم»
+      const understood = out.some(a => a.doctor_id === d.id && (a.type === "remove_doctor" || (!a.__bad && (a.type === "vacation" || a.type === "branch_day" || (a.type === "status" && a.kind === "absent_today")))));
+      // السطر اللي ينحفظ: من اليوم التالي. إجازة مسجّلة تغطي ذاك اليوم = نفسها تتأخر بدايتها ونهايتها ونوعها يبقون (إلا لو كتب غيرهم). اللي خلصت قبل ما تنلمس (سطر جديد)
+      const mk = (r, aiEnd) => {
+        const end = ISO(aiEnd) && aiEnd >= after && endWritten(src, after, t.iso) ? aiEnd : tv && plan.mode !== "later" && tv.end && tv.end >= after ? tv.end : "";
+        return { ...r, type: "vacation", doctor_id: d.id, start_date: after, ...(end ? { end_date: end } : { __open: true }), __last: X, __start: true,
+          vtype: aft.explicit || !tv || plan.mode === "later" ? aft.label : tv.type || aft.label, ...(tv ? { __vid: tv.id || "", __vstart: tv.start } : { __new: true }),
+          ...(plan.mode === "later" ? { __confirm: true, __note: `عنده إجازة مسجّلة من ${dmy(tv.start)}${tv.end ? " لين " + dmy(tv.end) : " (مفتوحة)"} — بتندمج في هذي` } : {}) };
+      };
+      let kept = false, has = false;
       out = out.flatMap(a => {
         if (a.doctor_id !== d.id) return [a];
         if (a.type === "remove_doctor") { if (aft.kind === "remove") return [a.__bad ? a : { ...a, start_date: after, __last: X }]; kept = true; return []; }   // ما كتب «احذفه» → ما فيه حذف ولا سؤال عنه
@@ -346,10 +360,10 @@ function dayRules(list, T2, txt, quoted = "") {
         if (a.type === "branch_day" && aft.kind === "branch") return [];
         if (a.type !== "vacation") return [a];
         if (has) return []; has = true;
-        const { end_date, ...r } = a, keepEnd = ISO(end_date) && end_date >= after && saidVacEnd(src);
-        return [{ ...r, start_date: after, ...(keepEnd ? { end_date } : { __open: true }), __last: X, __start: true, vtype: aft.label }];
+        const { end_date, __open, __fixed, ...r } = a;
+        return [mk(r, end_date)];
       });
-      if (!has) out.push({ type: "vacation", doctor_id: d.id, start_date: after, __open: true, __last: X, __start: true, vtype: aft.label, __auto: "آخر يوم" });
+      if (!has) out.push({ ...mk({}, ""), __auto: "آخر يوم", ...(understood ? {} : { __confirm: true }) });
       if (kept) out = out.map(a => a.type === "vacation" && a.doctor_id === d.id && a.__last ? { ...a, __kept: true } : a);
     }
   }
@@ -360,8 +374,12 @@ function guardActs(list, T2, txt = "", quoted = "") {
   const askedRm = /اشيله من الجدول/.test(nn(quoted)), yesRm = YES_RM.test(nn(txt).trim());   // (3.7.2) رد على سؤال البوت نفسه «أشيله من الجدول؟»
   for (let a of list) {
     // إجازة مفتوحة → بدون نهاية (كانت تنحفظ يوم واحد)
-    // (3.9.3) 29/12: «إجازته المفتوحة تبدأ من 1/1» انحفظت «لين 31/12» — الذكاء حط نهاية من عنده. «مفتوحة» وما فيه نهاية مكتوبة = بدون نهاية مهما رجّع
-    if (a.type === "vacation" && isOpenEnded(T2) && (!ISO(a.end_date) || a.end_date === a.start_date || !saidVacEnd(vacSeg(a, isOpenEnded(txt) ? txt : T2)))) { const { end_date, ...r } = a; a = { ...r, __open: true, ...(ISO(end_date) && end_date !== a.start_date ? { __fixed: true } : {}) }; }
+    // (3.9.3) 29/12: «إجازته المفتوحة تبدأ من 1/1» انحفظت «لين 31/12» — الذكاء حط نهاية من عنده. «مفتوحة» في كلام الطبيب نفسه وما فيه نهاية مكتوبة = بدون نهاية مهما رجّع.
+    //   «مفتوحة» جاية من تقرير البوت المسحوب بس (أو من سطر طبيب ثاني) → مثل قبل: تنفتح بس لو الذكاء ما رجّع نهاية
+    if (a.type === "vacation") {
+      const own = vacSeg(a, quoted && !isBotQ(quoted) ? T2 : txt), noEnd = !ISO(a.end_date) || a.end_date === a.start_date;
+      if (isOpenEnded(own) ? (noEnd || !endWritten(own, a.start_date, t.iso)) : (noEnd && isOpenEnded(vacSeg(a, T2)))) { const { end_date, ...r } = a; a = { ...r, __open: true, ...(ISO(end_date) && end_date !== a.start_date ? { __fixed: true } : {}) }; }
+    }
     if (a.type === "vacation" && START_W.test(nn(txt))) a = { ...a, __start: true };   // (3.9.3) «تبدأ من / بدل» = أنس يحدد البداية بنفسه
     // «إجازته تبدأ من 1/1» وما كتب نهاية: النهاية المسجّلة تبقى مثل ما هي (مفتوحة تبقى مفتوحة) — ما نسأله «لين متى» عن شي ما غيّره
     if (a.type === "vacation" && a.__start && !a.__open && !ISO(a.end_date) && ISO(a.start_date)) { const cur = vacPick(a.doctor_id); if (cur.length === 1) a = !cur[0].end ? { ...a, __open: true } : cur[0].end >= a.start_date ? { ...a, end_date: cur[0].end } : a; }
@@ -566,6 +584,7 @@ export async function handle(m, text, { forwarded = false } = {}) {
       held.push(a); return null;
     }).filter(Boolean);
   }
+  if (!out.use_proposal && actions.some(a => a.__confirm && !a.__bad)) out.confirm_first = true;   // (3.9.3) القاعدة مو متأكدة لحالها → تعرض وتنتظر «نعم»
   if (adopt) { out.confirm_first = true; out.use_proposal = false; if (!actions.length) { await dmC(`${reply || "ما طلع لي تغيير واضح من «الأقرب»."}\n\nما حفظت شي — اكتب لي الصح بنفسك.`); return true; } }
   if (out.confirm_first && actions.length && !out.use_proposal) {
     const bad = actions.map(a => check(a)).filter(Boolean);
@@ -1117,7 +1136,7 @@ function describe0(a) {
       const sh = shiftsOf(a), tl = tmpLabel(a); return `• ${n} — ${tl ? "دوام مؤقت" : "دوام ثابت"}: ${a.mode === "only_days" ? "كل " + (a.days || []).map(i => WD[i]).join(" و") + " " : a.mode === "set_days" ? "أيامه " + (a.days || []).map(i => WD[i]).join("، ") + " " : "كل أيامه "}${sh ? sh.map(x => H(x.s) + " – " + H(x.e)).join(" و ") : ""}${ISO(a.start_date) ? " (من " + dayName(a.start_date) + " " + dmy(a.start_date) + ")" : ""}${tl ? " — " + tl.replace(/^مؤقت /, "") + "، وبعدها يرجع لدوامه الثابت" : ""}`; }
     case "info": return `• ${n} — ${[a.fee ? "كشفية " + a.fee : "", a.room ? "غرفة " + a.room : "", a.ext ? "تحويلة " + a.ext : ""].filter(Boolean).join(" · ")}`;
     case "vacation": { const r = ISO(a.end_date) ? returnDay(docOf(a.doctor_id), a.end_date, A.isoPlus) : "", lbl = a.vtype || "إجازة";   // (3.9.3) «غير متواجد» / «في فرع …» بعد آخر يوم
-      return `• ${n} — ${a.__last ? `آخر دوام له ${dayName(a.__last)} ${dmy(a.__last)}، وبعده ${lbl}` : lbl} من ${dmy(a.start_date)} ${ISO(a.end_date) ? "لين " + dmy(a.end_date) + (r ? ` (يرجع ${dayName(r)} ${dmy(r)})` : "") : "مفتوحة (حتى إشعار آخر)"}${a.__kept ? `\n   ℹ️ ما حذفته من الجدول. لو تبيه ينشال بعد آخر يوم اكتب: «احذف ${n} يوم ${dmy(a.start_date)}»` : ""}`; }
+      return `• ${n} — ${a.__last ? `آخر دوام له ${dayName(a.__last)} ${dmy(a.__last)}، وبعده ${lbl}` : lbl} من ${dmy(a.start_date)} ${ISO(a.end_date) ? "لين " + dmy(a.end_date) + (r ? ` (يرجع ${dayName(r)} ${dmy(r)})` : "") : "مفتوحة (حتى إشعار آخر)"}${a.__note ? `\n   ℹ️ ${a.__note}` : ""}${a.__kept ? `\n   ℹ️ ما حذفته من الجدول. لو تبيه ينشال بعد آخر يوم اكتب: «احذف ${n} يوم ${dmy(a.start_date)}»` : ""}`; }
     case "end_vacation": return `• ${n} — يباشر ${dayName(a.return_date)} ${dmy(a.return_date)}`;
     case "cancel_vacation": { const V = (a.__vac || []).length ? a.__vac : vacPick(a.doctor_id); return `• ${n} — إلغاء إجازته كاملة${V.length ? " (كانت " + V.map(v => dmy(v.start) + " ← " + (v.end ? dmy(v.end) : "مفتوحة")).join("، ") + ")" : ""}`; }
     case "cancel_add": return `• إلغاء إضافة د. ${a.name} (كان ينزل ${dayAr(a.date)})`;
@@ -1278,7 +1297,7 @@ async function run(a, t, pclar, pdocs) {
   }
   if (a.type === "vacation") {
     // (3.8.0) أنس قال النهاية بنفسه = هي بالضبط: تقصير أو تمديد أو إقفال إجازة مفتوحة ينحفظ فعلاً (كان يقول «انحفظ» والقديمة على حالها)
-    await A.apply([{ doctor_id: id, name: A.shortName(d.name), kind: "vacation", start_date: a.start_date, end_date: a.end_date || "", __set: true, ...(a.__start ? { __start: true } : {}), ...(a.vtype ? { vtype: a.vtype } : {}) }], { text: "", by: BY, rep: [], confirmed: true, admin: true });
+    await A.apply([{ doctor_id: id, name: A.shortName(d.name), kind: "vacation", start_date: a.start_date, end_date: a.end_date || "", __set: true, ...(a.__start ? { __start: true } : {}), ...(a.vtype ? { vtype: a.vtype } : {}), ...(a.__last ? { __last: a.__last } : {}), ...(a.__new ? { __new: true } : {}), ...(a.__vstart ? { __vid: a.__vid || "", __vstart: a.__vstart } : {}) }], { text: "", by: BY, rep: [], confirmed: true, admin: true });
     await sleep(1000); const { b } = await readBoardDoc();
     // (3.9.3) الفحص يقارن البداية والنهاية: 29/12 قال «✅ تأكدت» والبداية باقية على القديم. البداية لازم نفسها — إلا إجازة بدأت من قبل وكلامه يمدّدها بس
     const today = A.nowR().iso, V = (b.vacations || []).filter(v => (v.doctorId === id || (d.code && String(v.code) === String(d.code))) && (!v.end || v.end >= today || v.start >= a.start_date));
