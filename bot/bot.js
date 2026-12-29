@@ -16,7 +16,7 @@ import { initPolls, onPoll, sendPoll, onPollVote } from "./polls.js";
 import { initLink, attachLink, linkOn, linkUp, linkJob, isOffline, takeQueue, waitingAlert, OPENED_RE, queueReminder, dueReminders, doneReminders, saveResult, getResult, updResult, linkVer, verAtLeast } from "./sehalink.js";
 import { initCheck, attachCheck, checkJob, checkOn, checkUp, pairApprove, unpair, devicesText, checkTrial, trialText, checkHealth } from "./sehacheck.js";
 import { makeRoute, parseDevCmd } from "./seharoute.js";
-import { MANASA_RE, parseManasa } from "./manasa.js";
+import { hasAsk, parseManasa, manasaAsk, makeManasa } from "./manasa.js";
 import { importStaff, staffAsk, staffCount } from "./staff.js";
 import { ai, aiReady, initAI, aiStats } from "./ai.js";
 import { wrapDb, readStats } from "./store.js";
@@ -39,7 +39,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.9.1";
+const VERSION = "3.9.2";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1008,30 +1008,36 @@ async function sehaResultReply(m, jid, text) {
     return true;
   }
   if (/^(لا|لاء|خلاص|اتركه|اتركها|خلها|خله|لا ترسل)[\s.!]*$/.test(normMsg(text))) { updResult(qid, { done: true }); await say("✋ تمام، ما سويت شي."); return true; }
-  if (cmd === "seha") { await say("🔎 أعيد البحث…"); await sehaRun({ id: c.id, reqId: c.reqId, name: c.name, phone: c.phone, jid: c.jid, branch: c.branch }, say, "ask"); return true; }
+  if (cmd === "seha") { await MAN.handle([{ id: c.id || "", phone: normPhone(c.phone || ""), name: c.name || "", branch: c.branch || "" }], say, "dm"); return true; }   // (3.9.2) إعادة البحث بنفس مسار ورد «منصه»
   return false;
 }
-/* ---------- «منصه»: أنس يرسل بيانات (فرع، اسم، جوال، هوية) — لو أكثر من مراجع كل واحد بنتيجة لحاله ---------- */
+/* ---------- «منصه»: بيانات مراجع (هوية أو جوال) + «منصه» أو «صحتي» — لو أكثر من مراجع كل واحد بنتيجة لحاله ----------
+   (3.9.2) نفس المسار ونفس الرد في خاص أنس وفي قروب الشكاوي (manasa.js):
+     طلب الموقع أول (بالهوية، ولو ما فيه فبالجوال) — من ذاكرة البوت، بدون قراءة Firebase.
+     ما فيه طلب → «لايوجد طلب» فوراً بدون بحث في صحتي · معلّق / بالانتظار → حالة الموقع بس ·
+     مرفوع → صحتي في حساب فرع الطلب، والمكتملة يجي معها ملف الإجازة.
+   القروب: رد على نفس الرسالة، بدون رسالة «أدوّر»، وبدون أي إجراء للمراجع. الخاص: رد أنس «ارسل / صورة» على النتيجة يبقى شغّال. */
+const MAN = makeManasa({
+  ready: async () => { for (let i = 0; i < 60 && !reqMemReady; i++) await new Promise(res => setTimeout(res, 1000)); return reqMemReady; },   // البوت توه اشتغل → ننتظر الطلبات تتحمّل (ما نقول «لايوجد طلب» غلط)
+  reqs: () => [...reqMem.entries()].map(([id, r]) => ({ id, r })),
+  notReady: () => sehaNotReady(), offText: x => sehaOffText(x), lookup: o => sehaLookup(o), plan: (v, r) => sehaPlan(v, r),
+  pdf: (ctx, say) => sehaPdf(ctx, say, true), save: (id, ctx) => saveResult(id, ctx), log });
 async function manasaMsg(m, jid, text) {
   const ci = m.message?.extendedTextMessage?.contextInfo;
-  if (ci?.quotedMessage || !MANASA_RE.test(text)) return false;
+  if (ci?.quotedMessage || !hasAsk(text)) return false;
   const all = parseManasa(text); if (!all.length) return false;
   const list = all.filter(x => x.want), skipped = all.filter(x => !x.want);
   if (!list.length) return false;
   const say = t => sock.sendMessage(jid, typeof t === "string" ? { text: t } : t, { quoted: m });
-  const nr = sehaNotReady(); if (nr) { await say(nr); return true; }
-  await say(`🔎 أدوّر في صحة على ${list.length > 1 ? `${list.length} مراجعين — كل واحد بنتيجة لحاله` : list[0].name || list[0].id || list[0].phone}…${skipped.length ? `\n(ما دوّرت على ${skipped.map(x => x.name || x.id || x.phone).join("، ")} — ما فيها «منصه»)` : ""}`);
-  for (const x of list) {
-    let d = x.id ? memFind(r => !isDupe(r) && (String(r.idNumber || "") === x.id || String(r.companionId || "") === x.id)).sort(byNewest)[0] : null;
-    if (!d && !x.id && x.phone) d = memFind(r => !isDupe(r) && normPhone(r.phone) === x.phone).sort(byNewest)[0] || null;
-    const r = d?.data();
-    const id = x.id || r?.idNumber || "";
-    if (!id) { await say(`🪪 ${x.name || x.phone}: ما عندي هويته ولا لقيت له طلب بالجوال — أرسل الهوية مع «منصه».`); continue; }
-    await sehaRun({ id, reqId: d?.id || "", name: x.name || r?.patientName || "", phone: x.phone || r?.phone || "", branch: r?.branch || "" }, say, "ask")   // فرع الرسالة (سابا ١…) = وين وجّه الكول سنتر السؤال، مو حساب صحة — بدون طلب عندنا ندوّر في كل الحسابات (البوادي أول)
-      .catch(e => { log.warn({ err: String(e?.stack || e) }, "منصه"); return say(`❌ ${x.name || id}: ${String(e?.message || e).slice(0, 120)}`); });
-    if (list.length > 1) await new Promise(res => setTimeout(res, 3000));                 // نهدّي بين بحث والثاني (ما نضغط على حساب صحة)
-  }
+  if (skipped.length) await say(`(ما دوّرت على ${skipped.map(x => x.name || x.id || x.phone).join("، ")} — ما فيها «منصه»)`);
+  await MAN.handle(list, say, "dm");
   return true;
+}
+// (3.9.2) قروب الشكاوي: الرد في القروب على نفس الرسالة (assist.js يتأكد من الخانة ومن إن الرسالة طلب «منصه»)
+function manasaGroup(m, list) {
+  const jid = m.key.remoteJid;
+  const say = t => sock.sendMessage(jid, typeof t === "string" ? { text: t } : t, { quoted: m });
+  return MAN.handle(list, say, "group");
 }
 /* ---------- التذكير الساعة 10:30م ---------- */
 let remindBusy = false;
@@ -1944,6 +1950,7 @@ async function main() {
       const old = (() => { try { return oldToolStats(); } catch { return null; } })();
       await db.doc("public/health").set({ ai: ais, oldTool: old, at: Date.now(), version: VERSION, fails, okAt, last, alerts, quota: q ? { read: q.read, write: q.write, del: q.delete, day: q.day } : null,
         chk: (() => { try { return checkHealth(); } catch { return null; } })(),   // (3.9.0) أجهزة فحص صحة: أكواد وأوقات بس
+        man: (() => { try { return { grp: can("GROUP_COMPLAINTS", "manasa") ? 1 : 0, ...MAN.stat() }; } catch { return null; } })(),   // (3.9.2) «منصه»: الخانة مفعّلة في قروب الشكاوي؟ + آخر الردود (أكواد بس)
         mirror: mir, guard: (() => { try { return guardHealth(); } catch { return null; } })(), reader: (() => { try { return uHealth(); } catch { return null; } })(), backup: bk ? { at: bk.lastAt, n: bk.n, kb: bk.kb, files: bk.files, err: bk.err } : null, errs: ERRS.slice(-8), wa: connected ? "connected" : "off", queue: [...reqMem.values()].filter(x => x.status === "pending").length }, { merge: false });
     } catch (e) { log.warn({ err: String(e?.message || e) }, "health"); }
   };
@@ -1978,7 +1985,7 @@ async function main() {
     ports.forEach((pt, i) => { const sv = i ? http.createServer(globalThis.__sabaHttp.listeners("request")[0]) : globalThis.__sabaHttp; sv.requestTimeout = 15 * 60e3; sv.on("error", e => log.warn({ err: String(e?.message || e), pt }, "سيرفر")); if (attachLink(sv) && !i) log.info("خط صحة: جاهز على /seha-link"); attachCheck(sv, { others: linkOn() ? ["/seha-link"] : [] }); sv.listen(pt, () => log.info({ port: pt }, "سيرفر البانوراما شغّال")); });
   }
   initGroup({ db, log, admin: process.env.ADMIN_PHONE || "", majed: "", getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS });
-  initAssist({ log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, teamOf, doctorNames: boardDoctorNames, download: downloadMediaMessage, licText: () => LIC?.groupText() || "",
+  initAssist({ log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, teamOf, doctorNames: boardDoctorNames, download: downloadMediaMessage, licText: () => LIC?.groupText() || "", manasaAsk, manasa: manasaGroup,
     licIngest: msgs => LIC ? LIC.ingest(msgs, x => downloadMediaMessage(x, "buffer", {}, { logger: log, reuploadRequest: sock.updateMediaMessage })) : null, licSummary: o => LIC?.summary(o) || "" });
   LIC = initLicenses({ log, getSock: () => sock, gemini: GEMINI_KEY, models: CHAT_MODELS, groupJid: assistJid, dm: dmAdmin, doctors: () => boardDoctorList(), db }); setAssist(LIC.ext);   // (2.17.0) التراخيص
 
