@@ -209,72 +209,108 @@ export const coverSaid = text => { const t = n(text).replace(/[،,.:؛]/g, " ");
 /* ---------- (3.9.3) «آخر يوم له يوم كذا» · «إلى يوم الخميس» · دوام مقسوم بين فرعين · «مفتوحة» بدون نهاية ----------
    29/12: «إجازته المفتوحة تبدأ من الجمعة 1/1» انحفظت «لين 31/12» (الذكاء حط نهاية من عنده)،
    و«حيرجع دوامه من 1-9 الى يوم الخميس ⏎ 4-1 البوادي ⏎ 9-4 الحرمين» انحفظت «الخميس بس من 1 إلى 9».
-   كلها قواعد ثابتة تشتغل بعد الذكاء. */
+   كلها قواعد ثابتة تشتغل بعد الذكاء. القاعدة اللي مو متأكدة ترجّع «لا شي» (يبقى فهم الذكاء مثل قبل). */
 const lt = s => String(s ?? "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
 const flat = s => n(lt(s)).replace(/[*_~«»"()\[\]]/g, " ").replace(/[،,.:؛!؟?]/g, " ").replace(/\s+/g, " ").trim();
 const dPlus = (iso, k) => new Date(Date.parse(iso + "T12:00:00Z") + k * 864e5).toISOString().slice(0, 10);
 const dWd = iso => new Date(iso + "T12:00:00Z").getUTCDay();
 const WDS = { "احد": 0, "اثنين": 1, "ثلاثاء": 2, "ثلاثا": 2, "اربعاء": 3, "اربعا": 3, "خميس": 4, "جمعه": 5, "سبت": 6 };
-const WDX = "(?:ال)?(احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت)";
-const DAYX = `(?:(?:يوم\\s+)?${WDX}(\\s+(?:القادم|الجاي|الجايه|الجاية))?|(اليوم)|(بعد\\s+(?:بكره|بكرا|غد|غدا))|(بكره|بكرا|غدا|الغد)|(\\d{1,2})\\s*([\\/\\-])\\s*(\\d{1,2})(?:\\s*[\\/\\-]\\s*\\d{2,4})?)(?![\\p{L}\\d])`;
-/** يوم مكتوب (نتيجة DAYX من الخانة i) → تاريخ. اسم يوم = أقرب واحد جاي (واليوم نفسه ينحسب)، «القادم» واليوم هو نفسه = الأسبوع الجاي */
-function dayAt(m, i, today) {
-  if (m[i]) { const k = (WDS[m[i]] - dWd(today) + 7) % 7; return dPlus(today, k === 0 && m[i + 1] ? 7 : k); }
-  if (m[i + 2]) return today;
-  if (m[i + 3]) return dPlus(today, 2);
-  if (m[i + 4]) return dPlus(today, 1);
-  const d = +m[i + 5], mo = +m[i + 7]; if (!(d >= 1 && d <= 31 && mo >= 1 && mo <= 12)) return "";
-  if (m[i + 6] === "-" && d <= 12) return "";                                   // «1-9» / «4-1» = ساعات دوام، مو تاريخ (التاريخ بالشرطة ينقبل لو اليوم فوق 12: «31-12»)
-  const y = +today.slice(0, 4), mk = Y => `${Y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-  return mk(y) < dPlus(today, -30) ? mk(y + 1) : mk(y);
+const WDN = "احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت";
+const DMX = p => `(?<${p}d>\\d{1,2})\\s*(?<${p}s>[\\/\\-])\\s*(?<${p}m>\\d{1,2})(?:\\s*[\\/\\-]\\s*\\d{2,4})?`;
+// يوم مكتوب: اسم يوم (ومعه تاريخه لو انكتب: «الخميس 7/1» = التاريخ هو اللي يمشي) / اليوم / بكره / بعد بكره / تاريخ. ينحط مرة وحدة في أي نمط (خاناته بأسماء)
+const DAYX = `(?:(?:يوم\\s+)?(?:ال)?(?<wd>${WDN})(?<nx>\\s+(?:القادم|الجاي|الجايه))?(?:\\s+(?:الموافق\\s+)?${DMX("a")})?|(?<td>اليوم)|(?<d2>بعد\\s+(?:بكره|بكرا|غد|غدا))|(?<d1>بكره|بكرا|غدا|الغد)|(?:يوم\\s+)?${DMX("b")})(?![\\p{L}\\d])`;
+/** يوم/شهر → تاريخ: آخر مرة مرّت لو كانت قريبة (45 يوم — «كان آخر يوم له 31/12» يوم 2/1 = قبل يومين)، وإلا أول مرة جاية. «1-9» بالشرطة = ساعات مو تاريخ */
+export function dmNear(d, mo, sep, today) {
+  if (!(d >= 1 && d <= 31 && mo >= 1 && mo <= 12) || !ISO(today)) return "";
+  if (sep === "-" && d <= 12) return "";
+  const y = +today.slice(0, 4), mk = Y => { const iso = `${Y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`, x = new Date(iso + "T12:00:00Z"); return isNaN(x) || x.getUTCDate() !== d ? "" : iso; };
+  const all = [mk(y - 1), mk(y), mk(y + 1)].filter(Boolean), past = all.filter(x => x <= today).pop() || "", next = all.find(x => x > today) || "";
+  return past && (past === today || !next || (Date.parse(today) - Date.parse(past)) / 864e5 <= 45) ? past : next;
+}
+/** نتيجة DAYX → تاريخ. اسم يوم = أقرب واحد جاي (واليوم نفسه ينحسب)، ومع «القادم» واليوم هو نفسه = الأسبوع الجاي */
+function dayAt(m, today) {
+  const g = m?.groups || {};
+  if (g.wd) { const x = g.ad ? dmNear(+g.ad, +g.am, g.as, today) : ""; if (x) return x; const k = (WDS[g.wd] - dWd(today) + 7) % 7; return dPlus(today, k === 0 && g.nx ? 7 : k); }
+  if (g.td) return today;
+  if (g.d2) return dPlus(today, 2);
+  if (g.d1) return dPlus(today, 1);
+  return g.bd ? dmNear(+g.bd, +g.bm, g.bs, today) : "";
 }
 const LASTW = "اخر\\s+(?:يوم|دوام|شفت)(?:\\s+(?:عمل|دوام|شغل))?";
+const AFTER_SPLIT = /(?:^|\s)(?:و|ثم\s+)?(?:من\s+)?(?:بعدها|بعده|بعد\s+ذلك|بعدين)(?=\s|$)/;
+const QW = /(?:^|\s)(?:هل|متي|وش|ايش|اش|ليش|ليه|كيف|مين|منو|كم)(?:\s|$)/;
+const DOC_T = "(?:د|دكتور|دكتوره|الدكتور|الدكتوره|طبيب|طبيبه|استشاري|استشاريه|اخصائي|اخصائيه)";
+const OTHER_THING = /^(?:(?:له|لها|لهم)\s+)?(?:(?:في|علي|من)\s+|ب)?(?:ال)?(?:فتره|مناوبه|عرض|عروض|خصم|تخفيض|حمله|باقه|تسجيل|حجز|دوره|كورس|تدريب|مسائي|مسائيه|صباحي|صباحيه|مساء|صباح)(?:\s|$)/;
 /**
  * «آخر يوم (عمل/دوام) له يوم كذا» → { day = آخر يوم دوام (يبقى دوام عادي)، after = أول يوم بعده }. ما فيه يوم مكتوب = null.
- * «آخر يوم إجازة له الخميس» مو منها (هذي نهاية إجازة).
+ * مو منها (ترجّع null): سؤال · نفي («مو آخر يوم») · ماضي («كان آخر يوم») · «آخر يوم إجازة» · «آخر يوم للعرض / في الفترة المسائية» ·
+ * آخر يوم في فرع ثاني («آخر يوم لها في الحرمين الخميس») · معها «وترجع» بدون إجازة.
  */
 export function lastDayIn(text, today) {
-  const t = flat(text); if (!t || !ISO(today)) return null;
+  const raw = String(text ?? ""), t = flat(raw); if (!t || !ISO(today)) return null;
+  if (/[?؟]/.test(raw) || QW.test(t)) return null;                                // سؤال
   const P = new RegExp(`(^|\\s)([وف]?)${LASTW}(?=\\s|$)`, "u").exec(t); if (!P) return null;
   const tail = t.slice(P.index + P[0].length).trim(), head = t.slice(0, P.index).trim();
+  if (/(?:^|\s)(?:مو|مهو|مهي|مب|موب|مش|ماهو|ماهي|ليس|ليست|ما\s+هو|ما\s+هي|ما\s+كان|ما\s+كانت|لا|كان|كانت|كانو)$/.test(head)) return null;   // نفي / ماضي
   if (/^(?:(?:له|لها|لهم|في|من|ل)\s+){0,2}(?:ال|لل|بال|ل|ب)?اجاز/.test(tail) || /اجاز\S*$/.test(head)) return null;      // آخر يوم إجازة / إجازته آخر يوم…
   const work = /اخر\s+(?:دوام|شفت)|اخر\s+يوم\s+(?:عمل|دوام|شغل)/.test(P[0]);
   if (!work && /اجاز/.test(head)) return null;                                  // «إجازتها لين الخميس آخر يوم» = نهاية إجازة، مو آخر دوام
   if (new RegExp(`(?:^|\\s)(?:الى|الي|لين|الين|لغايه|لحد|حتي)\\s+${DAYX}$`, "u").test(head)) return null;   // «… لين الخميس آخر يوم»
-  let day = "";
+  if (OTHER_THING.test(tail) || new RegExp(`^ل(?!ل?${DOC_T}(?:\\s|$))ل?\\S{3,}`, "u").test(tail)) return null;   // آخر يوم لشي ثاني: «للعرض» / «في الفترة المسائية»
+  const cut = tail.split(AFTER_SPLIT)[0];
+  let day = "", pre = cut;
   const B = new RegExp(`(?:^|\\s)[وف]?${DAYX}(?:\\s+(?:هو|هي|يكون|بيكون|حيكون|سيكون|راح\\s+يكون))?$`, "u").exec(head);   // «الخميس آخر يوم له»
-  if (B && !P[2] && !/(?:^|\s)من\s+(?:يوم\s+)?\S+$/.test(head)) day = dayAt(B, 1, today);   // «إجازة من الأحد وآخر يوم دوام لها السبت»: الأحد حق الجملة اللي قبل
-  if (!day) {                                                                  // «آخر يوم عمل للدكتور فلان يوم الخميس» — لين 6 كلمات بينهم، ويوقف عند «وبعدها / ومن بعدها»
-    const cut = tail.split(/(?:^|\s)(?:و|ثم\s+)?(?:من\s+)?(?:بعدها|بعده|بعد\s+ذلك|بعدين)(?=\s|$)/)[0];
-    for (const A of cut.split(" ").slice(0, 12).join(" ").matchAll(new RegExp(`(?:^|\\s)${DAYX}`, "gu"))) { day = dayAt(A, 1, today); if (day) break; }   // أول يوم مكتوب في أول 12 كلمة
+  if (B && !P[2] && !/(?:^|\s)من\s+(?:يوم\s+)?\S+$/.test(head)) day = dayAt(B, today);   // «إجازة من الأحد وآخر يوم دوام لها السبت»: الأحد حق الجملة اللي قبل
+  if (!day) {                                                                  // «آخر يوم عمل للدكتور فلان يوم الخميس» — أول يوم مكتوب في أول 12 كلمة، ويوقف عند «وبعدها / ومن بعدها»
+    const W = cut.split(" ").slice(0, 12).join(" ");
+    for (const A of W.matchAll(new RegExp(`(?:^|\\s)${DAYX}`, "gu"))) { day = dayAt(A, today); if (day) { pre = W.slice(0, A.index); break; } }
   }
-  return day ? { day, after: dPlus(day, 1) } : null;
+  if (!day) return null;
+  if (/(?:^|\s)(?:كان|كانت)(?:\s|$)/.test(pre)) return null;                    // «آخر يوم لها كان الخميس»
+  const br = branchIn(pre); if (br && !/بوادي/.test(br)) return null;           // آخر يوم «في فرع ثاني» = مو طلوع من البوادي
+  if (!/اجاز/.test(t) && /(?:^|\s)[وف]?(?:ح|ب|س|راح\s+|رح\s+)?(?:يرجع|ترجع|يعود|تعود|يرجعون)(?:\s|$)/.test(tail)) return null;   // «… وترجع السبت» بدون إجازة = مو واضح
+  return { day, after: dPlus(day, 1) };
 }
 const DEL_W = /(^|\s)[وف]?(شيل|شيله|شيلها|شيلو|شيلوه|احذف|احذفه|احذفها|امسح|امسحه|امسحها|يتشال|تتشال|ينحذف|تنحذف)(\s|$)/;
-/** وش يصير بعد آخر يوم؟ remove = كتب «احذفه/شيله» صريح · branch = يغطي في فرع ثاني · vacation = إجازة · away = غير متواجد */
+/** وش يصير بعد آخر يوم؟ remove = كتب «احذفه/شيله» صريح · branch = يغطي في فرع ثاني · vacation = إجازة · away = غير متواجد. explicit = انكتب صريح (مو الافتراضي) */
 export function afterLastDay(text) {
-  const t = flat(text), br = branchIn(text);
-  if (DEL_W.test(t)) return { kind: "remove", label: "غير متواجد" };
-  if (br && !/بوادي/.test(br)) { const w = new RegExp(`(?:^|\\s)[بفل]?((?:ال)?${br.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?=\\s|$)`, "u").exec(n(lt(text)).replace(/[،,.:؛!؟?*_]/g, " ")); return { kind: "branch", branch: br, label: "في فرع " + (w ? w[1] : br) }; }
-  if (/اجاز/.test(t)) return { kind: "vacation", label: "إجازة" };
-  return { kind: "away", label: "غير متواجد" };
+  const t = flat(text), post = t.split(AFTER_SPLIT).slice(1).join(" "), br = branchIn(post || t);
+  if (DEL_W.test(t)) return { kind: "remove", label: "غير متواجد", explicit: false };
+  if (br && !/بوادي/.test(br)) { const w = new RegExp(`(?:^|\\s)[بفل]?((?:ال)?${br.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?=\\s|$)`, "u").exec(t); return { kind: "branch", branch: br, label: "في فرع " + (w ? w[1] : br), explicit: true }; }
+  if (/اجاز/.test(post || t)) return { kind: "vacation", label: "إجازة", explicit: true };
+  return { kind: "away", label: "غير متواجد", explicit: /(?:غير|مو|مش|ماهو|ماهي|ما\s+هو|ما\s+هي)\s+(?:متواجد|متواجده|موجود|موجوده)|ما\s+(?:يداوم|تداوم)/.test(t) };
 }
 export const saidDelete = text => DEL_W.test(flat(text));
 const QUIT_RE = /(استقال|استقاله|ترك\s*(العمل|الشغل|العياده|الفرع)|ما\s*عاد\s*(يداوم|تداوم|يشتغل|تشتغل)|انته(ي|ت|اء)\s*(عقده|عقدها|العقد)|(خلص|خلصت|فسخ|فسخت|نهايه)\s*(عقده|عقدها|العقد)|نهائي|نهائيا|طلع\s*من\s*عندنا|طلعت\s*من\s*عندنا)/;
 /** كلام صريح إنه ترك العمل (غير «آخر يوم» لحالها) أو طلب حذف */
 export const saidQuit = text => QUIT_RE.test(flat(text)) || DEL_W.test(flat(text));
+/**
+ * وش نسوي بإجازات الطبيب المسجّلة لما ينقال «آخر يوم له X»؟ (vacs = إجازاته: { id, start, end })
+ *   ask   = في إجازة شغّالة الحين تغطي X → معنيين، ما نخمّن
+ *   move  = إجازة ما بدأت وتغطي X (مسجّلة من يوم X أو قبله) → بدايتها تتأخر لليوم التالي ونهايتها تبقى
+ *   same  = مسجّلة أصلاً من اليوم التالي → تبقى مثل ما هي
+ *   later = عنده إجازة تبدأ بعد كذا → الجديدة تتداخل معها: بتأكيد
+ *   new   = غير كذا → سطر جديد (واللي خلصت قبل ما تنلمس)
+ */
+export function lastDayPlan(vacs, today, X, after) {
+  const L = (vacs || []).filter(v => ISO(v.start) && (!v.end || v.end >= today)).sort((a, b) => a.start.localeCompare(b.start));
+  if (L.some(v => v.start <= today && (!v.end || v.end >= X))) return { mode: "ask" };
+  const cov = L.find(v => v.start > today && v.start <= X && (!v.end || v.end >= X)); if (cov) return { mode: "move", v: cov };
+  const at = L.find(v => v.start === after); if (at) return { mode: "same", v: at };
+  const later = L.find(v => v.start > after); if (later) return { mode: "later", v: later };
+  return { mode: "new" };
+}
 /** «(دوامه …) إلى/لين/لغاية يوم الخميس» → تاريخ آخر يوم (الخميس نفسه داخل). عن الدوام بس — مو عن الإجازة. */
 export function untilDayIn(text, today) {
-  const t = flat(text); if (!t || !ISO(today) || /اجاز/.test(t)) return "";
+  const raw = String(text ?? ""), t = flat(raw); if (!t || !ISO(today) || /اجاز/.test(t) || /[?؟]/.test(raw)) return "";
   const m = new RegExp(`(?:^|\\s)(?:الى|الي|لين|الين|لغايه|لحد|حتي)\\s+(?:نهايه\\s+)?${DAYX}`, "u").exec(t); if (!m) return "";
   const head = t.slice(0, m.index).trim();
   // «من الأحد إلى الخميس» = أيام الأسبوع (جدول ثابت) مو «لين الخميس» · «من 3/1 إلى 5/1» = مدى له بداية غير اليوم → نخليه للفهم العادي
-  const F = new RegExp(`(?:^|\\s)(?:من\\s+)?${DAYX}$`, "u").exec(head);
-  const fd = F ? dayAt(F, 1, today) : "";
-  if (F && (F[1] || (fd && fd !== today))) return "";
+  const F = new RegExp(`(?:^|\\s)(?:من\\s+)?${DAYX}$`, "u").exec(head), fd = F ? dayAt(F, today) : "";
+  if (F && (F.groups.wd || (fd && fd !== today))) return "";
   // «تأجل / انتقل دوامه إلى يوم الخميس» = الخميس نفسه، مو «لين الخميس»
   if (/(?:^|\s)\S*(?:تاجل|تاجيل|اجل|اجلنا|اجلت|اجلو|ينتقل|تنتقل|انتقل|نقل|نقلنا|تحول|تحويل|حولنا|حول|يتحول|بدل)\S*(?:\s|$)/.test(head)) return "";
-  return dayAt(m, 1, today);
+  return dayAt(m, today);
 }
 const BAW = /(^|\s)[بفل]?(?:ال)?بوادي(\s|$)/;
 /**
@@ -305,12 +341,43 @@ export function bawadiFit(r, from, until) {
   for (const f of [r.a, r.a + 720, r.a + 1440]) for (const t of [r.b, r.b + 720, r.b + 1440, r.b + 2160]) if (t > f && f >= from && t <= U && !(f === from && t === U)) return { f, t };
   return null;
 }
-/** «مفتوحة» ومعها نهاية مكتوبة صريح؟ («لين الخميس» / «إلى 5/1» / «يرجع 10/1») — غير كذا أي نهاية من الذكاء تنشال */
+const BACK_V = "(?:ح|ب|س|راح\\s+|رح\\s+)?(?:يرجع|ترجع|يباشر|تباشر|يعود|تعود)|(?:ال)?(?:مباشره|مباشرته|مباشرتها|عوده|عودته|عودتها|رجوع|رجوعه|رجوعها)|نهايتها|نهايته|تنتهي|ينتهي|اخرها|اخره";
+/** نهاية مكتوبة بالكلام؟ («لين الخميس» / «إلى 5/1» / «للاثنين» / «حترجع 10/1» / «نهايتها 9/1» / «أسبوعين») */
 export function saidVacEnd(text) {
-  const t = flat(text);
-  return new RegExp(`(?:^|\\s)(?:الى|الي|لين|الين|لغايه|لحد|حتي)\\s+(?:يوم\\s+)?(?:${WDX}|\\d{1,2}(?:\\s*[\\/\\-]\\s*\\d{1,2})?(?![\\d:]))`, "u").test(t.replace(/(?:الى|الي|لين|الين|لحين|لحد|حتي)\s+(?:اشعار|اخطار)\s*اخر/g, " "))
-    || /(?:^|\s)[وف]?(?:يرجع|ترجع|يباشر|تباشر|المباشره|مباشرته|مباشرتها|عودته|عودتها)\s+(?:يوم\s+)?(?:(?:ال)?(?:احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت)|\d)/.test(t)
-    || /(?:^|\s)[ول]?(?:يومين|اسبوع|اسبوعين|شهر|شهرين)(?:\s|$)/.test(t)
-    || /(?:^|\s)(?:ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر)\S*\s+(?:ايام|اسابيع|اشهر|شهور)(?:\s|$)/.test(t)
-    || /(?:^|[^\d\/\-])\d{1,3}\s*(?:يوم|ايام|اسبوع|اسابيع|شهر|اشهر|شهور)(?=\s|$)(?!\s+(?:ال)?(?:احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت))/.test(t);   // «1/1 يوم الجمعة» مو مدة
+  const t = flat(text), u = t.replace(/(?:الى|الي|لين|الين|لحين|لحد|حتي)\s+(?:اشعار|اخطار)\s*اخر/g, " ");
+  return new RegExp(`(?:^|\\s)(?:الى|الي|لين|الين|لغايه|لحد|حتي)\\s+(?:يوم\\s+)?(?:(?:ال)?(?:${WDN})|\\d{1,2}(?:\\s*[\\/\\-]\\s*\\d{1,2})?(?![\\d:]))`, "u").test(u)
+    || new RegExp(`(?:^|\\s)(?:لل(?:${WDN})|ليوم\\s+(?:ال)?(?:${WDN}))(?:\\s|$)`, "u").test(u)
+    || new RegExp(`(?:^|\\s)[وف]?(?:${BACK_V})\\s+(?:(?:يوم|في|بتاريخ)\\s+)?(?:(?:ال)?(?:${WDN})|\\d)`, "u").test(u)
+    || /(?:^|\s)[ول]?(?:يومين|اسبوع|اسبوعين|شهر|شهرين)(?:\s|$)/.test(u)
+    || /(?:^|\s)(?:ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر)\S*\s+(?:ايام|اسابيع|اشهر|شهور)(?:\s|$)/.test(u)
+    || new RegExp(`(?:^|[^\\d\\/\\-])\\d{1,3}\\s*(?:يوم|ايام|اسبوع|اسابيع|شهر|اشهر|شهور)(?=\\s|$)(?!\\s+(?:ال)?(?:${WDN}))`, "u").test(u);   // «1/1 يوم الجمعة» مو مدة
+}
+/**
+ * «مفتوحة» ومعها نهاية مكتوبة فعلاً؟ — بالكلام (saidVacEnd) أو بتاريخ ثاني مكتوب مو حق البداية («من 1/1 - 5/1»).
+ * غير كذا أي نهاية من الذكاء تنشال. start = بداية الإجازة (عشان تاريخها ما ينحسب نهاية).
+ */
+export function endWritten(text, start = "", today = "") {
+  if (saidVacEnd(text)) return true;
+  const t = flat(text), base = ISO(today) ? today : ISO(start) ? start : "";
+  for (const m of t.matchAll(/(?<![\d\/\-])(\d{1,2})\s*\/\s*(\d{1,2})(?![\d\/])/g)) {
+    const before = t.slice(0, m.index);
+    if (/(?:^|\s)(?:من|تبدا|يبدا|تبدي|ابتداء|اعتبارا|بدايه|بدايتها|بدايته|بتاريخ)(?:\s+من)?(?:\s+يوم)?(?:\s+(?:ال)?\S+)?\s*$/.test(before) && !/(?:الى|الي|لين|الين|لغايه|لحد|حتي)\s*(?:\S+\s*)?$/.test(before)) continue;   // تاريخ البداية
+    const iso = base ? dmNear(+m[1], +m[2], "/", base) : "";
+    if (!iso || !ISO(start) || iso > start) return true;                          // تاريخ قبل البداية أو هي نفسها مو نهاية
+  }
+  return false;
+}
+/**
+ * كلمات اليوم النسبية في رسالة قديمة → تواريخ صريحة محسوبة من يوم كتابتها (base): «بكره» في رسالة أمس = اليوم، مو بكرة.
+ * تستخدم مع «اعتمد 2» (الرسالة الأصلية من تقرير أمس).
+ */
+export function absDays(text, base) {
+  let s = String(text ?? ""); if (!ISO(base)) return s;
+  const dm = iso => `${+iso.slice(8, 10)}/${+iso.slice(5, 7)}`, B = "(^|[\\s،,.؛:*«(])", E = "(?=$|[\\s،,.؛:*»)!؟?])";
+  s = s.replace(new RegExp(`${B}بعد\\s+(?:بكره|بكرة|بكرا|غدٍ|غد|غداً|غدا)${E}`, "gu"), (_, p) => `${p}يوم ${dm(dPlus(base, 2))}`);
+  s = s.replace(new RegExp(`${B}(?:بكره|بكرة|بكرا|غداً|غدا|الغد)${E}`, "gu"), (_, p) => `${p}يوم ${dm(dPlus(base, 1))}`);
+  s = s.replace(new RegExp(`${B}([وف]?)اليوم${E}`, "gu"), (_, p, c) => `${p}${c}يوم ${dm(base)}`);
+  s = s.replace(new RegExp(`${B}((?:يوم\\s+)?[وف]?(?:بال|لل|ال|ب|ل)?(?:[أاإ]حد|[أاإ]ثنين|ثلاثاء|ثلاثا|[أاإ]ربعاء|[أاإ]ربعا|خميس|جمع[ةه]|سبت))(\\s+(?:القادم|الجاي|الجاية|الجايه))?(?!\\s*\\*?\\s*(?:الموافق\\s+)?[\\d٠-٩]{1,2}\\s*[\\/\\-])(?![\\p{L}])`, "gu"),
+    (_, p, w, nx) => { const k0 = WDS[n(w).replace(/^يوم\s+/, "").replace(/^[وف]?(?:بال|لل|ال|ب|ل)?(?=(?:احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت)$)/, "")]; if (k0 == null) return _; const k = (k0 - dWd(base) + 7) % 7; return `${p}${w} ${dm(dPlus(base, k === 0 && nx ? 7 : k))}`; });
+  return s;
 }
