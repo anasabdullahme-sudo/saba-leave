@@ -28,8 +28,18 @@
   let epoch = 0, runEp = 0, srBusy = false;                // epoch يزيد لما الفحص يخلص أو يتوقف → أي بحث شغّال من قبل يوقف عند أول انتظار
 
   /* ---------- 1) هل الموظف يستخدم صحتي؟ (آخر حركة — الخلفية ما تلمس الصفحة قبل 6 دقايق منها) ---------- */
+  // (1.1.2) مو بس يد الموظف: أداة ثانية تشتغل في صحتي (مثل «موظفين ← صحة» لما الموظف يضغط 🔍 من اللوحة أو يرفع إجازة) = استخدام بعد.
+  //   قبل كانت تنحسب حركة الماوس والكيبورد الحقيقية بس، فكنا نحدّث الصفحة ونبحث فوق شغل الأداة الثانية (تجربة 29/12: بحث الموظف ضاع).
+  //   نعرفها من شيئين ما تسويهم صحة نفسها: (أ) رقم هوية (10 أرقام) ينكتب بسكربت في أي خانة وهو مو هوية طلبنا · (ب) علامة بحث أداة الموظفين على الصفحة.
+  let srInp = null, typedId = "", typing = false;            // خانة البحث اللي كتبنا فيها · هوية طلبنا · «الكتابة الحين كتابتنا»
+  let useNow = () => {};                                     // «صحتي مستخدمة الحين» → الخلفية توقف الفحص لو شغّال، وما تلمس الصفحة 6 دقايق
+  const idLike = v => /^\d{10}$/.test(v);
+  const fieldVal = () => (srInp && srInp.isConnected ? String(srInp.value || "").trim() : null);
+  const fieldMine = id => fieldVal() === id;                 // خانة البحث لسى فيها هوية طلبنا؟ (غير كذا: اللي في الجدول ممكن مو نتيجتنا)
+  const fieldTaken = id => { const v = fieldVal(); return !!v && idLike(v) && v !== id; };   // انكتبت فيها هوية ثانية
   (() => {
     let last = 0, mx = null, my = null;
+    useNow = () => { const n = Date.now(); if (n - last < 5000) return; last = n; try { if (alive()) chrome.storage.local.set({ sabaChkUseAt: n }); } catch { /* الأداة انعادت */ } };
     const mark = e => {
       if (e.type === "mousemove") {                         // كروم يرسل mousemove وهمي لما الصفحة تتغيّر تحت المؤشر — نحسب بس لو المؤشر تحرّك فعلاً
         const moved = mx !== null && (e.screenX !== mx || e.screenY !== my); mx = e.screenX; my = e.screenY;
@@ -37,10 +47,15 @@
       }
       if (!e.isTrusted) return;                             // حركة الموظف نفسه بس (كتابة الأدوات وسكربتات الصفحة ما تنحسب)
       if (e.target?.id === "saba-check-host") return;        // زر «إيقاف» حقنا — له رسالته
-      const n = Date.now(); if (n - last < 5000) return; last = n;
-      try { if (alive()) chrome.storage.local.set({ sabaChkUseAt: n }); } catch { /* الأداة انعادت */ }
+      useNow();
     };
     for (const t of ["pointerdown", "mousedown", "keydown", "wheel", "touchstart", "mousemove"]) addEventListener(t, mark, { capture: true, passive: true });
+    addEventListener("input", e => {                          // (أ) كتابة بسكربت (مو من الكيبورد — الكيبورد محسوب فوق)
+      if (e.isTrusted || typing) return;
+      const t = e.target, v = t && /^(INPUT|TEXTAREA)$/.test(t.tagName || "") ? String(t.value || "").trim() : "";
+      if (idLike(v) && v !== typedId) useNow();
+    }, { capture: true, passive: true });
+    if (TOP) try { new MutationObserver(() => useNow()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-saba-search"] }); } catch { /* */ }   // (ب)
   })();
 
   /* ---------- 2) الشريط الظاهر وقت الفحص + زر الإيقاف ---------- */
@@ -194,15 +209,17 @@
     // (1.12.1) ما نقبل إلا صفوف فيها نفس الهوية — قبل كانت الجدول القديم (كل الطلبات) يُقرأ قبل ما توصل نتيجة البحث
     const id = String(g.id), t0 = Date.now();
     await srWait(1500);
-    let r = null, empty = 0, sure = false;
+    let r = null, empty = 0, sure = false, odd = 0;                             // odd: «لم يعثر» ظاهرة والخانة مو فيها هويتنا → ما نطوّل، نرجّع «مو واضحة»
     while (Date.now() - t0 < 40000) {
       r = srRead();
       if (!srLoading()) {
         if (r && r.rows.some(x => x.join(" ").includes(id))) break;
-        if (!r && (deepAll(".dataTables_empty").some(visible) || /لم يعثر على|لا توجد|لا يوجد|no data|no records|لم يتم العثور|لا يوجد نتائج/i.test(deepText()))) { if (++empty >= 3 && isSearchPage(norm(deepText()))) { sure = true; break; } } else empty = 0;   // صحة: «لم يعثر على أية سجلات»
+        if (fieldTaken(id)) { useNow(); await srWait(1500); break; }              // هوية ثانية في الخانة → نبلّغ «مستخدمة» (الخلفية توقفنا هنا)، وما نعتمد اللي في الجدول
+        if (!r && (deepAll(".dataTables_empty").some(visible) || /لم يعثر على|لا توجد|لا يوجد|no data|no records|لم يتم العثور|لا يوجد نتائج/i.test(deepText()))) { if (!fieldMine(id)) { empty = 0; if (++odd >= 6) break; } else if (++empty >= 3 && isSearchPage(norm(deepText()))) { sure = true; break; } } else empty = 0;   // صحة: «لم يعثر على أية سجلات»
       }
       await srWait(500);
     }
+    if (sure && !fieldMine(id)) sure = false;
     const mine = r ? r.rows.filter(x => x.join(" ").includes(id)) : [];
     srSt(g, `f:rows ${r ? r.rows.length : "-"} mine ${mine.length} ${Math.round((Date.now() - t0) / 1000)}s`);
     const out = { headers: r ? r.headers : [], rows: mine, ...(mine.length || !r ? {} : { note: "other-rows" }), ...(mine.length || sure ? {} : { unsure: true }) };
@@ -454,7 +471,8 @@
           const reset = textEls("إعادة تعيين").map(clickable).find(visible) || deepAll("button").find(b => visible(b) && /اعاده تعيين/.test(norm(b.textContent)));
           if (reset && !g.reset) { realClick(reset); g.reset = true; await srWait(700); continue; }
           try { inp.focus(); } catch {}
-          setValue(inp, String(g.id)); await srWait(300);
+          srInp = inp; typedId = String(g.id); typing = true; try { setValue(inp, String(g.id)); } finally { typing = false; }
+          await srWait(300);
           if (btn) realClick(btn);
           else { for (const type of ["keydown", "keypress", "keyup"]) inp.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })); try { inp.form?.requestSubmit?.(); } catch {} }
           await ST.set({ sabaSearchGo: { ...g, done: true } });
@@ -515,7 +533,7 @@
     finally { pumping = false; }
   }
   let myTurn = false;                                                           // فيه فحص شغّال على تبويبنا الحين
-  const setBusy = b => { myJob = !!b && Date.now() - (b.at || 0) < 6 * 60e3; myTurn = myJob && mine(b); banner(myTurn); if (myTurn) pump(); };
+  const setBusy = b => { myJob = !!b && Date.now() - (b.at || 0) < 6 * 60e3; myTurn = myJob && mine(b); banner(myTurn); if (myTurn) pump(); else { typedId = ""; srInp = null; } };
   if (TOP) document.addEventListener("visibilitychange", () => { if (myTurn && document.hidden) pump(); });   // الموظف راح لتبويب ثاني وقت الفحص → نكمل بالنبضة
   // بحث قديم لسى ما وقف (ينتظر أول صحوة) → ننتظره يطلع وبعدها نبدأ
   const start = async (fn, x, first = 0) => { if (first) await nap(first); for (let i = 0; i < 16 && srBusy; i++) await nap(500); run(fn(x)); };

@@ -150,7 +150,7 @@ export function fakeSeha(s) {
         s.lists.push({ id, account: s.account, token });
         if (s.delay) await new Promise(r => setTimeout(r, s.delay));
         if (s.strict401 && token !== "tok-" + s.account) return route.fulfill({ status: 401, contentType: "text/html", body: "401 - Unauthorized" });
-        const rows = (s.leaves[s.account] || []).filter(r => s.noFilter || !id || r.id === id);
+        const rows = (s.leaves[s.account] || []).filter(r => s.noFilter || (!id ? r.id !== s.initSkip : r.id === id));   // initSkip: إجازة قديمة ما تطلع في الجدول الأول (قبل البحث)
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sEcho: 1, iTotalRecords: rows.length, aaData: rows }) });
       }
       if (u.pathname === "/Signature/GetSickleavePdf") { s.pdfs++; return route.fulfill({ status: 200, contentType: "application/pdf", body: Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(900, 0x20)]) }); }
