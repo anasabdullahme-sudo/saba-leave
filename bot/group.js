@@ -11,7 +11,7 @@ import { ai, aiReady, aiStats } from "./ai.js";
 import { initMenu, sendMenu, MENU_RE } from "./menu.js";
 import { readStats } from "./store.js";
 import { nowMs } from "./clock.js";
-import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid, deniesVacation, saidYesRemove, saidKeep, fitPair, coverPairs, coverSaid, coverRest } from "./rules.js";
+import { isOpenEnded, isPermanentLeave, branchIn, isGP, nameCandidates, minutesInText, timeSaid, deniesVacation, saidYesRemove, saidKeep, fitPair, coverPairs, coverSaid, coverRest, lastDayIn, afterLastDay, saidQuit, untilDayIn, bawadiHours, bawadiFit, saidVacEnd } from "./rules.js";
 import { sendPoll, onPoll, setPollCc } from "./polls.js";
 import { lessonsBlock, addFix, initLessons } from "./lessons.js";
 import { aiStrong, strongReady } from "./ai.js";
@@ -791,7 +791,7 @@ async function apply(evs, ctx) {
       if (e.kind === "vacation") {                                       // التواريخ من Gemini، ولو ناقصة نحسبها من نص الرسالة
         const r = vacationRule(ctx.text) || {}; e.start_date = /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? e.start_date : (r.start_date || t.iso);
         e.end_date = /^\d{4}-\d{2}-\d{2}$/.test(e.end_date || "") ? e.end_date : (r.end_date || "");
-        if (d) { vacs.push({ d, e }); applied.push("vacation"); (ctx.rep ||= []).push(`🏖 د. ${shortName(d.name)} — إجازة من ${e.start_date}${e.end_date ? " إلى " + e.end_date : " (بدون نهاية)"}\n   الموقع: انضافت لقائمة الإجازات (لو كانت مسجّلة ما تتكرر)`); } continue;
+        if (d) { vacs.push({ d, e }); applied.push("vacation"); (ctx.rep ||= []).push(`🏖 د. ${shortName(d.name)} — ${e.__last ? `آخر دوام له ${e.__last}، وبعده ` : ""}${e.vtype || "إجازة"} من ${e.start_date}${e.end_date ? " إلى " + e.end_date : " (بدون نهاية)"}\n   الموقع: انضافت لقائمة الإجازات (لو كانت مسجّلة ما تتكرر)`); } continue;
       }
       const key = d ? d.id : "x:" + norm(e.name);
       if (!d && e.kind !== "present") continue;                         // طبيب مو في الجدول: نقبل بس «موجود» (مؤقت)
@@ -891,9 +891,13 @@ async function apply(evs, ctx) {
         if (e.__set) same.end = e.end_date || "";                                    // (3.8.0) نهاية مؤكدة (كانت مفتوحة، أو أنس وافق يقصّرها)
         else if (e.end_date && (!same.end || e.end_date > same.end)) same.end = e.end_date;   // تمديد، أو كانت مفتوحة وانعرفت نهايتها
         if (e.__v2 && e.start_date < same.start && e.start_date >= t.iso) same.start = e.start_date;
+        // (3.9.3) أنس حدد البداية بنفسه (الخاص): إجازة ما بدأت تتحرك بدايتها، واللي بدأت بس لو قال «تبدأ من / آخر يوم له» — 29/12 كانت تبقى على 31/12 وينكتب «تأكدت»
+        if ((e.__set || e.__last) && e.start_date && e.start_date !== same.start && (same.start > t.iso || e.__start || e.__last)) same.start = e.start_date;
+        if (e.vtype) same.type = e.vtype;
+        if (same.end && same.end < same.start) same.end = "";
         continue;
       }
-      next.vacations.push({ id: uid(), doctorId: d.id, code: d.code || "", name: d.name, start: e.start_date, end: e.end_date || "", type: "إجازة" });
+      next.vacations.push({ id: uid(), doctorId: d.id, code: d.code || "", name: d.name, start: e.start_date, end: e.end_date || "", type: e.vtype || "إجازة" });
     }
     next.log = [{ at: Date.now(), by: `البوت (${ctx.by})`, what: `إجازة ${vacs.map(v => "د. " + shortName(v.d.name)).join("، ")} من القروب` }, ...(cur.log || [])].slice(0, 60);
     next.updatedAt = Date.now(); next.updatedBy = "البوت";
@@ -1160,7 +1164,7 @@ function fixEvents(evs, text, quoted, by) {
       const r = vacRange(seg);
       if (r) { if (r.sx || !/^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "")) e.start_date = r.start_date; if (r.ex) e.end_date = r.dur != null && /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? isoAdd(e.start_date, r.dur) : r.end_date; }   // (3.0.1) «لمدة أسبوع» من بداية الإجازة نفسها
       if (e.end_date && e.start_date && e.end_date < e.start_date) e.end_date = "";
-      if (isOpenEnded(seg) && (!e.end_date || e.end_date === e.start_date)) e.end_date = "";   // (3.0.0) «لحين إشعار آخر» = مفتوحة، مو يوم واحد
+      if (isOpenEnded(seg) && (!e.end_date || e.end_date === e.start_date || !saidVacEnd(seg))) e.end_date = "";   // (3.0.0) «لحين إشعار آخر» = مفتوحة، مو يوم واحد · (3.9.3) ولا نهاية من عند الذكاء
     }
     // (3.0.0) «في الصفا/السليمانية» بدون كلام صريح عن ترك العمل = يوم في فرع ثاني — ما نشيله ولا نسأل عن الشيل
     //  (3.0.1) «آخر يوم لها، ستباشر في الصفا» = تروح من عندنا (يسأل أنس). وبس لو فيه يوم محدد («اليوم/بكرة/يوم الاثنين/كل ثلاثاء/١٢/١٢») — «سيعود لفرع الحرمين» بدون يوم = انتقال → يسأل أنس قبل الشيل (مو يتجاهلها)
@@ -1198,6 +1202,39 @@ function fixEvents(evs, text, quoted, by) {
     }
     if (drop.size) out = [...out.filter(e => !drop.has(e)), ...add];
   }
+  // (3.9.3) قواعد ثابتة بعد الذكاء (29/12): «آخر يوم له يوم كذا» · «دوامه … إلى يوم الخميس» · دوام مقسوم بين فرعين («4-1 البوادي ⏎ 9-4 الحرمين»)
+  { const seen = new Set(), hm24 = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    for (const e0 of out.slice()) {
+      const d = who(e0); if (!d || seen.has(d.id)) continue; seen.add(d.id);
+      const seg = docLines(text, d), mine = out.filter(e => who(e)?.id === d.id);
+      // الدوام المقسوم: ناخذ ساعات البوادي بس · «إلى يوم كذا»: من الحين لين ذاك اليوم (مو ذاك اليوم بس)
+      const bh = bawadiHours(seg), until = untilDayIn(seg, t.iso);
+      if (bh || until) for (const e of mine) {
+        if (e.kind !== "starts_at") continue;
+        let f = toMin(e.at_time), u = toMin(e.until_time); if (f == null || u == null) continue;
+        const fit = bh ? bawadiFit(bh, f, u) : null;
+        if (fit) { f = fit.f % 1440; u = fit.t % 1440; e.at_time = hm24(f); e.until_time = hm24(u); e.from_time = ""; e.to_time = ""; e.__bw = true; }
+        if (until && until > t.iso && (!e.date || e.date === until || e.date === t.iso) && !mine.some(x => x !== e && x.kind === "starts_at")) {
+          const first = t.m < (u > f ? u : 1440) ? t.iso : isoAdd(t.iso, 1), days = [];
+          for (let x = first; x <= until && days.length < 14; x = isoAdd(x, 1)) if (x === until || ((d.workdays || []).length ? d.workdays.includes(wdOf(x)) : wdOf(x) !== 5)) days.push(x);
+          if (days.length > 1) { out = out.filter(x => x !== e); for (const x of days) out.push({ ...e, date: x, __until: until }); }   // اليوم بتاريخه الصريح — لو فاضي الحفظ ياخذ «الخميس» من النص
+        }
+      }
+      if (bh && out.some(e => who(e)?.id === d.id && e.__bw)) out = out.filter(e => !(who(e)?.id === d.id && (["moved", "leaves_branch"].includes(e.kind) || e.__branch)));   // الشفت اللي في الفرع الثاني ما يهمنا — ما ينحط «في فرع X» فوق دوام البوادي
+      // آخر يوم: اليوم المذكور دوام عادي، واللي بعده يبدأ من اليوم التالي. ما نسأل عن الشيل إلا لو فيه كلام صريح إنه ترك العمل
+      const LD = lastDayIn(seg, t.iso); if (!LD || LD.day < t.iso) continue;
+      if ((board?.vacations || []).some(v => v.doctorId === d.id && v.start <= t.iso && (!v.end || v.end >= LD.day))) continue;   // في إجازة شغّالة الحين: «آخر يوم» ممكن تكون آخر يوم إجازة → نخليها للفهم العادي
+      const aft = afterLastDay(seg), quit = saidQuit(seg), ex = !!vacRange(seg)?.ex; let has = false;
+      for (const e of out.filter(e => who(e)?.id === d.id)) {
+        if ((e.kind === "absent_today" || e.__branch) && [LD.day, LD.after].includes(e.date || t.iso)) { e.__drop = true; continue; }
+        if (e.kind === "leaves_branch" || e.kind === "moved") { if (quit) { e.start_date = LD.after; e.__last = LD.day; has = true; continue; } e.kind = "vacation"; e.end_date = ""; }
+        if (e.kind !== "vacation") continue;
+        if (has) { e.__drop = true; continue; } has = true;
+        e.start_date = LD.after; if (!ex || (e.end_date && e.end_date < LD.after)) e.end_date = ""; e.vtype = aft.label; e.__last = LD.day;
+      }
+      if (!has) out.push({ doctor_id: d.id, name: shortName(d.name), kind: "vacation", start_date: LD.after, end_date: "", vtype: aft.label, __last: LD.day });
+    }
+    out = out.filter(e => !e.__drop); }
   // «سارة الين ٨» (اسم + لين + ساعة، رسالة قصيرة) — الذكاء أحياناً يفوّتها
   if (!out.length || evs.unclear) {
     const m = /^(?:د\s+|دكتور\s+|دكتوره\s+)?(.{2,30}?)\s+(?:الين|لين|الى|الي|حتى|لحد|لغايه)\s+(?:الساعه\s+)?(\d{1,2})(?::(\d{2}))?(?:\s*(ص|م|الصبح|صباحا|مساء|بالليل|الليل))?$/.exec(n);

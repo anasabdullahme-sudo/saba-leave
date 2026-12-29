@@ -928,11 +928,11 @@ const NIGHT_SCHEMA = { type: "OBJECT", properties: { issues: { type: "ARRAY", it
 export async function nightly(force = false) {
   const t = A.nowR(), yday = A.isoPlus(t.iso, -1);
   if (!force) {
-    if (S.night?.send && t.m >= 480) { const msg = S.night.send; S.night.send = ""; save(); await A.dmAdmin(msg); }
+    if (S.night?.send && t.m >= 480) { const msg = S.night.send; S.night.send = ""; S.night.last = msg; S.night.lastAt = Date.now(); save(); await A.dmAdmin(msg); }
     if (!(t.m >= 160 && t.m < 300) || S.night?.day === yday) return null;
   }
   const rows = LOG.filter(x => x.day === yday && x.k !== "ignored");
-  S.night = { day: yday, at: Date.now(), n: rows.length, issues: 0, send: "" }; save();
+  S.night = { day: yday, at: Date.now(), n: rows.length, issues: 0, send: "", last: S.night?.last || "", lastAt: S.night?.lastAt || 0, list: S.night?.list || [], listDay: S.night?.listDay || "" }; save();
   // (3.7.1) المراجع «مراقب بس»: ملخص اعتراضاته أمس (هو ما وقف شي — بس عشان نحكم عليه بالأرقام)
   { const ys = S.stats?.day === yday ? S.stats : S.stats?.prev?.day === yday ? S.stats.prev : {}, sh = (S.shadow || []).filter(x => x.day === yday), nAll = (ys.sh_ok || 0) + (ys.sh_wrong || 0) + (ys.sh_unsure || 0);
     S.night.shadow = { n: nAll, bad: sh.length };
@@ -950,10 +950,47 @@ export async function nightly(force = false) {
     for (const q of out.issues) { const r = rows[q.n - 1]; if (r) issues.push({ by: r.by, text: r.text, res: r.res, problem: one(q.problem, 180), right: one(q.right, 160), code: r.code }); }
   }
   S.night.issues = issues.length;
+  S.night.list = issues.slice(0, 8).map(q => ({ by: q.by, text: String(q.text || "").slice(0, 700), res: String(q.res || "").slice(0, 300), right: q.right || "" })); S.night.listDay = `${DAYN[wdOf(yday)]} ${dmy(yday)}`;   // (3.9.3) لأمر «اعتمد 2»
+  const adoptN = issues.slice(0, 8).findIndex(q => q.right) + 1;
   if (issues.length) S.night.send = [S.night.send ? S.night.send + "\n" : "", `🌙 مراجعة رسايل أمس (${DAYN[wdOf(yday)]} ${dmy(yday)}): ${rows.length} رسالة — ${rows.length - issues.length} تمام، و${issues.length} أشك فيها:`,
-    ...issues.slice(0, 8).map((q, i) => `\n${i + 1}) ${q.by}: «${one(q.text, 140)}»\n   سويت: ${one(q.res, 120)}\n   الشك: ${q.problem}${q.right ? "\n   الأقرب: " + q.right : ""}`), "\nما غيّرت شي لحالي — لو فيها غلط اكتب لي الصح."].filter(Boolean).join("\n");
+    ...issues.slice(0, 8).map((q, i) => `\n${i + 1}) ${q.by}: «${one(q.text, 140)}»\n   سويت: ${one(q.res, 120)}\n   الشك: ${q.problem}${q.right ? "\n   الأقرب: " + q.right : ""}`), "\nما غيّرت شي لحالي — لو فيها غلط اكتب لي الصح." + (adoptN ? `\nأو رد على هالرسالة «اعتمد ${adoptN}» (رقم النقطة من مراجعة رسايل أمس): أعرض عليك اللي بحفظه من «الأقرب»، وما أحفظ إلا بعد «نعم».` : "")].filter(Boolean).join("\n");
   save(); stat("night_issues", issues.length);
   return S.night;
+}
+/* ---------- (3.9.3) «اعتمد 2» على تقرير المراجعة ----------
+   أنس يرد على التقرير برقم النقطة → نرجّع نص يمر على الفهم العادي في الخاص (brain.js)، وهناك ينعرض الاقتراح وما ينحفظ شي بدون «نعم». */
+const ORD = { "الاول": 1, "الاولي": 1, "الثاني": 2, "الثانيه": 2, "الثالث": 3, "الثالثه": 3, "الرابع": 4, "الرابعه": 4, "الخامس": 5, "الخامسه": 5, "السادس": 6, "السادسه": 6 };
+const REP_RE = /مراجعة رسايل أمس|المراجع الثاني \(مراقب/;
+/** نقاط التقرير من نصه (لتقرير قديم ما عندنا قائمته) */
+export function reviewItems(rep) {
+  const txt = String(rep || ""), cut = (a, b) => { const i = txt.indexOf(a); if (i < 0) return ""; const j = txt.indexOf(b, i); return txt.slice(i, j < 0 ? txt.length : j); };
+  const field = (blk, k) => (new RegExp(`\\n\\s*${k}:\\s*([\\s\\S]*?)(?=\\n\\s*(?:سويت|انحفظ|الشك|رأيه|الأقرب):|\\n\\s*\\n|$)`).exec(blk) || [])[1]?.trim() || "";
+  const parse = (sec, resKey) => sec.split(/\n\s*\n(?=\d+\)\s)/).map(blk => {
+    const h = /^\s*(\d+)\)\s*([^\n]*?):\s*«([\s\S]*?)»[ \t]*(?=\n)/.exec(blk); if (!h) return null;
+    let right = field(blk, "الأقرب"); const op = field(blk, "رأيه");
+    if (!right && op.includes("— الأقرب:")) right = op.split("— الأقرب:")[1];
+    return { n: +h[1], by: h[2].trim(), text: h[3].replace(/\s*⏎\s*/g, "\n").trim(), res: field(blk, resKey), right: String(right || "").replace(/\s+#[A-Z0-9]{2,5}\s*$/, "").trim() };
+  }).filter(Boolean);
+  return { night: parse(cut("🌙 مراجعة رسايل أمس", "\nما غيّرت شي لحالي"), "سويت"), shadow: parse(cut("🔎 المراجع الثاني", "\nلو واحد منها فعلاً غلط"), "انحفظ") };
+}
+/** null = مو أمر اعتماد · { msg } = رد جاهز · { text, head } = نص يمر على الفهم العادي بتأكيد إجباري */
+export function adoptOf(text, quoted = "", lastBot = "") {
+  const nrm = String(text || "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ً-ْـ]/g, "").replace(/(\d)\s*و\s*(\d)/g, "$1 $2").trim();
+  const m = /^(?:اعتمد|اعتمده|اعتمدها|طبق|طبقه|طبقها)\s+(?:(?:النقطه|نقطه|النقاط|رقم|الملاحظه|ملاحظه)\s+)?(.+)$/.exec(nrm); if (!m) return null;
+  const nums = []; for (const w of m[1].split(/\s+و\s*|\s*[,،]\s*|\s+/).filter(Boolean)) { const k = /^#?\d{1,2}$/.test(w) ? +w.replace("#", "") : ORD[w]; if (!k) return null; if (!nums.includes(k)) nums.push(k); }
+  if (!nums.length) return null;
+  const src = REP_RE.test(quoted) ? quoted : !quoted && REP_RE.test(lastBot) ? lastBot : !quoted && S.night?.last && Date.now() - (S.night.lastAt || 0) < 20 * 3600e3 ? S.night.last : "";
+  if (!src) return null;
+  const P = reviewItems(src), stored = S.night?.last && src.trim() === String(S.night.last).trim() && S.night.listDay && src.includes(S.night.listDay) ? (S.night.list || []).map((x, i) => ({ n: i + 1, ...x })) : [];
+  const L = stored.length ? stored : P.night.length ? P.night : P.shadow;
+  if (!L.length) return { msg: "ما لقيت نقاط في تقرير المراجعة هذا — اكتب لي الصح بنفسك." };
+  const picks = [];
+  for (const k of nums) { const it = L.find(x => x.n === k); if (!it) return { msg: `التقرير فيه ${L.length} ${L.length > 2 && L.length < 11 ? "نقاط" : "نقطة"} بس — ما فيه رقم ${k}.` }; if (!it.right) return { msg: `النقطة ${k} ما فيها «الأقرب» — اكتب لي الصح بنفسك.` }; picks.push(it); }
+  stat("adopt", picks.length);
+  const day = (/أمس\s*\(?\s*((?:الأحد|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت)\s+\d{1,2}\/\d{1,2})/.exec(src) || [])[1] || "";
+  const body = picks.map(it => `[اعتماد من تقرير المراجعة — النقطة ${it.n}]\nالرسالة الأصلية (كتبها ${it.by || "—"}${day ? ` أمس ${day} — «اليوم/بكره» فيها محسوبة من ذاك اليوم` : ""}): «${it.text}»\nاللي انحفظ منها: ${it.res || "—"}\nالصحيح اللي لازم يكون محفوظ: ${it.right}`).join("\n\n");
+  // rules = النص اللي تمشي عليه القواعد الثابتة: الرسالة + «الأقرب» بس (سطر «اللي انحفظ» فيه الغلط نفسه — «لين 31/12» — وما نبيه ينحسب كلام مكتوب)
+  return { nums, rules: picks.map(it => `${it.text}\n${it.right}`).join("\n"), text: `${body}\n\nالمطلوب: عدّل الجدول عشان يطابق «الصحيح» بالضبط، على نفس الطبيب المذكور في الرسالة الأصلية. لا تضيف شي مو مكتوب في «الصحيح».`, head: `📌 اعتماد ${nums.length > 1 ? "النقاط " + nums.join(" و") : "النقطة " + nums[0]} من ${L === P.shadow && !stored.length ? "ملاحظات المراجع الثاني" : "مراجعة رسايل أمس"}${picks.map(it => `\n• ${it.by || "—"}: «${one(it.text, 70)}»`).join("")}\n\n` };
 }
 /**
  * اختبار ذاتي بعد كل نسخة جديدة (مرة وحدة): فحص الكود على الجدول الحي + ٣ أسئلة حقيقية للمراجع الثاني (صح / طبيب غلط / نوع غلط).
