@@ -291,12 +291,12 @@
     return { pdf: { b64: await blobB64(b), size: b.size }, pdfSt: st, pdfRow: k };
   }
   // صفحة التفاصيل انفتحت كصفحة جديدة داخل الإطار → نقرأها هنا
-  if (!TOP && /sickleave/i.test(location.hostname)) setTimeout(() => { try { ST.get("sabaDetail", async d => {
+  if (!TOP && /sickleave/i.test(location.hostname)) nap(300).then(() => { try { ST.get("sabaDetail", async d => {
     const j = d?.sabaDetail; if (!j || j.done || Date.now() - j.t > 40000) return;
     const t0 = Date.now(); let t = "";
     while (Date.now() - t0 < 15000) { await srWait(600); if (srLoading()) continue; t = deepText(); if (t.length > 300) { for (let k = 0; k < 10 && !/\[\d{4}-\d{2}-\d{2}\]|\[\d{2}[-\/]\d{2}[-\/]\d{4}\]/.test(srPageText()); k++) await srWait(500); t = srPageText(); break; } }
     srDet({ at: j.at }, j.idx, t ? { text: t, how: "page" } : { err: "empty" });
-  }); } catch { /* الأداة انعادت */ } }, 300);
+  }); } catch { /* الأداة انعادت */ } });
   // (1.12.9) نفس المنشأة لها دورين (مدخل/مدقق) — صفحة البحث تبع «مدخل الإجازات المرضية»
   const currentRoleText = () => [...document.querySelectorAll("body *")]
     .filter(el => el.childElementCount === 0 && !el.closest("#saba-seha-host, #saba-check-host"))
@@ -304,8 +304,25 @@
     .filter(x => x.r.top >= 0 && x.r.top < 110 && x.r.width > 0 && /^(مدخل|مدقق)/.test(x.t) && !/منشأة|منشاه/.test(x.el.parentElement?.textContent || ""))
     .map(x => x.t).join(" | ");
   const accHas = acc => { if (!acc || !norm(currentAccountText() || "").includes(norm(acc.key))) return false; const r = norm(currentRoleText()); return !acc.role || !r || r.includes(norm(acc.role).split(" ")[0]); };
+  // (1.1.1) عناصر الحسابات موجودة في صفحة صحة دايماً (‎.menu-roles li)، بس القائمة عليها حركة (transition) ما تكتمل والتبويب مخفي فتبقى مخفية
+  //   (وهذا سبب «قائمة الحسابات ما انفتحت» في تجارب 28–29/12). فما نفتح القائمة ولا نشترط إن العنصر ظاهر: نختار عنصر الفرع بدور الطلب
+  //   («مدخل الإجازات المرضية») ونضغطه مباشرة — مجرّب على صحة الحقيقية والتبويب مخفي. ولا نضغط دور ثاني لنفس المنشأة أبداً (مدقق / تراخيص…).
+  const roleItems = () => {
+    let ls = [...document.querySelectorAll(".menu-roles li")];
+    if (!ls.length) ls = [...document.querySelectorAll("li")].filter(li => !li.closest("#saba-seha-host, #saba-check-host") && /^منشا(ه|ة)/.test(norm(li.textContent)));   // صحة غيّرت اسم القائمة؟ أي عنصر يبدأ بـ«منشأة»
+    return ls.map(li => ({ li, t: norm(li.textContent), cur: li.classList.contains("active") }));
+  };
   async function switchAcc(acc) {
-    for (let round = 0; round < 2; round++) {
+    const all = roleItems();
+    if (all.length) {
+      const key = norm(acc.key), want = norm(acc.role || "مدخل الإجازات المرضية");
+      const hit = all.filter(x => x.t.includes(key) && x.t.includes(want));
+      const pick = hit.find(x => !x.cur) || hit[0];
+      if (!pick) { swWhy = "account"; return false; }                              // الفرع مو في قائمة هالحساب بدور الطلب = ما عنده صلاحيته
+      pick.li.click();                                                           // الصفحة ترسل طلب التبديل وتعيد التحميل لحالها
+      return true;
+    }
+    for (let round = 0; round < 2; round++) {                                      // احتياط: القائمة مو في الصفحة أصلاً → الطريقة القديمة (نفتحها ونضغط الظاهر)
       let item = pickAccountItem(acc);
       if (!item && !accountItems().length) {
         const head = [...document.querySelectorAll("body *")].filter(el => el.childElementCount === 0 && !el.closest("#saba-seha-host, #saba-check-host") && visible(el))
@@ -340,7 +357,7 @@
         note(`أبدّل الحساب إلى: ${c.account.key}…`);
         await ST.set({ sabaChkSw: { at: c.at } });
         if (!(await switchAcc(c.account))) { await ST.set({ sabaChkSw: null }); note(`ما لقيت حساب «${c.account.key}» في قائمتك — بدّله يدوياً واضغط مرة ثانية`); srRes(c, { error: swWhy }); return srSt(c, swWhy); }
-        for (let i = 0; i < 40 && !accHas(c.account); i++) await srWait(300);
+        for (let i = 0; i < 70 && !accHas(c.account); i++) await srWait(300);   // طلب التبديل ياخذ ثواني (قسناه 5 ثواني والتبويب مخفي) ثم الصفحة تعيد التحميل
         if (!accHas(c.account)) { note("الحساب ما تبدّل — جرّب مرة ثانية"); srRes(c, { error: "noswitch" }); return srSt(c, "noswitch"); }
         await srWait(1200);
       }
@@ -367,7 +384,7 @@
           await ST.set({ sabaSearchGo: { at: c.at, tab: c.tab, id: c.id, n: attempt, mode: c.mode || "", detail: !!c.detail, detIdx, psl: c.psl || "", ...(c.pdf ? { pdf: true, cid: c.cid || "" } : {}) } });
           if (attempt === 1 && !detIdx) note(`أدوّر على ${c.name || "المراجع"} في الإجازات المرضية…`);
           let st = "";
-          for (let i = 0; i < (c.mode === "status" ? 160 : 50) && Date.now() < deadline && !/^(done|nofield|form-open|noperm)/.test(st); i++) { await srWait(400); const x = (await ST.get("sabaSearchSt")).sabaSearchSt || {}; st = x.at === c.at ? x.step || "" : ""; }
+          for (let i = 0; i < (c.mode === "status" ? 160 : 50) && Date.now() < deadline && !/^(done|nofield|form-open|noperm|captcha)/.test(st); i++) { await srWait(400); const x = (await ST.get("sabaSearchSt")).sabaSearchSt || {}; st = x.at === c.at ? x.step || "" : ""; }
           if (st === "noperm" && attempt < 3) {                                    // صفحة «لا تملك الصلاحيات» → الرئيسية ونعيد من الخدمات
             note("صحة قالت «لا تملك الصلاحيات» — أرجع للرئيسية وأعيد…");
             const home = textEls("الصفحة الرئيسية").find(visible);
@@ -375,7 +392,7 @@
             for (let k = 0; k < 20 && document.querySelector('iframe[src*="sickleave"]'); k++) await srWait(300);
             await srWait(2500); continue;
           }
-          if (/^(done|nofield|form-open|noperm)/.test(st)) return st;
+          if (/^(done|nofield|form-open|noperm|captcha)/.test(st)) return st;
           last = st;
           await srWait(1500);                                                       // ما خلص — نعيد (الصفحة اتغيّرت تحتنا)
         }
@@ -413,6 +430,7 @@
         const t = norm(deepText());
         // فيه إجازة مفتوحة (ممكن موظف في نصها) → ما نضغط «رجوع» ونضيّع شغله
         if (isFormPage(t)) { srSt(g, "form-open"); await ST.set({ sabaSearchGo: { ...g, done: true } }); return; }
+        if (captchaUp()) { srSt(g, "captcha"); await ST.set({ sabaSearchGo: { ...g, done: true } }); return; }
         // (1.12.5) «لا تملك الصلاحيات لإتمام العملية» داخل الإطار (يصير بعد تبديل الحساب) → الإطار العلوي يرجع للرئيسية ويعيد
         if (/لا تملك الصلاحيات/.test(t)) { if (i >= 4) { srSt(g, "noperm"); return; } await srWait(500); continue; }
         if (t.length < 300 && /(^|\s)401(\s|$)|unauthorized|access is denied/i.test(t)) { if (i >= 3) { srSt(g, "nofield 401"); return; } await srWait(500); continue; }
@@ -488,7 +506,17 @@
   /* ---------- 5) التوصيل ---------- */
   const mine = x => x && (x.tab == null || MY_TAB == null || x.tab === MY_TAB);      // البحث للتبويب اللي حدّثته الخلفية بس
   const run = p => { Promise.resolve(p).catch(e => { if (String(e?.message) !== "stopped") console.warn("saba-check", e); }); };
-  const setBusy = b => { myJob = !!b && Date.now() - (b.at || 0) < 6 * 60e3; banner(myJob && mine(b)); };
+  // (1.1.1) «إطارات» للصفحة وهي مخفية: raf.js يخزّن طلبات الإطار، وإحنا نرسل له نبضة «saba-chk-frame» وقت الفحص بس.
+  //   الوقت بين النبضات من الخلفية (nap) — مو من مؤقتات الصفحة، لأن كروم يخنقها لحد دقيقة والتبويب مخفي.
+  let pumping = false;
+  async function pump() {
+    if (!TOP || pumping) return; pumping = true;
+    try { while (alive() && myTurn && document.hidden) { await nap(30); if (myTurn && document.hidden) document.dispatchEvent(new Event("saba-chk-frame")); } }
+    finally { pumping = false; }
+  }
+  let myTurn = false;                                                           // فيه فحص شغّال على تبويبنا الحين
+  const setBusy = b => { myJob = !!b && Date.now() - (b.at || 0) < 6 * 60e3; myTurn = myJob && mine(b); banner(myTurn); if (myTurn) pump(); };
+  if (TOP) document.addEventListener("visibilitychange", () => { if (myTurn && document.hidden) pump(); });   // الموظف راح لتبويب ثاني وقت الفحص → نكمل بالنبضة
   // بحث قديم لسى ما وقف (ينتظر أول صحوة) → ننتظره يطلع وبعدها نبدأ
   const start = async (fn, x, first = 0) => { if (first) await nap(first); for (let i = 0; i < 16 && srBusy; i++) await nap(500); run(fn(x)); };
   function boot() {

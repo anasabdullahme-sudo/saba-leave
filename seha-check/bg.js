@@ -4,6 +4,8 @@
      لو ما نعرف آخر حركة (الأداة توها تثبّتت / كروم توه اشتغل) نحسبها «مستخدمة».
    - الشاشة (1.1.0، بعد تجربة 28/12 على صحة الحقيقية: القوايم ما تنفتح والتبويب مخفي):
        1) نجرّب والتبويب بالخلفية (raf.js يخلّي الصفحة تحدّث شاشتها وهي مخفية).
+          (1.1.1، بعد تجربة 29/12: تبديل الحساب بضغط عنصره مباشرة بدون فتح القائمة · النبضة لـraf.js من هنا مو من مؤقتات الصفحة ·
+           علامة «الخلفية ما تمشي» نوعين: تبديل / بحث، نص ساعة، وتتصفّر مع النسخة)
        2) ما مشى؟ نجيب تبويب صحتي قدام مثل «موظفين ← صحة» — بس لو الجهاز كله متروك دقيقة (ما نسحب الشاشة من موظف يشتغل)،
           ونرجّع التبويب اللي كان مفتوح أول ما نخلص. الموظف رجع وقت الفحص → نوقف ونرجّع له شاشته فوراً.
        3) بعد مرتين ورا بعض ما مشت فيها الخلفية نروح لـ(2) على طول (12 ساعة)، والجهاز اللي عليه شغل يرد «busy» وما ينلمس.
@@ -11,9 +13,11 @@
 const BOT_URL = "wss://saba-leave-production.up.railway.app/seha-check";
 const IDLE_MS = 6 * 60e3, SLACK = 10e3;                 // 6 دقايق + هامش (آخر حركة تنكتب كل 5 ثواني)
 const PC_IDLE_S = 60;                                   // الجهاز كله (ماوس/كيبورد) متروك دقيقة → مسموح نجيب صحتي قدام
-const BG_BAD = 2, BG_BAD_MS = 12 * 3600e3;              // كم مرة ورا بعض ما تمشي الخلفية قبل ما نتركها، ولمتى
+const BG_BAD = 2, BG_BAD_MS = 30 * 60e3;                // كم مرة ورا بعض ما تمشي الخلفية قبل ما نتركها، ولمتى (نص ساعة ثم نجرّب من جديد)
+const VER = chrome.runtime.getManifest().version;       // العلامة تتصفّر مع أي نسخة جديدة من الأداة (النسخة الجديدة ممكن صلّحت السبب)
 const UI_ERR = /^(nolist|nav|noswitch|nofield|timeout|unsure)/;   // أعطال شكلها «الصفحة ما تجاوبت» (ممكن سببها إن التبويب مخفي)
 const UI_SURE = /^(nolist|nav|noswitch)/;                         // واللي طلعت فعلاً في تجربة 28/12 والتبويب مخفي (القوايم ما تنفتح)
+const SW_ERR = /^(nolist|noswitch)/;                              // منها: عطل «تبديل الحساب» بس — ما ينحسب ضد البحث اللي ما يحتاج تبديل
 const SEHA_TABS = ["https://www.seha.sa/*", "https://seha.sa/*"];
 const LS = chrome.storage.local, ST = chrome.storage.session;
 const JOB_KEYS = ["sabaSearch", "sabaSearchGo", "sabaSearchAck", "sabaSearchRes", "sabaSearchPart", "sabaSearchSt", "sabaSearchLock", "sabaDetail", "sabaDetailRes", "sabaChkPeek", "sabaChkForm", "sabaChkSw"];
@@ -119,8 +123,11 @@ const pcState = async () => {
   if (t) return String(t);
   try { return await chrome.idle.queryState(PC_IDLE_S); } catch { return "active"; }   // ما نعرف → نحسب إن عليه شغل
 };
-const bgBad = async () => { const { sabaChkBg: b } = await LS.get("sabaChkBg"); return !!b && b.bad >= BG_BAD && now() - b.at < BG_BAD_MS; };
-const bgNote = async ok => { const { sabaChkBg: b } = await LS.get("sabaChkBg"); await LS.set({ sabaChkBg: ok ? { bad: 0, at: now() } : { bad: (b && now() - b.at < BG_BAD_MS ? b.bad : 0) + 1, at: now() } }); };
+// «الخلفية ما تمشي» نوعين، كل واحد لحاله: sw = تبديل الحساب · ui = فتح صفحة الإجازات والبحث.
+//   (1.1.0 كانت علامة وحدة: فشلين في التبديل وقّفوا حتى البحث اللي ما يحتاج تبديل — تجربة 29/12)
+const bgAll = async () => { const { sabaChkBg: b } = await LS.get("sabaChkBg"); return b && b.v === VER ? b : { v: VER }; };
+const bgBad = async kind => { const b = (await bgAll())[kind]; return !!b && b.bad >= BG_BAD && now() - b.at < BG_BAD_MS; };
+const bgNote = async (kind, ok) => { const all = await bgAll(), b = all[kind]; all[kind] = ok ? { bad: 0, at: now() } : { bad: (b && now() - b.at < BG_BAD_MS ? b.bad : 0) + 1, at: now() }; await LS.set({ sabaChkBg: all }); };
 async function show(tab) {
   const win = await chrome.windows.get(tab.windowId).catch(() => null); if (!win) return null;
   const [act] = await chrome.tabs.query({ active: true, windowId: win.id }).catch(() => []);
@@ -168,8 +175,9 @@ async function onProbe(m) {
   if (!i.ok) return rep({ state: "busy", idle: Math.round(i.idle / 1000) });      // مستخدمة → ما نلمسها ولا نحدّثها
   const tab = await pickTab();
   if (!tab) return rep({ state: "notab" });
-  // الخلفية ما تمشي على هالجهاز، وصحتي مو ظاهرة، والجهاز عليه شغل (أو مقفول) → ما نقدر نخدم الحين، فما نلمسه ولا نحدّثه
-  const pc = await pcState(), bad = await bgBad();
+  // البحث نفسه ما يمشي بالخلفية على هالجهاز، وصحتي مو ظاهرة، والجهاز عليه شغل (أو مقفول) → ما نقدر نخدم الحين، فما نلمسه ولا نحدّثه
+  // (عطل «تبديل الحساب» لحاله ما يوقف الجهاز: يقدر يخدم فرعه الحالي بدون تبديل)
+  const pc = await pcState(), bad = await bgBad("ui"), badSw = await bgBad("sw");
   if (bad && pc !== "idle" && !(await visOf(tab.id))) return rep({ state: "busy", why: pc === "locked" ? "locked" : "pc", idle: Math.round(i.idle / 1000) });
   working = true;
   let st = null;
@@ -181,7 +189,7 @@ async function onProbe(m) {
   if (!st) return rep({ state: "error" });
   probed = { tab: tab.id, at: now() };
   LS.set({ sabaChkLast: { at: now(), what: "probe" } });
-  rep({ state: "ready", login: !!st.login, on: st.on || "", idle: Math.round(i.idle / 1000), vis: st.vis === "visible" ? 1 : 0, pc, bg: bad ? 0 : 1, raf: st.raf ? 1 : 0, ngv: String(st.ngv || "").slice(0, 12) });
+  rep({ state: "ready", login: !!st.login, on: st.on || "", idle: Math.round(i.idle / 1000), vis: st.vis === "visible" ? 1 : 0, pc, bg: bad || badSw ? 0 : 1, raf: st.raf ? 1 : 0, ngv: String(st.ngv || "").slice(0, 12) });
 }
 
 /* ---------- job: ابحث بالهوية في حساب الفرع ---------- */
@@ -249,10 +257,14 @@ async function onJob(m) {
   if (!tab) return res({ error: "no-seha" });
   // وين نشتغل: vis = صحتي ظاهرة أصلاً · bg = بالخلفية · fg = نجيبها قدام (بس لو الجهاز كله متروك)
   let mode = (await visOf(tab.id)) ? "vis" : "bg";
-  if (mode === "bg" && await bgBad()) {
-    const pc = await pcState();
-    if (pc !== "idle") return res({ error: "busy", why: pc === "locked" ? "locked" : "pc" });
-    mode = "fg";
+  if (mode === "bg") {
+    // يحتاج تبديل حساب؟ (الصفحة على فرع ثاني) — عطل التبديل بالخلفية ما يمنع إلا الطلب اللي يحتاجه
+    const needSw = !m.noSwitch && (await tell(tab.id, { t: "status", accs: { x: m.acc } }))?.on !== "x";
+    if (await bgBad("ui") || (needSw && await bgBad("sw"))) {
+      const pc = await pcState();
+      if (pc !== "idle") return res({ error: "busy", why: pc === "locked" ? "locked" : "pc" });
+      mode = "fg";
+    }
   }
   working = true;
   lsend({ t: "ack", id: m.id });                                                 // قبلنا الطلب — النتيجة (أو سببها) تجي في «res»
@@ -263,17 +275,18 @@ async function onJob(m) {
     const stop = new Promise(r2 => { stopNow = (w, y) => { if (y) why = y; r2({ error: w || "stopped" }); }; });
     if (mode === "fg") { prev = await show(tab); if (!prev?.ok) { r = { error: "busy" }; why = "hidden"; } }
     if (!r) ({ r, swd } = await attempt(m, tab, stop, false));
-    if (mode === "bg" && !r.error) await bgNote(true);
+    if (mode === "bg" && !r.error) { await bgNote("ui", true); if (swd) await bgNote("sw", true); }
     else if (mode === "bg" && UI_ERR.test(r.error) && !(await visOf(tab.id))) {    // ما مشت والتبويب مخفي
       bgErr = String(r.error).split(" ")[0];
-      const sure = UI_SURE.test(bgErr), pc = await pcState();
+      const sure = UI_SURE.test(bgErr), kind = SW_ERR.test(bgErr) ? "sw" : "ui", pc = await pcState();
+      const bgNoteK = ok => bgNote(kind, ok);
       // الجهاز عليه شغل → ما نسحب الشاشة. عطل القوايم نحسبه على الخلفية ونقول «الجهاز عليه شغل»؛ غيره (نتيجة مو واضحة…) يرجع بسببه مثل ما هو
-      if (pc !== "idle") { if (sure) { await bgNote(false); r = { error: "busy" }; why = pc === "locked" ? "locked" : "pc"; } }
+      if (pc !== "idle") { if (sure) { await bgNoteK(false); r = { error: "busy" }; why = pc === "locked" ? "locked" : "pc"; } }
       else if (now() - t0 < 60e3 && (await idleNow()).useAt === i.useAt) {         // الجهاز متروك → نعيدها قدام الشاشة
         mode = "fg"; prev = await show(tab);
-        if (!prev?.ok) { if (sure) { await bgNote(false); r = { error: "busy" }; why = "hidden"; } }
-        else { const a2 = await attempt(m, tab, stop, true); if (sure || !a2.r.error) await bgNote(false); r = a2.r; swd = swd || a2.swd; }   // مشت قدام وما مشت بالخلفية → الخلفية هي السبب
-      } else if (sure) await bgNote(false);
+        if (!prev?.ok) { if (sure) { await bgNoteK(false); r = { error: "busy" }; why = "hidden"; } }
+        else { const a2 = await attempt(m, tab, stop, true); if (sure || !a2.r.error) await bgNoteK(false); r = a2.r; swd = swd || a2.swd; }   // مشت قدام وما مشت بالخلفية → الخلفية هي السبب
+      } else if (sure) await bgNoteK(false);
     }
   } finally {
     stopNow = null; working = false;
