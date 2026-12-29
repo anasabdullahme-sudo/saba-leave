@@ -1,5 +1,6 @@
 // (2.16.0) مساعد أنس في «قروب الشكاوي»
 // البوت يقرا كل رسالة في القروب (نص، فويس يحوّله لكلام، صورة يقراها) — وما يكتب في القروب إلا لو أنس وافق.
+// (3.9.2) يرد في القروب على شيئين بس: «تراخيص» (القائمة) و«منصه» (هوية/جوال + «منصه» أو «صحتي» → حالة الطلب). غيرهم ساكت.
 // كل دفعة رسايل تروح للذكاء مع اللي قبلها: يفرّق بين الشكوى، والطلب اللي يخص أنس، والكلام العادي.
 //   • شكوى → تنحفظ (#C) ويتابع لين تنحل (من القروب أو لما أنس يقول له بالخاص)
 //   • طلب لأنس → رسالة له بالخاص: وش المطلوب + رسالة جاهزة (#T) ترسل في القروب لو قال «أرسل»
@@ -128,6 +129,12 @@ export async function onAssistGroup(m) {
   if (kind === "text" && /^\s*تراخيص\s*[.!؟?،]*\s*$/.test(text.replace(/ـ/g, "")) && C.licText) {
     try { await C.getSock().sendMessage(m.key.remoteJid, { text: C.licText() }, { quoted: m }); } catch (e) { C.log.warn({ err: String(e?.message || e) }, "المساعد: قائمة التراخيص"); }
     return;
+  }
+  // (3.9.2) «منصه»: هوية أو جوال + «منصه» أو «صحتي» → حالة الطلب (الموقع ثم صحتي) رد على نفس الرسالة. هذا ثاني وآخر شي يرد عليه البوت في القروب بعد «تراخيص».
+  //   قواعد ثابتة بدون ذكاء (manasa.js). الرسالة ما تنحفظ في السجل (فيها هوية وجوال مراجع). الرد ما ينتظره القروب: رسايل ثانية تمشي عادي.
+  if (kind === "text" && C.manasa && C.manasaAsk && can("GROUP_COMPLAINTS", "manasa")) {
+    let asks = []; try { asks = C.manasaAsk(text); } catch (e) { C.log.warn({ err: String(e?.message || e) }, "منصه: قراءة رسالة القروب"); }
+    if (asks.length) { Promise.resolve().then(() => C.manasa(m, asks)).catch(e => C.log.warn({ err: String(e?.stack || e) }, "منصه: قروب الشكاوي")); return; }
   }
   S.log.push({ id, at, by, phone, team: team || "", text: text.slice(0, 2000), kind, quoted, qid, key: { remoteJid: m.key.remoteJid, id, participant: m.key.participant || undefined }, fresh: true });
   if (kind === "text" && can("GROUP_COMPLAINTS", "prepare")) { try { prepScan(text, by, at); } catch (e) { C.log.warn({ err: String(e?.message || e) }, "التحضير: قراءة مباشرة"); } }   // (28/11) ما نعتمد على الذكاء بس
