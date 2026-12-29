@@ -17,20 +17,39 @@ const FAC = { bawadi: "مجمع عيادات سابا الطبية - البوا�
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const page = (body, dir = "rtl") => `<!doctype html><html lang="ar" dir="${dir}"><head><meta charset="utf-8"><title>صحة</title></head><body style="margin:0;font:15px Tahoma">${body}</body></html>`;
 
+// القائمة الحقيقية فيها أدوار ثانية لنفس المنشأة (وتجي قبل «مدخل») — الأداة لازم تختار «مدخل الإجازات المرضية» بس
+const ROLE = "مدخل الإجازات المرضية", DECOY = ["مدقق الإجازات المرضية", "مسؤول تراخيص الممارسين"];
 function topHtml(s) {
   if (!s.login) return page(`<h2>تسجيل الدخول</h2><label>اسم المستخدم</label><input><label>كلمة المرور</label><input type="password"><script>location.hash = "#/Account/Login";</script>`);
-  const items = s.accounts.map(k => `<li class="dropdown-item" data-k="${k}"><span>منشأة: ${esc(FAC[k])}</span> <span>مدخل الإجازات المرضية</span></li>`).join("");
+  const cur = s.role || ROLE, li = (k, role) => `<li class="${k === s.account && role === cur ? "active" : ""}" data-k="${k}" data-role="${esc(role)}"><i></i><div><p>منشأة: ${esc(FAC[k])}</p><span>${esc(role)}</span></div></li>`;
+  const items = s.accounts.map(k => [...(k === "bawadi" ? ["عرض جميع التطعيمات داخل المنشأة سجل التطعيمات"] : []), ...DECOY, ...((s.noEntry || []).includes(k) ? [] : [ROLE])].map(r => li(k, r)).join("")).join("");
+  // مثل صحة الحقيقية (تقرير 29/12 — React + Ant Design):
+  //  • قائمة الحسابات موجودة في الصفحة دايماً. الضغط على الاسم يشيل «deactive»، بس عليها transition وهي visibility:hidden → والتبويب مخفي الحركة ما تكتمل فتبقى مخفية.
+  //  • الضغط على عنصر الحساب يشتغل حتى وهو مو مرسوم.   • «الخدمات»: عنصر «الإجازات المرضية» ما ينضاف للصفحة إلا بعد «إطار» (requestAnimationFrame).
+  //  • صفحة الإجازات ما لها رابط: يبقى #/Dashboard والصفحة تحط الإطار فوقها (وتروح مع أي تحديث).
   return page(`
-<div id="hdr" style="height:56px;display:flex;gap:24px;align-items:center;padding:0 12px;background:#eef">
-  <span id="fac" style="cursor:pointer">${esc(FAC[s.account])}</span><span id="role">${esc(s.role || "مدخل الإجازات المرضية")}</span>
+<style>
+  .dashboard .warp-header { height: 56px; background: #eef; }
+  .dashboard .warp-header .roles-user { position: relative; display: inline-block; padding: 6px 12px; }
+  .dashboard .warp-header .roles-user .menu-roles { position: absolute; top: 56px; right: 0; width: 420px; background: #fff; border: 1px solid #99a; z-index: 5; transition: all 0.2s; }
+  .dashboard .warp-header .roles-user .max-300 { max-height: 300px; overflow: auto; }
+  .dashboard .warp-header .roles-user .deactive { visibility: hidden; }
+  .menu_scrollable { list-style: none; margin: 0; padding: 0; } .menu_scrollable li { padding: 6px 10px; cursor: pointer; } .menu_scrollable li p { margin: 0; }
+</style>
+<div class="dashboard">
+  <div class="warp-header"><div class="roles-user">
+    <p style="margin:0;cursor:pointer" id="who"><span class="warp-info"><span class="name" id="fac">${esc(FAC[s.account])}</span><br><span id="role">${esc(cur)}</span></span></p>
+    ${s.nolist ? "" : `<div class="menu-roles max-300 deactive" id="accs"><ul class="menu_scrollable">${items}</ul></div>`}
+  </div></div>
+  <ul id="menu" style="margin:14px 0 0"><li role="menuitem" id="home">الصفحة الرئيسية</li><li id="svc" class="ant-menu-submenu-title">الخدمات</li></ul>
+  <ul id="side"></ul>
+  <div id="pop"></div>
+  <div id="view"></div>
 </div>
-<ul id="menu" style="margin:70px 0 0"><li role="menuitem" id="home">الصفحة الرئيسية</li><li id="svc">الخدمات</li></ul>
-<ul id="side"></ul>
-<div id="pop"></div>
-<div id="view"></div>
 <script>
-  const $ = id => document.getElementById(id), view = $("view"), pop = $("pop"), MODE = ${JSON.stringify(s.ui || "raf")}, NOLIST = ${s.nolist ? "true" : "false"};
-  // مثل صحة الحقيقية (تجربة 28/12): تحديث الشاشة بعد ضغطة/مرور يتأجّل لـ«الإطار الجاي»، والتبويب المخفي ما له إطارات.
+  // s.choke: مؤقتات الصفحة مخنوقة والتبويب مخفي (كروم الحقيقي يوصّلها لدقيقة لكل مؤقت بعد فترة — قسناها على صحة الحقيقية 29/12)
+  if (${s.choke ? "true" : "false"}) { const st = window.setTimeout, si = window.setInterval; window.setTimeout = (f, ms, ...a) => st(f, document.hidden ? 60000 : ms, ...a); window.setInterval = (f, ms, ...a) => si(f, document.hidden ? 60000 : ms, ...a); }
+  const $ = id => document.getElementById(id), view = $("view"), pop = $("pop"), accs = $("accs"), MODE = ${JSON.stringify(s.ui || "raf")}, SWMS = ${Number(s.swDelay) || 0};
   //   raf = ينتظر requestAnimationFrame (ولين يجي ما يتحدّث شي ثاني) · vis = ما يتحدّث إلا والتبويب ظاهر (مهما سوينا) · any = يتحدّث فوراً
   let pend = false; const q = [];
   const flush = () => { pend = false; for (const f of q.splice(0)) f(); };
@@ -41,25 +60,28 @@ function topHtml(s) {
     if (MODE === "vis") { const go = () => { if (document.visibilityState !== "visible") return; document.removeEventListener("visibilitychange", go); flush(); }; document.addEventListener("visibilitychange", go); go(); }
     else requestAnimationFrame(flush);
   };
-  let accOpen = false, subOpen = false;
-  // القوايم مو موجودة في الصفحة أصلاً لين تنفتح (مثل الحقيقي)
-  const draw = () => { pop.innerHTML = (accOpen ? ${JSON.stringify('<ul id="accs">' + items + "</ul>")} : "") + (subOpen ? '<ul id="sub"><li role="menuitem" id="sl">الإجازات المرضية</li></ul>' : ""); };
+  let subOpen = false, sick = false;
+  const draw = () => { pop.innerHTML = subOpen ? '<ul id="sub"><li role="menuitem" class="ant-menu-item" id="sl">الإجازات المرضية</li></ul>' : ""; };
   function render() {
-    const sick = location.hash === "#/sickleave";
     view.innerHTML = sick ? '<iframe src="https://sickleave.seha.sa/SickLeave/Index" style="width:100%;height:640px;border:0"></iframe>' : "<h2>لوحة المعلومات</h2>";
     $("side").innerHTML = sick ? '<li role="menuitem" id="sl2">الإجازات المرضية</li>' : "";      // القائمة الجانبية تطلع بعد دخول الخدمة
   }
-  window.__goSick = () => { location.hash = "#/sickleave"; subOpen = false; draw(); render(); };   // للاختبار: الموظف فتح صفحة الإجازات بنفسه
-  $("fac").addEventListener("click", () => { if (NOLIST) return; accOpen = !accOpen; ui(draw); });
-  $("svc").addEventListener("mouseenter", () => { subOpen = true; ui(draw); });
-  pop.addEventListener("click", async e => {
+  window.__goSick = () => { sick = true; subOpen = false; draw(); render(); };                    // للاختبار: الموظف فتح صفحة الإجازات بنفسه
+  window.__sw = [];                                                                            // للاختبار: أي عنصر حساب انضغط
+  $("who").addEventListener("click", () => { accs?.classList.toggle("deactive"); });
+  accs?.addEventListener("click", async e => {
     const li = e.target.closest("li"); if (!li) return;
-    if (li.id === "sl") { location.hash = "#/sickleave"; subOpen = false; ui(() => { draw(); render(); }); return; }
-    await fetch("/api/Account/SwitchUserAccount", { method: "POST", body: JSON.stringify({ k: li.dataset.k }) }); location.hash = "#/dashboard"; location.reload();
+    window.__sw.push(li.dataset.k + "/" + li.dataset.role);
+    if (li.classList.contains("active")) { accs.classList.add("deactive"); return; }
+    if (SWMS) await new Promise(r => setTimeout(r, SWMS));
+    await fetch("/api/Account/SwitchUserAccount", { method: "POST", body: JSON.stringify({ k: li.dataset.k, role: li.dataset.role }) }); location.reload();
   });
+  $("svc").addEventListener("mouseenter", () => { subOpen = true; ui(draw); });
+  pop.addEventListener("click", e => { if (e.target.closest("#sl")) { sick = true; subOpen = false; ui(() => { draw(); render(); }); } });
   $("side").addEventListener("click", e => { if (e.target.closest("li")) ui(render); });
-  document.addEventListener("click", e => { if (accOpen && !e.target.closest?.("#pop, #fac")) { accOpen = false; ui(draw); } });   // ضغطة برا القائمة تقفلها
-  $("home").addEventListener("click", () => { location.hash = "#/dashboard"; ui(render); });
+  document.addEventListener("click", e => { if (accs && !e.target.closest?.(".roles-user")) accs.classList.add("deactive"); });   // ضغطة برا القائمة تقفلها
+  $("home").addEventListener("click", () => { sick = false; ui(render); });
+  location.hash = "#/Dashboard";
   render();
 </script>`);
 }
@@ -99,10 +121,12 @@ const createHtml = () => page(`<h3>إضافة إجازة مرضية</h3><h4>مع
 /** صحة الوهمية. s = { login, account, accounts, leaves:{فرع:[…]}, … } والعدادات تنكتب فيه.
     s.shared = { account } : نفس مستخدم صحة داخل من متصفحين — الحساب المفتوح واحد عند صحة (تبديله في واحد يغيّره على الثاني بدون ما صفحته تدري)
     s.strict401 : بحث من صفحة محمّلة على حساب غير الحالي يرجع 401 (مثل اللي في التقرير) · s.noFilter : صحة ترجّع الجدول كله بدون ما تفلتر بالهوية
-    s.nolist : قائمة الحسابات ما تنفتح
+    s.nolist : قائمة الحسابات مو موجودة في الصفحة أصلاً (صحة غيّرت شكلها) · s.noEntry : فروع ما لها دور «مدخل الإجازات المرضية» في القائمة (لها أدوار ثانية بس)
+    s.choke : مؤقتات الصفحة (setTimeout/setInterval) تتأخر دقيقة والتبويب مخفي — الأداة لازم ما تعتمد عليها
+    s.swDelay : كم ياخذ طلب تبديل الحساب (مللي ثانية) · s.swLog : كل تبديل وصل لصحة (فرع/دور)
     s.ui : كيف تحدّث الصفحة شاشتها بعد ضغطة/مرور — "raf" (الافتراضي: تنتظر إطار، فما تتحدّث والتبويب مخفي إلا بمساعد الخلفية) · "vis" (ما تتحدّث إلا وهي ظاهرة) · "any" (فوراً) */
 export function fakeSeha(s) {
-  Object.assign(s, { loads: 0, switches: 0, lists: [], pdfs: 0, shows: 0, creates: 0, noperm: 0, delay: 0, role: "", ...s });
+  Object.assign(s, { loads: 0, switches: 0, swLog: [], lists: [], pdfs: 0, shows: 0, creates: 0, noperm: 0, delay: 0, role: "", ...s });
   if (s.shared) Object.defineProperty(s, "account", { get: () => s.shared.account, set: v => { s.shared.account = v; }, enumerable: true });
   const all = () => Object.values(s.leaves).flat();
   return async route => {
@@ -112,7 +136,7 @@ export function fakeSeha(s) {
     if (u.hostname === "his.test") return html(page(`<h2>نظام العيادة</h2><label>رقم الملف</label> <input id="q"> <button id="b" type="button" onclick="document.getElementById('n').textContent = Number(document.getElementById('n').textContent) + 1">بحث</button> <span id="n">0</span>`));   // «صفحة السستم» — الموظف يشتغل فيها
     if (u.hostname === "www.seha.sa") {
       if (u.pathname === "/") { s.loads++; return html(topHtml(s)); }
-      if (u.pathname === "/api/Account/SwitchUserAccount") { const b = JSON.parse(q.postData() || "{}"); s.switches++; if (s.accounts.includes(b.k)) s.account = b.k; return route.fulfill({ status: 200, contentType: "application/json", body: "{}" }); }
+      if (u.pathname === "/api/Account/SwitchUserAccount") { const b = JSON.parse(q.postData() || "{}"); s.switches++; s.swLog.push(b.k + "/" + b.role); if (s.accounts.includes(b.k)) { s.account = b.k; s.role = b.role === ROLE ? "" : String(b.role || ""); } return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ Data: true, ErrorCode: 0 }) }); }
     }
     if (u.hostname === "sickleave.seha.sa") {
       if (!s.login) return route.fulfill({ status: 401, contentType: "text/html", body: "401 - Unauthorized: Access is denied due to invalid credentials" });
