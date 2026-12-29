@@ -9,6 +9,8 @@
        2) ما مشى؟ نجيب تبويب صحتي قدام مثل «موظفين ← صحة» — بس لو الجهاز كله متروك دقيقة (ما نسحب الشاشة من موظف يشتغل)،
           ونرجّع التبويب اللي كان مفتوح أول ما نخلص. الموظف رجع وقت الفحص → نوقف ونرجّع له شاشته فوراً.
        3) بعد مرتين ورا بعض ما مشت فيها الخلفية نروح لـ(2) على طول (12 ساعة)، والجهاز اللي عليه شغل يرد «busy» وما ينلمس.
+   - (1.1.2، بعد تجربة أسطول 29/12) «مستخدمة» = يد الموظف أو أداة ثانية تشتغل في صحتي («موظفين ← صحة»: 🔍 أو رفع إجازة) — page.js يبلّغ.
+     والصفحة لو انعاد تحميلها والبحث عند صفحة الإجازات ما ننتظر النتيجة دقيقتين: نشخّص فوراً (topBack).
    - رقم الهوية والنتيجة وملف الإجازة في الذاكرة بس (storage.session)، وتنمسح أول ما ينرسل الرد. */
 const BOT_URL = "wss://saba-leave-production.up.railway.app/seha-check";
 const IDLE_MS = 6 * 60e3, SLACK = 10e3;                 // 6 دقايق + هامش (آخر حركة تنكتب كل 5 ثواني)
@@ -43,7 +45,7 @@ async function rekey(full) {                              // البوت رفضن
 }
 
 /* ---------- الخط ---------- */
-let ws = null, backoff = 5000, timer = 0, probed = null, working = false, stopNow = null, fg = null;   // fg = { tab, win } وقت ما صحتي قدام الشاشة بسببنا
+let ws = null, backoff = 5000, timer = 0, probed = null, working = false, stopNow = null, fg = null, topBack = null;   // fg = { tab, win } وقت ما صحتي قدام الشاشة بسببنا
 const lsend = o => { try { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } } catch { /* */ } return false; };
 async function connect() {
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
@@ -221,7 +223,11 @@ async function attempt(m, tab, stop, force) {
   await ST.set({ sabaSearch: c });
   const ack = await Promise.race([waitStore("sabaSearchAck", v => v?.at === at, 15000), stop]);
   if (!ack || ack.error) return { r: { error: ack?.error || "no-seha" }, swd };
-  r = await Promise.race([waitStore("sabaSearchRes", v => v?.at === at, (c.detail ? 245 : 125) * 1000), stop]) || { error: "timeout" };
+  // (1.1.2) الصفحة انعاد تحميلها والبحث وصل صفحة الإجازات (الحساب تبدّل من أداة/جهاز ثاني، أو الجلسة طاحت) → النتيجة ما راح تجي.
+  //   قبل كنا ننتظرها دقيقتين (تجربة 29/12: 127 ثانية). الحين نوقف الانتظار ونشخّص تحت فوراً. (إعادة التحميل حقت تبديل الحساب تصير قبل ما يوصل البحث للإطار — ما تنحسب)
+  const lost = new Promise(res => { topBack = id => { if (id === tab.id) ST.get("sabaSearchGo").then(d => { if (d?.sabaSearchGo?.at === at) res({ error: "unsure" }); }, () => {}); }; });
+  r = await Promise.race([waitStore("sabaSearchRes", v => v?.at === at, (c.detail ? 245 : 125) * 1000), stop, lost]) || { error: "timeout" };
+  topBack = null;
   swd = (await ST.get("sabaChkSw").catch(() => ({}))).sabaChkSw?.at === at;       // الصفحة بدّلت الحساب فعلاً في هالطلب
   if (!r.error && !(r.rows || []).length && r.unsure) r = { error: "unsure" };     // صحة ما قالت «لم يعثر على أية سجلات» صريح (وقت انتهى / 401 / الجدول ما تفلتر) → ما نقول «ما فيه إجازة»
   if (!r.error) {                                                                // «ما رُفعت» ما تنقال إلا والحساب على فرع الطلب بعد البحث
@@ -289,7 +295,7 @@ async function onJob(m) {
       } else if (sure) await bgNoteK(false);
     }
   } finally {
-    stopNow = null; working = false;
+    stopNow = null; topBack = null; working = false;
     await busy(false).catch(() => {}); await wipe();                              // الهوية والنتيجة والملف يطلعون من الذاكرة
     await unshow(prev, tab).catch(() => {});                                      // صحتي كانت قدام بسببنا → نرجّع تبويب الموظف
     setTimeout(() => { if (!working) wipe(); }, 4000);                            // وكتابة متأخرة من الصفحة (لو صارت) تنمسح بعد
@@ -308,7 +314,7 @@ async function onJob(m) {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (!m || sender.id !== chrome.runtime.id) return;
   if (m.t === "sleep") { setTimeout(() => { try { reply(1); } catch { /* */ } }, Math.max(0, Math.min(Number(m.ms) || 0, 30000))); return true; }
-  if (m.t === "hi") { open.then(() => { try { reply({ tab: sender.tab?.id ?? null }); } catch { /* */ } }); connect(); return true; }
+  if (m.t === "hi") { open.then(() => { try { reply({ tab: sender.tab?.id ?? null }); } catch { /* */ } }); if (sender.frameId === 0 && sender.tab) topBack?.(sender.tab.id); connect(); return true; }
   if (m.t === "stop") { ST.set({ sabaChkStop: { at: now() }, sabaSearch: null, sabaSearchGo: null }); stopNow?.("stopped"); LS.set({ sabaChkUseAt: now() }); return; }
   if (m.t === "reconnect") { try { ws?.close(); } catch { /* */ } ws = null; backoff = 5000; connect(); return; }
 });
