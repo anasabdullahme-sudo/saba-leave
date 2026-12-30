@@ -2,7 +2,9 @@
 // ويحدّث صفحة أطباء البوادي + يطلع تنبيه في كروم. ما يكتب أي رد في القروب — بس ✅ على الرسالة اللي فهمها.
 import { FieldValue } from "firebase-admin/firestore";
 import { initChangelog, onBoard, onToday, onPlan, note as clNote, planWhat } from "./changelog.js";
-import { initBrain, handle as brainHandle, noteOut, bootFixes, setAssist } from "./brain.js";
+import { initBrain, handle as brainHandle, noteOut, noteIn, lastBotText, bootFixes, setAssist } from "./brain.js";
+import { telOf, normRoom, normTel, setTel } from "./phones.js";                       // (3.9.4) تلفون العيادة ثابت مع رقمها
+import { initTel, telCmd, telUndo, telAt, telExt, healTels } from "./clinictel.js";
 import { initShifts } from "./shifts.js";
 import { initPrep, prepApplied, prepList, scanHours } from "./prep.js";
 import { can } from "./perms.js";
@@ -106,6 +108,7 @@ export function initGroup(opts) {
     const prevB = board;
     board = d.exists ? d.data() : null;
     onBoard(prevB, board);
+    healTels(prevB, board, log).catch(e => log.warn({ err: String(e?.message || e) }, "تلفونات العيادات"));                       // (3.9.4)
     // الأداة تقرا «حالات اليوم» كل 30 ثانية: نحط فيها وقت آخر تعديل للجدول عشان تعرف تحدّث الجدول على طول
     const at = board?.updatedAt || 0;
     if (at && at !== lastBoardAt) { lastBoardAt = at; db.doc("board/bawadi_today").set({ boardAt: at }, { merge: true }).catch(() => {}); }
@@ -121,6 +124,7 @@ export function initGroup(opts) {
   initBrain({ understandGroup: (...x) => understandGroup(...x), db, log, getSock, gemini, models, FieldValue, docs, getBoard: () => board, getToday: () => today, groupLog: () => gLog, shortName, norm, hm, hhmm, nowR, isoPlus, uid, findDep,
     apply, updateSchedules, endVacations, cancelVacations, removeDoctor, restorePrev, applyOption, addDoctor, approveNew, plannedAdds, cancelAdd, freshItem, askAdmin, aiParse, dmAdmin, fuzzyPick, setReports: on => { reportsOn = on; db.doc("bot/prefs").set({ reports: on }, { merge: true }).catch(() => {}); } });
   // (2.19.0) المؤقت يرجع لحاله، سؤال الرجوع من الإجازة، وجدول الجمعة كل خميس
+  initTel({ db, docs, getBoard: () => board, shortName }); setAssist(telExt);
   setAssist(initPrep({ docs, dm: dmAdmin, log }).ext);          // (2.20.0) دفتر التحضير (من قروب الشكاوي)
   setAssist(initShifts({ db, log, FieldValue, docs, getBoard: () => board, nowR, isoPlus, hm, hhmm, shortName, norm, uid, dmAdmin, updateSchedules, ready: () => !!board && !!getSock()?.user && admins.length > 0 }).ext);
   // تصحيحات 7/11: بعد ما يتصل واتساب ويوصل الجدول (عشان التقرير يوصل لأنس)
@@ -604,7 +608,7 @@ async function midnightReport(t, due) {
     if (i.kind === "add_doctor") {                                                  // (3.8.4) نقراه من القاعدة نفسها (نسختنا ممكن تتأخر لحظة)
       const b1 = (await db.doc("board/bawadi").get()).data() || {}, x = (b1.departments || []).flatMap(p => (p.doctors || []).map(d => ({ ...d, dep: p.name }))).find(d => norm(shortName(d.name)) === norm(i.doc?.name));
       if (!x) { bad.push(`• د. ${i.doc?.name || "؟"}: كان لازم ينضاف اليوم وما لقيته في الجدول — ضيفه من صفحة الأطباء`); continue; }
-      const ms = missing(x); L.push(`• 🆕 د. ${shortName(x.name)}: ${i.__res === "exists" ? "كان موجود في الجدول من قبل" : `نزل في الجدول — ${x.dep}، ${shTxt(x.shifts) || "بدون دوام"}`}${ms ? `\n   ناقص: ${ms} — اكتبها لي: «د. ${shortName(x.name)} غرفة …»` : ""}`);
+      const ms = missing(x, b1); L.push(`• 🆕 د. ${shortName(x.name)}: ${i.__res === "exists" ? "كان موجود في الجدول من قبل" : `نزل في الجدول — ${x.dep}، ${shTxt(x.shifts) || "بدون دوام"}`}${ms ? `\n   ناقص: ${ms} — اكتبها لي: «د. ${shortName(x.name)} غرفة …»` : ""}`);
       clNote({ day: t.iso, id: x.id, name: shortName(x.name), what: "طبيب جديد نزل في الجدول", by: i.by || "" }); continue;
     }
     const n = nm(i.doctorId);
@@ -657,6 +661,14 @@ async function resetExpired() {
 }
 
 const srcOf = ctx => String(ctx?.src || ctx?.text || "");                        // الرسالة الأصلية (القارئ الجديد يطبّق بدون ما يرجع يقرا النص)
+/** (3.9.4) رسالة قروب فيها تحويلة لطبيب له عيادة: الثابت رقم العيادة. رقم غير المسجّل ما ينحفظ، ونقول لأنس (يمكن تغيّر فعلاً) */
+function telKeep(d, e, ctx) {
+  const room = normRoom(e.room || d?.room), known = telOf(board, room), ext = normTel(e.ext);
+  if (!ext || !known || ctx.admin) return { ext, known };
+  if (ext !== known) (ctx.__tel ||= new Map()).set(room, { room, known, ext, name: shortName(d?.name || e.name || "") });
+  return { ext: "", known };
+}
+const telClash = x => `مكتوب تحويلة ${x.ext}، وتلفون عيادة ${x.room} المسجّل ${x.known} — خليته ${x.known}.\nلو تغيّر فعلاً اكتب لي: «تلفون عيادة ${x.room} ${x.ext}»`;
 async function apply(evs, ctx) {
   const t = nowR(), applied = [];
   const inbox = [], vacs = [], upd = [], newDocs = [], plans = [], backs = [], leavers = [], heres = [], aways = [], unvacs = [], asks = [], hourAsks = [], durAsks = [], whoAsks = [];
@@ -737,8 +749,9 @@ async function apply(evs, ctx) {
       }
       // كشفية/غرفة/تحويلة
       if (e.kind === "info_change" && d) {
-        const sch = { days: [], shifts: null, room: e.room || "", ext: e.ext || "", fee: String(e.fee || "").replace(/\D/g, "") };
-        if (sch.room || sch.ext || sch.fee) { upd.push({ d, sch, quiet: true }); applied.push("info_change"); (ctx.rep ||= []).push(`✏️ د. ${shortName(d.name)} — ${[sch.fee ? "الكشفية " + sch.fee : "", sch.room ? "غرفة " + sch.room : "", sch.ext ? "تحويلة " + sch.ext : ""].filter(Boolean).join(" · ")}\n   الموقع: انعدّل في الجدول`); }
+        const tk = telKeep(d, e, ctx), sch = { days: [], shifts: null, room: e.room || "", ext: tk.ext, fee: String(e.fee || "").replace(/\D/g, "") };
+        if (sch.room || sch.ext || sch.fee) { upd.push({ d, sch, quiet: true }); applied.push("info_change"); (ctx.rep ||= []).push(`✏️ د. ${shortName(d.name)} — ${[sch.fee ? "الكشفية " + sch.fee : "", sch.room ? "غرفة " + sch.room : "", sch.ext ? "تحويلة " + sch.ext : sch.room && tk.known ? "تلفونها " + tk.known : ""].filter(Boolean).join(" · ")}\n   الموقع: انعدّل في الجدول`); }
+        else if (e.ext) { applied.push("known"); (ctx.rep ||= []).push(`ℹ️ د. ${shortName(d.name)} — تلفون عيادة ${normRoom(d.room)} ثابت عندي ${tk.known}، ما تغيّر شي`); }
         continue;
       }
       // يرجع من الإجازة: نهاية إجازته = اليوم اللي قبل المباشرة
@@ -771,7 +784,7 @@ async function apply(evs, ctx) {
         const sc = /دوام|يداوم/.test(norm(ctx.text)) ? schedOf(tDays) : { days: [], from: null, to: null };   // «يباشر السبت» مو أيام دوام
         const days = (Array.isArray(e.days) && e.days.length ? e.days : sc.days).filter(x => x >= 0 && x <= 6 && x !== 5);
         const from = toMin(e.from_time) ?? sc.from, to = toMin(e.to_time) ?? sc.to;
-        const sch = { days, shifts: from != null && to != null ? [{ s: from, e: to }] : null, room: e.room || "", ext: e.ext || "", fee: String(e.fee || "").replace(/\D/g, "") };
+        const sch = { days, shifts: from != null && to != null ? [{ s: from, e: to }] : null, room: e.room || "", ext: d ? telKeep(d, e, ctx).ext : e.ext || "", fee: String(e.fee || "").replace(/\D/g, "") };
         if (d && !sch.shifts && (from != null || to != null)) (ctx.rep ||= []).push(`⚠️ د. ${shortName(d.name)} — ما عدّلت الدوام لأن وقت ${from == null ? "البداية" : "النهاية"} مو مكتوب`);
         // دوام ثابت يبدأ يوم قدّام («من يوم الأحد 1/11 كالآتي») → نحفظه ويتطبّق يومها (البطاقة تبقى على الدوام الحالي لين ذاك اليوم)
         const sFrom = /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? e.start_date : (/(^|\s)(من|ابتداء من|اعتبارا من|بدايه من|يباشر|سيباشر)\s+(يوم\s+)?(ال)?(سبت|احد|اثنين|ثلاثاء|اربعاء|خميس|بكره|غدا)/.test(norm(ctx.text)) ? dayOf(ctx.text) : null);
@@ -879,6 +892,7 @@ async function apply(evs, ctx) {
     stampExp(cur);
     if (applied.length) tx.set(ref, cur);
   });
+  if (ctx.__tel?.size) { const L = [...ctx.__tel.values()]; ctx.__tel = null; for (const x of L) await dmAdmin(`☎️ رسالة ${ctx.by || "القروب"} عن د. ${x.name}: ${telClash(x)}`); }   // (3.9.4)
   // إجازات بتواريخ → الجدول نفسه (مع حفظ النسخة السابقة)
   if (vacs.length) await db.runTransaction(async tx => {
     const ref = db.doc("board/bawadi"), prev = db.doc("board/bawadi_prev"), cur = (await tx.get(ref)).data(); if (!cur) return;
@@ -1454,6 +1468,7 @@ async function updateSchedules(list, ctx) {
       if (sch.shifts) { t.shifts = sch.shifts; setAlts(t, []); }
       if ("alts" in sch || "alt" in sch) setAlts(t, sch.alts?.length ? sch.alts : sch.alt ? [sch.alt] : []);   // (2.19.0) رجوع لدوام ما قبل الإجازة · (2.21.0) جدول أسبوع كامل
       for (const f of ["room", "ext", "fee"]) if (sch[f]) t[f] = sch[f];
+      if (sch.ext) setTel(next, t.room, sch.ext);                                  // (3.9.4) تلفون العيادة نفسها → كل أطبائها (والنقل بدون تلفون ياخذ تلفون العيادة الجديدة — teldb.js)
       done.push({ name: shortName(t.name), sch });
     }
     if (!done.some(x => !x.fail)) return;
@@ -1666,7 +1681,13 @@ function newItem(e, ctx, sch0 = null) {
   return { v: 2, name, spec, dept: dep?.name || e.dept || "", depId: dep?.id || "", days, shifts, room: num(e.room || sch0?.room, x.room), ext: num(e.ext || sch0?.ext, x.ext), fee: num(String(e.fee || sch0?.fee || "").replace(/\D/g, ""), x.fee), start: st > t.iso ? st : "" };
 }
 const namesOnly = src => (norm(src).match(/(^|\s)(ال|بال|وال)?(د|دكتور|دكتوره)(\s|$)/g) || []).length;
-const sameItem = (p, it) => p.date === it.start && (!it.shifts.length || sameShifts(p.doc?.shifts, it.shifts)) && ["room", "ext", "fee"].every(k => !it[k] || it[k] === p.doc?.[k]);
+const sameItem = (p, it) => p.date === it.start && (!it.shifts.length || sameShifts(p.doc?.shifts, it.shifts)) && ["room", "ext", "fee"].every(k => !it[k] || it[k] === p.doc?.[k] || (k === "ext" && !!telOf(board, it.room || p.doc?.room)));
+/** (3.9.4) طبيب جديد له رقم عيادة → تلفونها لحاله. المكتوب في الرسالة غير المسجّل → يبقى المسجّل وننبّه */
+function telFill(it) {
+  delete it.telNote; const known = telOf(board, it.room), said = normTel(it.ext); if (!known) return it;
+  if (said && said !== known) it.telNote = `⚠️ ${telClash({ room: normRoom(it.room), known, ext: said })}`;
+  it.ext = known; return it;
+}
 /** الأطباء المجدولين ينزلون يوم مباشرتهم (من الخطة — صفر قراءات) */
 function plannedAdds(name = "") {
   const k = norm(cleanName(name).name), L = (planCur?.items || []).filter(i => i.kind === "add_doctor");
@@ -1680,11 +1701,11 @@ function freshItem(it) {
 }
 const askAdmin = ({ e, sch }, ctx) => askNew(newItem(e, ctx, sch), ctx);
 async function askNew(it, ctx) {
-  if (!it.name) return;
+  if (!it.name) return; telFill(it);
   const key = ctx.m?.key?.id ? ctx.m.__reactKey || ctx.m.key : null, item = { code: code3(), at: Date.now(), ...it, by: ctx.by, text: srcOf(ctx).slice(0, 600), key: key ? { remoteJid: key.remoteJid, id: key.id, participant: key.participant || "" } : null };
   const ref = db.doc("bot/pending_doctors"), name = item.name;
   await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; const items = (c.items || []).filter(i => Date.now() - i.at < 7 * DAY && norm(i.name) !== norm(name)); items.push(item); tx.set(ref, { items }); });
-  const dep = (board?.departments || []).find(p => p.id === item.depId), ms = missing(item), twins = nameCandidates(name, docs(), norm).slice(0, 4);
+  const dep = (board?.departments || []).find(p => p.id === item.depId), ms = missing(item, board), twins = nameCandidates(name, docs(), norm).slice(0, 4);
   const fl = dep ? (board.floorNames?.[dep.floor] || { B: "عيادة التجميل (بيوتي)", G: "الدور الأرضي", 1: "الدور الأول", 2: "الدور الثاني", 3: "الدور الثالث", 4: "الدور الرابع", 5: "الدور الخامس" }[dep.floor] || "") : "";
   const sent = await dmAdmin([
     `🆕 طبيب مو موجود في الجدول  #${item.code}`,
@@ -1693,8 +1714,8 @@ async function askNew(it, ctx) {
     `يباشر: ${item.start ? dayAr(item.start) + " (ينزل في الجدول يومها لحاله)" : "ما انذكر يوم قدّام — ينزل أول ما توافق"}`,
     `الأيام: ${item.days.length ? item.days.map(i => DAYN[i]).join("، ") : "ما انذكرت (بحطه كل الأيام)"}`,
     `الدوام: ${item.shifts.length ? item.shifts.map(x => hm(x.s) + " – " + hm(x.e)).join(" و ") : "ناقص — ما انذكر"}`,
-    [item.room && "الغرفة: " + item.room, item.ext && "التحويلة: " + item.ext, item.fee && "الكشفية: " + item.fee].filter(Boolean).join(" · "),
-    ms ? `ناقص: ${ms} — تقدر تكتبها مع الموافقة: «نعم غرفة 12 تحويلة 1040 كشفية 100»` : "",
+    [item.room && "الغرفة: " + item.room, item.ext && "التلفون: " + item.ext, item.fee && "الكشفية: " + item.fee].filter(Boolean).join(" · "), item.telNote || "",
+    ms ? `ناقص: ${ms} — تقدر تكتبها مع الموافقة: «نعم غرفة 12 كشفية 100»${item.room ? "" : " (التلفون يجي لحاله من رقم العيادة)"}` : "",
     twins.length ? `⚠️ عندنا بنفس الاسم الأول: ${twins.map(d => "د. " + shortName(d.name) + " (" + d.dep + ")").join("، ")} — تأكد إنه غيره` : "",
     `من رسالة ${ctx.by}: «${srcOf(ctx).replace(/\s*\n\s*/g, " ⏎ ").slice(0, 160)}»`,
     "",
@@ -1708,7 +1729,7 @@ const reactKey = async k => { try { if (k?.id) await getSock()?.sendMessage(k.re
  * يرجّع { ok, done: "scheduled" | "added" | "exists", dep, why, item } بعد ما يقرا من القاعدة.
  */
 async function approveNew(it0, by) {
-  const it = freshItem(it0), t = nowR();
+  const it = telFill(freshItem(it0)), t = nowR();
   if (!it.depId) it.depId = findDep(it.dept)?.id || "";
   if (!it.depId && !it.dept) return { ok: false, why: "ناقص القسم — اكتب مثلاً «نعم قسم الأسنان»", item: it };
   const same = x => norm(shortName(x.name)) === norm(it.name);
@@ -1734,10 +1755,10 @@ async function cancelAdd(name) {
 }
 /** نتيجة الموافقة → كلام لأنس */
 function newSaid(r) {
-  const it = r.item, n = `د. ${it.name}`, ms = missing(it), sh = it.shifts?.length ? " · " + shTxt(it.shifts) : "";
+  const it = r.item, n = `د. ${it.name}`, ms = missing(it, board), sh = it.shifts?.length ? " · " + shTxt(it.shifts) : "";
   if (!r.ok) return `❌ ما انضاف ${n}: ${r.why}`;
   if (r.done === "exists") return `${n} موجود أصلاً في الجدول.`;
-  const tail = (ms ? `\nناقص: ${ms} — اكتبها لي أي وقت: «د. ${it.name} غرفة 12»` : "") + (it.shifts?.length ? "" : "\nناقص: الدوام");
+  const tail = (ms ? `\nناقص: ${ms} — اكتبها لي أي وقت: «د. ${it.name} غرفة 12»` : "") + (it.shifts?.length ? "" : "\nناقص: الدوام") + (it.telNote ? `\n${it.telNote}` : "");
   return r.done === "scheduled" ? `✅ انحفظ وتأكدت منه: ${n} ينزل في الجدول ${dayAr(it.start)} الساعة 12 بالليل لحاله — ${r.dep}${sh}${tail}\nغلط؟ اكتب «الغ إضافة د. ${it.name}»` : `✅ انحفظ وتأكدت منه: انضاف ${n} في ${r.dep}${sh}${tail}`;
 }
 
@@ -1963,6 +1984,12 @@ export async function handleAdminMessage(m, phone, text) {
   const p = String(phone || "").replace(/^0/, "");
   if (!admins.includes(p)) return false;
   noteDm(text);
+  // (3.9.4) تلفونات العيادات: «تلفون عيادة 26 1061» / قائمة / «كم تلفون عيادة 5؟» → بالكود، بدون ذكاء. و«تراجع» بعدها تخصها هي
+  { const ciT = m.message?.extendedTextMessage?.contextInfo, qT = ciT?.quotedMessage?.conversation || ciT?.quotedMessage?.extendedTextMessage?.text || "";
+    if (!(ciT?.isForwarded || ciT?.forwardingScore > 0)) try {
+      const back = /^(تراجع|تراجع عنها|تراجع عنه|الغها|الغيها|رجعها|رجعه)$/.test(norm(text)) && telAt() && (qT ? /^☎️/.test(qT) : telAt() > Math.max(lastUndoAt(), lastAdd?.at || 0) && Date.now() - telAt() < 6 * 3600e3);
+      const r = back ? await telUndo() : await telCmd(text, { quoted: qT, lastBot: lastBotText() }); if (r) { noteIn(text); await dmAdmin(r); return true; }
+    } catch (e) { log.warn({ err: String(e?.message || e) }, "تلفونات العيادات"); } }
   // (3.8.4) «نعم / لا» رد على سؤال «أضيفه للجدول؟ #…»، و«الغ إضافة د. فلان» → الكود ينفّذ مباشرة (قبل «تراجع» العام: لو آخر شي إضافة طبيب، «تراجع» تخصها هي)
   { const qa = m.message?.extendedTextMessage?.contextInfo?.quotedMessage, qat = qa?.conversation || qa?.extendedTextMessage?.text || "";
     try { if (await newAnswer(text, qat)) return true; } catch (e) { log.warn({ err: String(e?.message || e) }, "رد إضافة الطبيب"); } }

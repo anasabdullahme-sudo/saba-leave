@@ -93,7 +93,10 @@ main{padding:16px 16px 60px}
 .mini,.act{min-height:34px;padding:0 12px;border-radius:9px;box-shadow:inset 0 0 0 1px var(--edge);font-size:14px;font-weight:500;color:var(--acc2);white-space:nowrap}.mini:hover,.act:hover{background:var(--hov)}
 span.act{box-shadow:none;padding:0;display:flex;gap:6px}span.act:hover{background:none}
 .tbl-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;border-bottom:1px solid var(--line);margin-bottom:6px}
-.tbl-head .mini{margin-inline-start:auto}
+.tbl-head .mini{margin-inline-start:auto}.tbl-head .mini~.mini{margin-inline-start:-12px}
+.telnote{font-size:13.5px;color:var(--mut2);line-height:1.6;margin-top:-6px}.telnote:empty{display:none}.telnote.ch{color:var(--warn);font-weight:500}
+.telr{display:grid;grid-template-columns:minmax(0,1fr) 116px;gap:4px 12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.telr b{font-size:16px;font-weight:600}.telr small{display:block;font-size:13px;color:var(--mut);line-height:1.5}.telr input{text-align:center;font-variant-numeric:tabular-nums}.telr.no input:not(:focus){box-shadow:inset 0 0 0 1px var(--warn)!important}
+#telList{max-height:min(52vh,460px);overflow:auto;padding:2px}
 .grp{padding:16px 0 10px}
 .gh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding-bottom:6px}
 .gh b{font-size:20px;font-weight:600}.gh .cnt{color:var(--mut);font-size:16px}.gh .note{font-size:14px;color:var(--warn)}.gh .act{margin-inline-start:auto}
@@ -219,6 +222,7 @@ td .sub{display:block;font-size:13px;color:var(--mut);font-weight:400}td .today-
 
   <div class="tbl-head">
     <div class="seg" role="tablist"><button class="on" data-by="floor">بالأدوار</button><button data-by="dep">بالتخصصات</button></div>
+    <button class="mini" id="openTel" hidden>تلفونات العيادات</button>
     <button class="mini" id="addDoc" hidden>+ طبيب</button>
   </div>
   <div id="groups"></div>
@@ -235,6 +239,16 @@ td .sub{display:block;font-size:13px;color:var(--mut);font-weight:400}td .today-
   </section>
 </main>
 
+<!-- تلفونات العيادات -->
+<div class="modal" id="mTel" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="mTelT">
+  <h3 id="mTelT">تلفونات العيادات</h3>
+  <p>الرقم ثابت مع العيادة: أي طبيب يداوم فيها ياخذه لحاله.</p>
+  <div id="telList"></div>
+  <button class="btn" id="telAdd" type="button">+ عيادة</button>
+  <div class="err" id="telErr"></div>
+  <div class="btns"><button class="btn btn-p" id="telSave">حفظ</button><button class="btn" data-close>إلغاء</button></div>
+</div></div>
+
 <!-- تعديل طبيب -->
 <div class="modal" id="mDoc" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="mDocT">
   <h3 id="mDocT">طبيب</h3>
@@ -249,6 +263,7 @@ td .sub{display:block;font-size:13px;color:var(--mut);font-weight:400}td .today-
     <div class="f"><label for="dExt">التحويلة</label><input id="dExt" inputmode="numeric"></div>
     <div class="f"><label for="dFee">الكشفية</label><input id="dFee" inputmode="numeric"></div>
   </div>
+  <div class="telnote" id="dTel" aria-live="polite"></div>
   <div class="f"><label>التأمين والخصومات</label><div class="days"><label><input type="checkbox" id="dNoIns">لا يقبل التأمين</label><label><input type="checkbox" id="dNoGov">لا يقبل الخصم الحكومي</label></div></div>
   <div class="f"><label>أيام الدوام</label><div class="days" id="dDays"></div></div>
   <div class="f"><label>الشفت الأول</label><div class="shift"><input type="time" id="s1a"><span>إلى</span><input type="time" id="s1b"><span></span></div></div>
@@ -310,6 +325,7 @@ td .sub{display:block;font-size:13px;color:var(--mut);font-weight:400}td .today-
 
 <script type="module">
 import { backend, arNum, DEMO, relayDoctorAlerts, autoUpdate } from "./shared.js?v=20261218c";
+import { linkPhones, telOf, setTel, normRoom, normTel } from "./phones.js?v=20261230a";   // (30/12) التلفون ثابت مع رقم العيادة، مو مع الطبيب
 autoUpdate(() => [...document.querySelectorAll(".modal:not(#mLogin)")].some(m => !m.hidden));
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -559,7 +575,7 @@ $("#restore").onclick = async () => {
 
 /* ---------- التعديل ---------- */
 const save = async (mut, what) => {
-  try { await api.saveBoard(mut, myName(), what); toast("انحفظ ✓"); return true; }
+  try { await api.saveBoard(b => { const cur = structuredClone(b); return linkPhones(mut(b), cur); }, myName(), what); toast("انحفظ ✓"); return true; }
   catch (e) { console.error(e); toast(e?.code === "permission-denied" ? (api.boardSignedIn?.() ? "ما عندك صلاحية تعدّل الجدول" : "سجّل خروج وادخل مرة ثانية (مرة وحدة بعد التحديث) عشان تقدر تعدّل") : "ما انحفظ — تأكد من الاتصال"); return false; }
 };
 const open = id => { $(id).hidden = false; setTimeout(() => $(id).querySelector("input,select")?.focus(), 50); };
@@ -592,8 +608,20 @@ function openDoc(docId, depId) {
   $("#altList").innerHTML = als.map(altRow).join("");
   $("#altBox").open = !!als.length;
   $("#dDel").hidden = !d; $("#dErr").textContent = "";
+  telTyped = false; telHint();
   open("#mDoc");
 }
+// (30/12) رقم العيادة يعبّي تلفونها لحاله. لو كتبت رقم غيره بيدك = تلفون العيادة نفسها تغيّر على كل أطبائها
+let telTyped = false;
+const inRoom = (r, not) => allDocs().filter(d => d.id !== not && r && normRoom(d.room) === r).map(d => "د. " + d.name.split(/\s*[–-]\s*/)[0]);
+function telHint() {
+  const r = normRoom($("#dRoom").value), known = telOf(S.board, r), x = normTel($("#dExt").value), mates = inRoom(r, editDoc?.id), el = $("#dTel"), ch = !!(r && known && x !== known);
+  el.classList.toggle("ch", ch);
+  el.textContent = !r ? (x ? "بدون رقم عيادة: التحويلة تبقى لهذا الطبيب بس." : "") : ch ? `تلفون عيادة ${r} بيتغيّر من ${known} إلى ${x || "بدون رقم"}${mates.length ? "، وكذلك عند " + mates.join("، ") : ""}.` : known ? `هذا تلفون عيادة ${r} الثابت.` : x ? `بينحفظ تلفون ثابت لعيادة ${r}.` : `عيادة ${r} ما لها تلفون مسجّل.`;
+}
+function telFill() { if (!telTyped) { const r = normRoom($("#dRoom").value), d = allDocs().find(x => x.id === editDoc?.id); $("#dExt").value = r ? telOf(S.board, r) || (d && normRoom(d.room) === r ? d.ext || "" : "") : d && !normRoom(d.room) ? d.ext || "" : ""; } telHint(); }
+$("#dRoom").oninput = telFill;
+$("#dExt").oninput = () => { telTyped = true; telHint(); };
 $("#dDep").onchange = () => { const nw = $("#dDep").value === "__new"; $("#dNewDepWrap").hidden = !nw; if (!nw) { const p = S.board.departments.find(x => x.id === $("#dDep").value); if (p) $("#dFloor").value = p.floor; } };
 $("#s2x").onclick = () => { $("#s2a").value = ""; $("#s2b").value = ""; };
 function altRow(g) {
@@ -632,6 +660,7 @@ $("#dSave").onclick = async () => {
     const sig = (sh, al) => JSON.stringify([(sh || []).map(x => [x.s, x.e]), (al || []).map(g => [g.days, (g.shifts || []).map(x => [x.s, x.e])])]);
     if (old?.tmp && sig(old.shifts, old ? altsOf(old) : []) !== sig(shifts, alts)) delete nd.tmp;   // عدّلت الدوام بيدك → ما عاد مؤقت
     p.doctors.push(nd);
+    if (telTyped && normRoom(rec.room)) setTel(b, rec.room, rec.ext);      // (30/12) كتبه بيده = تلفون العيادة
     return b;
   }, `${editDoc.id ? "عدّل" : "أضاف"} د. ${name}`);
   if (ok) { $("#mDoc").hidden = true; if (pendingInbox) { api.dropInbox?.(pendingInbox).catch(() => {}); pendingInbox = null; } }
@@ -642,6 +671,24 @@ $("#dDel").onclick = async () => {
   $("#dDel").dataset.sure = ""; $("#dDel").textContent = "حذف الطبيب";
   const ok = await save(b => { b.departments.forEach(p => p.doctors = p.doctors.filter(x => x.id !== d.id)); b.vacations = (b.vacations || []).filter(v => v.doctorId !== d.id); return b; }, `حذف د. ${d.name}`);
   if (ok) $("#mDoc").hidden = true;
+};
+
+/* ---------- (30/12) تلفونات العيادات ---------- */
+const telRow = (r, t, names) => `<div class="telr${t ? "" : " no"}"><div><b>عيادة ${esc(r)}</b><small>${esc(names.join("، ") || "ما فيها طبيب الحين")}</small></div><input data-room="${esc(r)}" data-was="${esc(t)}" value="${esc(t)}" inputmode="numeric" placeholder="بدون رقم" aria-label="تلفون عيادة ${esc(r)}"></div>`;
+function openTel() {
+  const R = [...new Set([...Object.keys(S.board.phones || {}), ...allDocs().map(d => normRoom(d.room))])].filter(Boolean).sort((a, b) => a - b);
+  $("#telList").innerHTML = R.map(r => telRow(r, telOf(S.board, r) || normTel(allDocs().find(d => normRoom(d.room) === r && d.ext)?.ext), inRoom(r))).join("");
+  $("#telErr").textContent = ""; $("#mTel").hidden = false;
+}
+$("#openTel").onclick = openTel;
+$("#telAdd").onclick = () => { $("#telList").insertAdjacentHTML("beforeend", `<div class="telr no"><input class="newr" inputmode="numeric" placeholder="رقم العيادة" aria-label="رقم العيادة"><input class="newt" inputmode="numeric" placeholder="التلفون" aria-label="تلفون العيادة"></div>`); const l = $("#telList"); l.scrollTop = l.scrollHeight; l.querySelector(".telr:last-child .newr").focus(); };
+$("#telSave").onclick = async () => {
+  const err = t => { $("#telErr").textContent = t; }, set = new Map();
+  for (const i of $$("#telList input[data-room]")) if (normTel(i.value) !== i.dataset.was) set.set(i.dataset.room, normTel(i.value));
+  for (const w of $$("#telList .telr")) { const a = w.querySelector(".newr"); if (!a) continue; const t = normTel(w.querySelector(".newt").value), r = normRoom(a.value); if (!a.value.trim() && !t) continue; if (!r) return err("رقم العيادة لازم يكون رقم"); set.set(r, t); }
+  const bad = [...set].find(([, t]) => t && !/^\d{3,6}$/.test(t)); if (bad) return err(`تلفون عيادة ${bad[0]} لازم يكون أرقام بس`);
+  if (!set.size) { $("#mTel").hidden = true; return; }
+  if (await save(b => { linkPhones(b, structuredClone(b)); for (const [r, t] of set) setTel(b, r, t); return b; }, `تلفون ${[...set].map(([r, t]) => `عيادة ${r}: ${t || "انشال"}`).join("، ")}`)) $("#mTel").hidden = true;
 };
 
 function openVac() {
@@ -696,7 +743,7 @@ document.addEventListener("click", async e => {
     pendingInbox = x.id;
     if (x.kind === "new_doctor") {
       const nd = norm2(x.dept); const dep = S.board.departments.find(p => nd && (norm2(p.name).includes(nd) || nd.includes(norm2(p.name)))) || S.board.departments.find(p => /اسنان|أسنان/.test(p.name) && /اسنان|أسنان/.test(x.dept));
-      openDoc(null, dep?.id); $("#dName").value = x.name + (x.dept ? " – " + x.dept : ""); $("#dRoom").value = x.room || "";
+      openDoc(null, dep?.id); $("#dName").value = x.name + (x.dept ? " – " + x.dept : ""); $("#dRoom").value = x.room || ""; telFill();
       // الأيام والوقت من نص الرسالة («دوامه الاربعاء والخميس من 5 م - 9 م»)
       const tx = String(x.text || "").replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".indexOf(c)), nt = norm2(tx);
       const DN = [["احد", 0], ["اثنين", 1], ["ثلاثاء", 2], ["ثلاثا", 2], ["اربعاء", 3], ["اربعا", 3], ["خميس", 4], ["سبت", 6]];
@@ -719,7 +766,7 @@ document.addEventListener("click", async e => {
 $("#addVac").onclick = openVac; $("#addCov").onclick = () => openCov(null); $("#addDoc").onclick = () => openDoc(null);
 function setEdit(on) {
   S.edit = on; $("#btnEdit").classList.toggle("on", on); $("#btnEdit").textContent = on ? "✓ خلصت التعديل" : "دخول للتعديل";
-  ["#addVac", "#addDoc"].forEach(s => $(s).hidden = !on); $("#who").textContent = on ? myName() : "";
+  ["#addVac", "#addDoc", "#openTel"].forEach(s => $(s).hidden = !on); $("#who").textContent = on ? myName() : "";
   if (on && !inboxUnsub) inboxUnsub = api.watchInbox?.(l => { S.inbox = l; if (S.edit) render(); });
   if (!on && inboxUnsub) { inboxUnsub(); inboxUnsub = null; S.inbox = []; }
   render();

@@ -356,7 +356,7 @@
       .c:hover{background:var(--hov)}.c.on{background:var(--fill);color:#fff;box-shadow:none}
       .list{position:absolute;top:calc(100% + 5px);min-width:240px;max-width:330px;background:var(--bg);border-radius:12px;box-shadow:0 0 0 1px var(--edge),0 16px 36px -16px rgba(8,18,32,.45);padding:4px 13px}
       .r{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;padding:7px 0;border-bottom:1px solid var(--line)}.r:last-child{border:0}
-      .r b{font-weight:600;color:var(--ink)}.r span{color:var(--mut);white-space:nowrap}
+      .r b{font-weight:600;color:var(--ink)}.r span{color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}.r i{font-style:normal;font-weight:600;color:var(--ink)}
       .none{font-size:12.5px;color:var(--mut)}`;
     try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; root.innerHTML = '<div class="w"></div>'; } catch { root.innerHTML = `<style>${CSS}</style><div class="w"></div>`; }
     avBox = root.querySelector(".w"); globalThis.sabaMode?.(avBox);
@@ -371,6 +371,8 @@
     const wr = avBox.getBoundingClientRect(), br = b.getBoundingClientRect();
     L.style.right = Math.max(0, Math.min(wr.right - br.right, wr.width - L.offsetWidth)) + "px";
   }
+  // (1.21.0) «عيادة 5 · 1025»: التلفون ثابت مع رقم العيادة (board.phones)، ومن ماله عيادة على تلفونه هو
+  const telOfDoc = d => String((d.room && board?.phones?.[String(d.room).trim()]) || d.ext || "").trim();
   function availTick() {
     if (!isExam() || !board) { if (av) av.style.display = "none"; return; }
     const a = findAnchor(); if (!a) { if (av) av.style.display = "none"; return; }
@@ -389,14 +391,13 @@
       if (here.length) groups.push({ id: dep.id || dep.name, name: dep.name, here });
     }
     if (avOpen && !groups.some(g => g.id === avOpen)) avOpen = "";
-    const sig = t.m + "|" + avOpen + "|" + groups.map(g => g.id + ":" + g.here.map(d => d.id).join(",")).join(";");
+    const sig = t.m + "|" + avOpen + "|" + groups.map(g => g.id + ":" + g.here.map(d => d.id + (g.id === avOpen ? "/" + (d.room || "") + "/" + telOfDoc(d) : "")).join(",")).join(";");
     if (sig !== avSig) {
       const keep = avBox.querySelector(".chips")?.scrollLeft || 0;
       avSig = sig;
-      const fl = d => board.floorNames?.[d.fl] || FLOOR_DEF[d.fl] || (d.fl ? "الدور " + d.fl : "");
       const open = groups.find(g => g.id === avOpen);
       avBox.innerHTML = `<div class="chips"><span class="t">المتواجدين الحين</span>${groups.length ? groups.map(g => `<button class="c${g.id === avOpen ? " on" : ""}" data-dep="${esc(g.id)}">${esc(depLabel(g.name))}${g.id === avOpen ? " ▾" : ""}</button>`).join("") : '<span class="none">ما فيه أحد متواجد الحين</span>'}</div>`
-        + (open ? `<div class="list">${open.here.map(d => `<div class="r"><b>د. ${esc(short(d.name))}</b><span>${esc([fl(d), d.room ? "عيادة " + d.room : ""].filter(Boolean).join(" · "))}</span></div>`).join("")}</div>` : "");
+        + (open ? `<div class="list">${open.here.map(d => `<div class="r"><b>د. ${esc(short(d.name))}</b><span>${[d.room ? "عيادة " + esc(d.room) : "", telOfDoc(d) ? `<i>${esc(telOfDoc(d))}</i>` : ""].filter(Boolean).join(" · ")}</span></div>`).join("")}</div>` : "");
       const c = avBox.querySelector(".chips"); if (c) c.scrollLeft = keep;
     }
     av.style.display = "block";

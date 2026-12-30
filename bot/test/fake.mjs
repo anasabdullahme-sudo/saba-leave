@@ -1,4 +1,5 @@
 // بيئة وهمية للاختبار: Firestore في الذاكرة + واتساب وهمي. ما تتصل بأي شي حقيقي.
+import { linkDb } from "../teldb.js";
 const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
 const isT = (v, n) => v && typeof v === "object" && v.constructor && v.constructor.name === n;
 function merge(cur, data) {
@@ -29,7 +30,7 @@ export function fakeDb() {
   const db = { doc, collection: coll, batch: () => ({ set() {}, delete() {}, update() {}, commit: async () => {} }), stats, _data: data,
     runTransaction: async fn => fn({ get: async ref => { stats.reads++; return snap(ref.path); }, set: (ref, d, o) => write(ref.path, d, o), update: (ref, d) => write(ref.path, d, { merge: true }), delete: ref => { data.delete(ref.path); fire(ref.path); } }),
     peek: p => clone(data.get(p)) };
-  return db;
+  return linkDb(db);                                                                // (3.9.4) نفس اللي في bot.js: تلفون العيادة ينربط مع كل حفظ للجدول
 }
 export function fakeSock() {
   const sent = [];

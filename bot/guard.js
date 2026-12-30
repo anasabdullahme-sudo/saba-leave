@@ -12,6 +12,7 @@ import { lessonsBlock } from "./lessons.js";
 import { firePoll } from "./polls.js";
 import { nowMs, inCompare } from "./clock.js";
 import { nameScore } from "./names.js";
+import { normRoom, normTel, telOf, setTel } from "./phones.js";     // (3.9.4) تلفون العيادة
 
 const STORE = process.env.STORE_DIR || (fs.existsSync("/data") ? "/data/store" : "./store");
 const FILE = path.join(STORE, "guard.json"), LOGF = path.join(STORE, "guard-log.json");
@@ -505,6 +506,7 @@ export const lastUndoAt = () => { const k = lastUndo(); return k ? S.undo[k].at 
 export const undoCodeIn = txt => { const m = /#([RU][A-Z0-9]{2,3})(?![A-Z0-9])/.exec(String(txt || "")); return m && S.undo[m[1]] ? m[1] : ""; };
 const J = x => JSON.stringify(x ?? null);
 /** يرجّع أطباء ids لحالتهم في النسخة snap: حالة اليوم، الخطط، الدوام الثابت، الإجازات. mode: "undo" (تراجع) أو "keep" (رجّع اللي كان محفوظ بعد التغيير) */
+const TEL_W = /تحويل|تلفون|تليفون|تلفيون|تيلفون/;
 async function applySnap(snap, ids, mode = "undo") {
   const t = A.nowR(), did = [], names = ids.map(id => { const d = A.docs().find(x => x.id === id); return d ? "د. " + A.shortName(d.name) : id; });
   await A.db.runTransaction(async tx => {
@@ -531,7 +533,13 @@ async function applySnap(snap, ids, mode = "undo") {
   await A.db.runTransaction(async tx => {
     const ref = A.db.doc("board/bawadi"), prev = A.db.doc("board/bawadi_prev"), cur = (await tx.get(ref)).data(); if (!cur) return;
     const next = clone(cur); let ch = false;
-    for (const p of next.departments || []) for (let i = 0; i < (p.doctors || []).length; i++) { const d = p.doctors[i], was = snap.docs?.[d.id]; if (ids.includes(d.id) && was && J(d) !== J(was)) { p.doctors[i] = was; ch = true; } }
+    for (const p of next.departments || []) for (let i = 0; i < (p.doctors || []).length; i++) {
+      const d = p.doctors[i], was = snap.docs?.[d.id] ? clone(snap.docs[d.id]) : null; if (!ids.includes(d.id) || !was) continue;
+      // (3.9.4) التلفون حق العيادة: التراجع يرجّعه بس لو التغيير نفسه كان عن التلفون، وإلا يبقى رقم العيادة الحالي
+      const r = normRoom(was.room);
+      if (r && next.phones && normTel(was.ext) !== telOf(next, r)) { if (snap.tel && r === normRoom(d.room)) setTel(next, r, was.ext); else was.ext = telOf(next, r) || was.ext || ""; }
+      if (J(d) !== J(was)) { p.doctors[i] = was; ch = true; }
+    }
     const mine = (next.vacations || []).filter(v => ids.includes(v.doctorId)), want = (snap.vacs || []).filter(v => ids.includes(v.doctorId));
     if (J(mine) !== J(want)) { next.vacations = (next.vacations || []).filter(v => !ids.includes(v.doctorId)).concat(want); ch = true; }
     if (snap.away) { const K = L => J((L || []).filter(x => ids.includes(x.doctorId) && x.date >= t.iso)); if (K(next.awayDays) !== K(snap.away)) { next.awayDays = (next.awayDays || []).filter(x => !ids.includes(x.doctorId)).concat(snap.away.filter(x => ids.includes(x.doctorId))); ch = true; } }   // (3.8.0) «يوم في فرع ثاني» يرجع مع التراجع
@@ -550,6 +558,7 @@ export async function undo(code, only = null) {
   const left = u.snap.ids.filter(id => !(u.gone || []).includes(id));
   const ids = only?.length ? left.filter(id => only.includes(id)) : left;
   if (!ids.length) return { ok: false, why: "ما بقي فيه شي أتراجع عنه" };
+  u.snap.tel = TEL_W.test(`${u.text || ""} ${u.what || ""}`);
   const { did, names } = await applySnap(u.snap, ids, "undo");
   u.gone = [...(u.gone || []), ...ids];
   if (u.snap.ids.every(id => u.gone.includes(id))) u.undone = Date.now();
@@ -613,7 +622,7 @@ export function corrTarget({ text = "", quoted = "", lastBot = "", hasProposal =
 /** يبدأ التصحيح: ياخذ نسخة من «بعد التغيير» (عشان اللي ما يخصه التصحيح يرجع زي ما انحفظ) ثم يتراجع. يرجّع بيانات التصحيح أو null */
 export async function beginCorrection(ct) {
   const u = ct && S.undo[ct.code]; if (!u) return null;
-  const post = await snapshotFresh(ct.only);
+  const post = await snapshotFresh(ct.only); post.tel = TEL_W.test(`${u.text || ""} ${u.what || ""}`);
   const r = await undo(ct.code, ct.only).catch(e => ({ ok: false, why: String(e?.message || e) }));
   if (!r.ok) { A.log?.warn?.({ code: ct.code, why: r.why }, "الحارس: التصحيح ما قدر يتراجع"); return null; }
   // ننتظر نسخة البوت الحيّة (اللي يشوفها الذكاء) تلحق التراجع — عادة أقل من نص ثانية؛ وبعد ثانيتين نكمل على أي حال

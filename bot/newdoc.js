@@ -4,6 +4,7 @@
 // ملف مستقل: ما يقرا Firebase ولا يكتب.
 import { N, specOf } from "./who.js";
 import { hourRanges, fitHours } from "./rules.js";
+import { telOf, normRoom } from "./phones.js";
 
 const latin = s => String(s || "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
 const isoAdd = (iso, k) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); };
@@ -75,7 +76,7 @@ export function extrasIn(text) {
   const t = N(text), g = re => { const m = re.exec(t); return m ? m[1] : ""; };
   return {
     room: g(/(?:^|\s)و?(?:ال|ب|بال)?(?:غرفه|غرفته|غرفتها)\s*(?:رقم\s*)?:?\s*(\d{1,3})(?=\s|$)/) || g(/(?:^|\s)و?(?:ال)?عياده\s+(?:رقم\s*)?(\d{1,3})(?=\s|$)/),
-    ext: g(/(?:^|\s)و?(?:ال)?(?:تحويله|تحويلته|تحويلتها)\s*(?:رقم\s*)?:?\s*(\d{3,5})(?=\s|$)/),
+    ext: g(/(?:^|\s)و?(?:ال)?(?:تحويله|تحويلته|تحويلتها|تلفون|تلفونه|تلفونها|تليفون|تليفونه|تليفونها)\s*(?:رقم\s*)?:?\s*(\d{3,5})(?=\s|$)/),
     fee: g(/(?:^|\s)و?(?:ال)?(?:كشفيه|كشفيته|كشفيتها|كشف|سعر الكشف|الكشف)\s*(?:ب|بـ)?\s*:?\s*(\d{2,4})(?=\s|$)/),
   };
 }
@@ -125,4 +126,5 @@ export function specOfName(text, name) { const k = N(cleanName(name).name); if (
 const DAYN = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 export const dayAr = iso => `${DAYN[wdOf(iso)]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 /** الناقص من بيانات الطبيب → «الغرفة، التحويلة» */
-export const missing = d => [!d.room && "الغرفة", !d.ext && "التحويلة", !d.fee && "الكشفية"].filter(Boolean).join("، ");
+// (3.9.4) التلفون ثابت مع العيادة: ما ينطلب مع الطبيب. لو عيادته ما لها تلفون مسجّل → «تلفون عيادة 26»
+export const missing = (d, board = null) => [!d.room && "الغرفة", d.room && !d.ext && !telOf(board, d.room) && `تلفون عيادة ${normRoom(d.room) || d.room}`, !d.fee && "الكشفية"].filter(Boolean).join("، ");
