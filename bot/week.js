@@ -97,8 +97,8 @@ export function startOf(text, today, wdToday) {
     const dx = dt ? D.dm(dt[1], dt[2]) : null, wx = whenOf(f[1], D), same = dx && wx && new Date(dx + "T12:00:00Z").getUTCDay() === new Date(wx + "T12:00:00Z").getUTCDay();
     const x = same ? dx : wx; if (x) return x; }
   // (3.9.5) «لين 15/1» نهاية مو بداية — ما ينقرا تاريخها بداية
-  const d = /ت(\d{1,2})ت(\d{1,2})ت/.exec(n.replace(/(^|\s)(?:لين|الين|الي|حتي|لغايه|لحد)\s+(?:تاريخ\s+|يوم\s+)?ت\d{1,2}ت\d{1,2}ت/g, " ")); if (d) { const x = D.dm(d[1], d[2]); if (x) return x; }
-  if (/(^|\s)(و)?(من\s+)?(ال)?اسبوع\s+(الجاي|القادم|الياي|اللي بعده)/.test(n)) return D.sat();
+  const d = /ت(\d{1,2})ت(\d{1,2})ت/.exec(n.replace(/(^|\s)(?:لين|الين|الي|حتي|لغايه|لحد)\s+(?:تاريخ\s+|يوم\s+)?(?:(?:ال)?(?:سبت|احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه)\s+(?:الموافق\s+)?)?ت\d{1,2}ت\d{1,2}ت/g, " "));   // + «لين الخميس 7/1» if (d) { const x = D.dm(d[1], d[2]); if (x) return x; }
+  if (/(^|\s)(و)?(من\s+)?(ال)?اسبوع\s+(الجاي|القادم|الياي|اللي بعده)/.test(n.replace(/(^|\s)(نهايه|اخر)\s+(ال)?اسبوع\s+(الجاي|القادم|الياي|الجايه|القادمه)/g, " "))) return D.sat();   // «لين نهاية الأسبوع الجاي» نهاية مو بداية
   if (/(^|\s)(بكره|بكرا|غدا|باكر)(\s|$)/.test(n)) return D.plus(1);
   return null;
 }
@@ -159,7 +159,9 @@ export function planOf(text, today, wd, hour = 12, { any = false } = {}) {
       const ia = ORD.indexOf(a), ib = ORD.indexOf(b); if (ia >= 0 && ib >= ia) ds = [...new Set([...ds, ...ORD.slice(ia, ib + 1)])];
     }
     if (!ds.length) continue;
-    if (OFF.test(p)) { off.push(...ds); wi.row = true; continue; }
+    // «الجمعة إجازة» = يوم راحة في الجدول. «إجازة من السبت 2/1 لين الخميس 7/1» = فترة إجازة بتواريخ، مو سطر من الجدول (كانت أيامها تنحسب راحة، ونهايتها نهاية للجدول)
+    if (OFF.test(p) && !/ت\d{1,2}ت\d{1,2}ت/.test(p)) { off.push(...ds); wi.row = true; continue; }
+    if (OFF.test(p)) continue;
     if (!r.length) continue;
     rows.push({ days: ds, shifts: r.slice(0, 2) }); wi.row = true;
   }
@@ -181,7 +183,11 @@ export function planOf(text, today, wd, hour = 12, { any = false } = {}) {
     //   «إجازة من 3/1 لين 10/1 وبعدها دوامها…»: «من 3/1» بداية الإجازة مو بداية الجدول → 11/1 (إلا لو بعد «وبعدها» بداية مكتوبة)
     { const m = THEN1.exec(pre0); if (m) {
       const e = endDateIn(unhide(pre0.slice(0, m.index)), today, wd), aft = startOf(unhide(pre0.slice(m.index + m[0].length)), today, wd);
-      if (aft) start = aft; else if (e && (!start || start <= e)) start = isoAdd(e, 1);
+      if (aft && (!e || aft > e)) start = aft;
+      else if (e && (aft || !start || start <= e)) {                              // «إجازة لين 10/1 وبعدها من السبت دوامها» → أول سبت بعد 10/1 (مو سبت داخل الإجازة)
+        start = isoAdd(e, 1);
+        if (aft) { const w = new Date(aft + "T12:00:00Z").getUTCDay(); for (let i = 0; i < 7 && new Date(start + "T12:00:00Z").getUTCDay() !== w; i++) start = isoAdd(start, 1); }
+      }
     } }
     if (tmp && (!start || start <= tmp.until)) { start = isoAdd(tmp.until, 1); if (new Date(start + "T12:00:00Z").getUTCDay() === 5) start = isoAdd(start, 1); }   // الثابت يبدأ بعد المؤقت (المؤقت يخلص الخميس → السبت، مو الجمعة)
     week = { groups: G, start: start || "" };
@@ -218,7 +224,8 @@ export const durTextOf = (text, today, wd) => planOf(text, today, wd, 12, { any:
 export const permTextOf = (text, today, wd) => { const p = planOf(text, today, wd, 12, { any: true }); return p?.tmp && p.week ? p.dur : String(text || ""); };
 /** نهاية بتاريخ مكتوب: «لين 15/1» / «إلى يوم 15/1» → ISO (تاريخ بس — «لين الخميس» ممكن تكون من أيام الجدول نفسه) */
 export function endDateIn(text, today, wd) {
-  const m = /(?:^|\s)(?:لين|الين|الي|حتي|لغايه|لحد)\s+(?:تاريخ\s+|يوم\s+)?(\d{1,2})\s*\/\s*(\d{1,2})(?!\s*\d)/.exec(norm(text)); if (!m) return null;
+  // + «لين الخميس 7/1» (اليوم قبل التاريخ)
+  const m = /(?:^|\s)(?:لين|الين|الي|حتي|لغايه|لحد)\s+(?:تاريخ\s+|يوم\s+)?(?:(?:ال)?(?:سبت|احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه)\s+(?:الموافق\s+)?)?(\d{1,2})\s*\/\s*(\d{1,2})(?!\s*\d)/.exec(norm(text)); if (!m) return null;
   const x = mkDate(today, wd).dm(m[1], m[2]); return x && x >= today ? x : null;
 }
 /** سجل الجدول ← مجموعاته (عكس weekSch) */

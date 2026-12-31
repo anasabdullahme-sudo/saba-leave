@@ -495,7 +495,7 @@ const evH = (days = [6, 3]) => ({ name: "هند", kind: "schedule_change", days,
   await reset(); at = await send(`سابا ${++k}\nد هند الجهني اجازه الاحد\nد ياسر الرشيدي اجازه بكره` + R2, [vY, { name: "هند", kind: "vacation", start_date: SUN, end_date: SUN }]); p = polls(at);
   ok(p.some(x => WHO.test(x.name)) && !P().length && vac("y1").length === 1 && vac("h1").length === 1 && D("y1").shifts[0].s === 840, "«د. فلان إجازة بكرة ⏎ جدول» (سطره عن إجازة) → «حق مين؟» والإجازات تنحفظ", toAdmin(at).join("\n"));
   await reset(); at = await send(`سابا ${++k}\nالدوام الجديد` + R2 + "\nد هند الجهني\nد ياسر الرشيدي اجازه بكره", [vY]); p = polls(at).find(x => WHO.test(x.name));
-  eq([!!p, pend().find(i => i.code === p?.code)?.week?.start], [true, ""], "الجدول فوق والأطباء تحته → «حق مين؟»، و«بكرة» حق إجازة ياسر مو بداية الجدول", toAdmin(at).join("\n"));
+  eq([!!p, vac("y1").length, P().length], [false, 1, 0], "جدول عام فوق والأطباء تحته → ما ينسأل عنه (مثل الحي)، وإجازة ياسر تنحفظ", toAdmin(at).join("\n"));
   await reset(); at = await send("مرضى د هند الجهني ود ياسر الرشيدي يتحولون للطوارئ اليوم\nدوام الطوارئ:" + R2, []); eq(toAdmin(at).length, 0, "الذكاء ما طلّع شي → سكوت مثل الحي (الشبكة ما تسأل)");
   // فترة مؤقتة بدون جدول ما تمر على قاعدة صاحب الجدول
   await clock(SUN); at = await send("د هند الجهني هالاسبوع من بكره لين الخميس من ١ الى ٨\nد ياسر الرشيدي اجازه بكره", [{ name: "ياسر", kind: "vacation", start_date: "2027-01-04", end_date: "2027-01-04" }]);
@@ -547,6 +547,70 @@ const evH = (days = [6, 3]) => ({ name: "هند", kind: "schedule_change", days,
   ok(/لمدة كم/.test(r) && D("h1").shifts[0].s === 780 && !P().length, "الخاص: «دوامها نهاية الأسبوع من ٤ الى ١١» → «نهاية الأسبوع» مو مدة، ينسأل «لمدة كم؟»", r);
   // سؤال الخاص «#W»: مدد جديدة
   await reset(); await dm("د. هند دوامها من السبت القادم :" + R2, []); r = await dm("3 اسابيع", null, { wait: 900 }); eq(planW("h1").map(x => [x[0], x[4]]), [[SAT, "2027-01-22"]], "الخاص: «3 اسابيع» → مؤقت ثلاث أسابيع", r);
+}
+
+/* ---------- ١٠) الفحص الرابع: قراءة المدة ما تتوسع لكل رسالة خاصة، والجواب المكتوب يوصل لسؤاله ---------- */
+{ const sc = (name, days, f, t, x = {}) => ({ name, kind: "schedule_change", days, from_time: f, to_time: t, ...x }), R2 = "\nالسبت والاحد ٤-١١\nوالاثنين والثلاثاء ٩-٦", RY = "\nالسبت والاحد ٥-١٠\nوالاثنين والثلاثاء ١٠-٦", ASK = /جدول الأسبوع ثابت ولا لتاريخ معين/, WHO = /حق مين/, hd = sc("هند", [6, 0], "16:00", "23:00");
+  const vY = { name: "ياسر", kind: "vacation", start_date: "2027-01-01", end_date: "2027-01-01" }, S = [{ type: "schedule", doctor_id: "h1", mode: "all_days", shifts: [{ start_time: "16:00", end_time: "23:00" }] }];
+  const vac = id => (B().vacations || []).filter(v => v.doctorId === id).map(v => [v.start, v.end || ""]), open = c => pend().some(i => i.code === c);
+  let at, r, p, k = 400;
+  // «لمدة كم؟» في الخاص: رسالة ثانية فيها «شهرين / 3 أسابيع / نهاية الشهر» مو مدة → ما تنحفظ (مثل الحي). الجواب الصافي ينقبل
+  for (const a of ["رمضان باقي عليه شهرين", "ذكرني بعد 3 اسابيع اجدد العقد", "عقد العياده باقي له 6 اشهر", "كم باقي لنهاية الشهر"]) {
+    await reset(); await dm("د. هند الجهني دوامها من ٤ الى ١١", S); r = await dm(a, null, { wait: 900 });
+    eq([D("h1").shifts[0].s, !!D("h1").tmp, P().length], [780, false, 0], `سؤال «لمدة كم؟» مفتوح و«${a}» → مو مدة، ما ينحفظ شي`, r);
+  }
+  await reset(); await dm("د. هند الجهني دوامها من ٤ الى ١١", S); r = await dm("شهرين", null, { wait: 900 }); eq(D("h1").tmp?.until, "2027-02-28", "«شهرين» لحالها جواب على «لمدة كم؟» → مؤقت شهرين", r);
+  await reset(); r = await dm("د. هند الجهني دوامها الثابت من ٤ الى ١١ وبعد شهرين نراجعه", S); eq([D("h1").shifts[0].s, !!D("h1").tmp], [960, false], "«دوامها الثابت … وبعد شهرين نراجعه» → ثابت (مو مؤقت شهرين)", r);
+  await reset(); r = await dm("د. هند الجهني دوامها من ٤ الى ١١ لين نهاية الشهر الجاي", S); ok(/لمدة كم/.test(r) && !D("h1").tmp, "«لين نهاية الشهر الجاي» في رسالة الخاص → ما تنقرا آخر هالشهر (ينسأل)", r);
+  // الجواب المكتوب على سؤال الجدول
+  const ask1 = async () => { await reset(); const a = await send(`سابا ${++k}\nد هند الجهني دوامها الجديد من السبت القادم` + R2, [hd]); return polls(a).find(x => ASK.test(x.name)); };
+  for (const [a, u] of [["لين 15-1", J15], ["15-1", J15], ["خله ثابت لين 15/1", J15], ["الجدول هذا ثابت لين 15/1", J15], ["ثابت من بكره", ""], ["شهر من بكره", "2027-01-31"]]) {
+    p = await ask1(); r = await dm(a, null, { wait: 900 }); eq([planW("h1").map(x => [x[0], x[4]]), open(p.code)], [[[SAT, u]], false], `جواب «${a}» → ${u ? "مؤقت لين " + u : "ثابت"}`, r);
+  }
+  for (const a of ["لين نهاية الشهر الجاي", "لين نهاية الاسبوع القادم"]) { p = await ask1(); r = await dm(a, null, { wait: 900 }); eq([P().length, open(p.code)], [0, true], `«${a}» → ما تنحسب آخر هالشهر/الأسبوع (تروح للذكاء)`, r); }
+  // السؤال وبعده تقرير حفظ (الرسالة فيها حفظ ثاني) → الجواب المكتوب لسى للسؤال
+  const ask2 = async () => { await reset(); const a = await send(`سابا ${++k}\nد ياسر الرشيدي اجازه بكره\nد هند الجهني دوامها الجديد` + R2, [vY]); return polls(a).find(x => ASK.test(x.name)); };
+  p = await ask2(); ok(!!p && vac("y1").length === 1, "رسالة فيها إجازة تنحفظ + جدول ينسأل عنه"); r = await dm("ثابت", null, { wait: 900 }); eq([D("h1").shifts[0].s, open(p.code)], [960, false], "«ثابت» بعد السؤال والتقرير → للجدول (كانت تضيع)", r);
+  p = await ask2(); r = await dm("لين 15/1", null, { wait: 900 }); eq([D("h1").tmp?.until, open(p.code)], [J15, false], "«لين 15/1» بعد السؤال والتقرير → مؤقت لين 15/1", r);
+  p = await ask2(); await dm("د بدر العمري اليوم متاخر", [{ type: "status", doctor_id: "g1", kind: "late" }]); r = await dm("ثابت", null, { wait: 900 }); eq([D("h1").shifts[0].s, open(p.code)], [780, true], "كتب رسالة ثانية بعد السؤال ثم «ثابت» → ما تنربط بالسؤال القديم", r);
+  await reset(); at = await send(`سابا ${++k}\nد ياسر الرشيدي اجازه بكره\nد هند الجهني بدل د ريم الشمري` + R2, [vY]); p = polls(at).find(x => WHO.test(x.name));
+  ok(!!p && vac("y1").length === 1, "«حق مين؟» من الشبكة + إجازة انحفظت", toAdmin(at).join("\n")); r = await dm("هند ثابت", null, { wait: 900 }); eq([D("h1").shifts[0].s, D("r1").shifts[0].s, open(p?.code)], [960, 570, false], "«هند ثابت» بعد «حق مين؟» والتقرير → لهند", r);
+  // سؤالين مفتوحين: الجواب بالاسم يروح لسؤال صاحبه، وجوابين ورا بعض
+  const two = async () => { await reset(); return send(`سابا ${++k}\nد هند الجهني دوامها الجديد:` + R2 + "\nد ياسر الرشيدي دوامه الجديد:" + RY, []); };
+  at = await two(); eq(polls(at).filter(x => ASK.test(x.name)).length, 2, "جدولين لطبيبين → سؤالين"); r = await dm("هند ثابت", null, { wait: 900 });
+  eq([D("h1").shifts[0].s, D("y1").shifts[0].s], [960, 840], "«هند ثابت» وسؤال ياسر هو الأخير → لهند (كان يضيع)", r); r = await dm("ياسر لين 15/1", null, { wait: 900 }); eq(D("y1").tmp?.until, J15, "ثم «ياسر لين 15/1» → لياسر", r);
+  at = await two(); await dm("ثابت", null, { wait: 900 }); r = await dm("ثابت", null, { wait: 900 }); eq([D("h1").shifts[0].s, D("y1").shifts[0].s, pend().length], [960, 1020, 0], "«ثابت» ثم «ثابت» → الأحدث ثم الباقي", r);
+  // رقم لحاله وفيه سؤالين وبعدهم تقرير → مو واضح لأي واحد
+  await reset(); at = await send(`سابا ${++k}\nد ياسر الرشيدي اجازه بكره\nابتداء من يوم السبت القادم  دكتورة ريم تباشر بنفس الدوام من ٨-٤\nودكتورة هند تعود الى دوامها` + ROWS, [vY, ev1]);
+  eq(polls(at).length, 2, "رسالة أنس الأصلية + إجازة: سؤالين وتقرير", toAdmin(at).join("\n")); r = await dm("1", null, { wait: 900 }); eq([P().filter(i => i.kind === "set_schedule").length, pend().filter(i => i.opts).length, /أسئلة مفتوحة/.test(r)], [0, 2, true], "«1» لحالها وفيه سؤالين → ما تنطبق على الأحدث، يطلب يحدد", r + "\n" + JSON.stringify(pend().map(i => [i.code, i.doctorId || "", !!i.week, (i.opts || []).map(o => o.act?.type).join(","), Date.now() - i.at])));
+  // سؤال جدول وبعده سؤال ثاني (مو جدول) لطبيب ثاني: آخر سؤال على الشاشة مو سؤال الجدول → الجواب المكتوب ما ينحفظ على الجدول الأقدم
+  for (const a of ["ثابت", "1"]) {
+    p = await ask1(); at = await send(`سابا ${++k}\nد ياسر الرشيدي دوامه من ٥ الى ١٠`, [sc("ياسر", null, "17:00", "22:00")]); ok(polls(at).length === 1 && !polls(at).some(x => ASK.test(x.name)), "سؤال ثاني عن طبيب ثاني بعد سؤال الجدول", toAdmin(at).join("\n"));
+    r = await dm(a, null, { wait: 900 }); eq([planW("h1").length, D("h1").shifts[0].s, open(p.code)], [0, 780, true], `سؤال الجدول ثم سؤال ثاني ثم «${a}» → ما تنحفظ على الجدول الأقدم`, r);
+  }
+  // القروب
+  { const SH = (await import("../prep.js")).scanHours, at0 = Date.parse("2026-12-31T17:46:00+03:00"), dd = x => SH(x, at0).map(q => q.id + ":" + q.date.slice(8)).sort().join(" ");
+    eq(dd("دوام السبت ٩-٥\nدوام الاحد ١٠-٦\nد هند الجهني ٤-١١\nد ياسر الرشيدي ٥-١٠"), "h1:02 h1:03 y1:02 y1:03", "سطور يوم+وقت في رأس الرسالة قبل الأطباء → أيام للكل مثل الحي (كانت الرسالة تضيع)"); }
+  await reset(); at = await send(`سابا ${++k}\nدوام العياده في رمضان:` + R2 + "\nد هند الجهني اجازه بكره\nد ياسر الرشيدي اجازه السبت", [{ name: "هند", kind: "vacation", start_date: "2027-01-01", end_date: "2027-01-01" }, { name: "ياسر", kind: "vacation", start_date: SAT, end_date: SAT }]);
+  eq([polls(at).length, vac("h1").length, vac("y1").length], [0, 1, 1], "جدول عام للعيادة + إجازات → الإجازات تنحفظ بدون «حق مين؟»", toAdmin(at).join("\n"));
+  await reset(); at = await send(`سابا ${++k}\nد هند الجهني دوامها الثابت:` + R2 + "\nود ياسر الرشيدي بديلها", [hd, sc("ياسر", null, "16:00", "23:00")]);
+  ok(polls(at).some(x => /ياسر/.test(x.name)) && D("h1").shifts[0].s === 960, "«ود. فلان بديلها» → ينسأل عن دوامه (ما ينشال بسكوت)", toAdmin(at).join("\n"));
+  for (const ln of ["تعديل من د هند الجهني على دوامها:", "د هند الجهني خلصت اجازتها", "المطلوب من الدكتوره هند الجهني:", "د هند الجهني مسافره ورجعتها السبت:"]) {
+    await reset(); at = await send(`سابا ${++k}\nد ياسر الرشيدي اجازه بكره\n${ln}` + R2, [vY]); p = polls(at);
+    ok(p.some(x => ASK.test(x.name) && /هند/.test(x.name)) && !p.some(x => WHO.test(x.name)), `«${ln}» + جدول → لهند مباشرة (بدون «حق مين؟»)`, toAdmin(at).join("\n"));
+  }
+  await reset(); at = await send(`سابا ${++k}\nد ياسر الرشيدي اجازه بكره\nبطلب من د هند الجهني:` + R2, [vY]); ok(polls(at).some(x => WHO.test(x.name)) && !polls(at).some(x => ASK.test(x.name)), "«بطلب من د. فلانة:» + جدول → «حق مين؟»", toAdmin(at).join("\n"));
+  await reset(); at = await send(`سابا ${++k}\nياسر الرشيدي اجازه بكره\nهند الجهني بدل ريم الشمري` + R2, [vY]); p = polls(at).find(x => WHO.test(x.name));
+  ok(p && p.values.some(v => /هند/.test(v)) && p.values.some(v => /ريم/.test(v)) && vac("y1").length === 1 && !polls(at).some(x => ASK.test(x.name)), "أسماء بدون «د.» واسمين في سطر الجدول → «حق مين؟» بينهم (كان ينعرض لأول اسم وتنشال إجازته)", toAdmin(at).join("\n"));
+  await reset(); at = await send(`سابا ${++k}\nد هند الجهني اجازه بكره\nد ياسر الرشيدي اجازه السبت\nالدوام الجديد:` + R2, [{ name: "هند", kind: "vacation", start_date: "2027-01-01", end_date: "2027-01-01" }, { name: "ياسر", kind: "vacation", start_date: SAT, end_date: SAT }]);
+  ok(polls(at).some(x => WHO.test(x.name)) && !polls(at).some(x => ASK.test(x.name)) && vac("y1").length === 1 && vac("h1").length === 1, "«د. فلان إجازة السبت ⏎ الدوام الجديد: ⏎ جدول» → «حق مين؟» وإجازته تبقى", toAdmin(at).join("\n"));
+  // البدايات والنهايات
+  const pl = x => W.planOf(x, THU, 4, 17, { any: true });
+  eq([pl("د هند اجازه من السبت 2/1 لين الخميس 7/1 وبعدها دوامها الثابت:" + R2)?.week?.start, pl("د هند اجازه من السبت 2/1 لين الخميس 7/1 وبعدها دوامها الثابت:" + R2)?.off], ["2027-01-08", []], "«إجازة من السبت 2/1 لين الخميس 7/1 وبعدها» → الجدول من 8/1، وأيام الإجازة مو راحة في الجدول");
+  eq(pl("د هند اجازه لين 10/1 وبعدها من السبت دوامها الثابت:" + R2)?.week?.start, "2027-01-16", "«إجازة لين 10/1 وبعدها من السبت» → أول سبت بعد الإجازة");
+  eq([pl("د هند دوامها لين الخميس 7/1:" + R2)?.week?.start, W.endDateIn("دوامها لين الخميس 7/1", THU, 4)], ["", "2027-01-07"], "«لين الخميس 7/1» نهاية مو بداية");
+  eq(pl("د هند دوامها لين نهاية الاسبوع الجاي:" + R2)?.week?.start, "", "«لين نهاية الأسبوع الجاي» مو بداية");
+  eq(pl("د هند دوامها الثابت:" + R2 + "\nالاربعاء اجازه")?.off, [3], "«الأربعاء إجازة» في الجدول يبقى يوم راحة");
 }
 
 console.log(`\n3.9.5: ${n - fails}/${n} ${fails ? "❌" : "✅"}`);

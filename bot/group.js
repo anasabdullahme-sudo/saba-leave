@@ -934,7 +934,7 @@ async function apply(evs, ctx) {
   });
   // (3.9.5) رسالة فيها أكثر من طبيب وجدول أسبوع ما انربط بولا واحد، وأحداثها عن شي ثاني (إجازة طبيب…) → الجدول ما يضيع بسكات: «حق مين؟»
   if (loose && !tblCands.size && namedIn(ctx.text, docs()).length >= 2) {
-    const cs = tableCands(ctx.text);
+    const cs = nameSegments(ctx.text).filter(sg => tableIn(sg.text, t.iso, t.wd)).flatMap(sg => sg.names);   // طبيب مذكور في مقطع الجدول نفسه. جدول عام فوق والأطباء تحته («دوام العيادة في رمضان: …») → سكوت مثل الحي
     if (cs.length) { for (const d of cs) tblCands.set(d.id, d); applied.push("asked"); (ctx.rep ||= []).push("🤔 في الرسالة جدول أسبوع وما عرفت حق مين — سألت أنس قبل ما أحفظ"); }
   }
   if (ctx.__tel?.size) { const L = [...ctx.__tel.values()]; ctx.__tel = null; for (const x of L) await dmAdmin(`☎️ رسالة ${ctx.by || "القروب"} عن د. ${x.name}: ${telClash(x)}`); }   // (3.9.4)
@@ -1418,7 +1418,7 @@ function weekFix(evs, text, quoted) {
   //   السطر فيه اسمين → اللي الذكاء رجّع له تغيير دوام لو واحد منهم بس؛ غير كذا ما نربطه (apply يسأل أنس «الجدول حق مين؟»)
   const byNames = src => { for (const sg of nameSegments(src)) {
     if (!tableIn(sg.text, t.iso, t.wd)) continue;
-    const d = segOwner(sg, wkIds); if (!d) continue;
+    const d = segOwner(sg, wkIds); if (!d) { refused = true; continue; }       // اسمين في مقطع الجدول وما انعرف صاحبه → ما نرجع لأول اسم في الرسالة («حق مين؟»)
     const P = planOf(sg.text, t.iso, t.wd, H, { any: true }); if (!P?.week) continue;
     if (!P.week.start) P.week.start = headStart(top, t);
     tie(sg.text, d, P);
@@ -1440,11 +1440,14 @@ function weekFix(evs, text, quoted) {
 }
 // كلام الطبيب الثاني يرجع لدوام صاحب الجدول: «نفس الدوام» / «مثلها» / «يغطي عنها» / «بدلها». («وبديله د. فلان» / «انتقل مكان عيادته» مو منها — كلام عن نفسه)
 const REFW = /(^|\s)[وفب]?(نفس|مثل|مثله|مثلها|مثلهم|زي|زيه|زيها|يغطي|تغطي|يغطيها|تغطيها|يغطيه|تغطيه|بدلها|بدله|بدالها|بداله|مكانها|مكانه|عنه|عنها)(\s|$)/;
+// «ود. فلان بديلها» (سطره اسمه لحاله وبدون إجازة) = بديل صاحبة الجدول. «د. فلان إجازة وبديله د. فلان» = بديله هو
+const BADIL = /(^|\s)[وف]?(بديل|بديله|بديلها|بدل|بدال)(\s|$)/;
 // قبل اسمه مباشرة → مذكور في الكلام، مو صاحب الجدول («بالتنسيق مع د. فلانة» / «بطلب من د. فلان»)
-const MENTW = /^(مع|بدل|بدال|عن|مكان|بديل|بديله|بديلها|حسب|بامر|بتوجيه|بتوجيهات|بموافقه|بعلم|باشراف|بطلب|من|عند|يغطي|تغطي|يغطيها|تغطيها)$/;
+const MENTW = /^(مع|بدل|بدال|عن|مكان|بديل|بديله|بديلها|حسب|بامر|بتوجيه|بتوجيهات|بموافقه|بعلم|باشراف|بطلب|عند|يغطي|تغطي|يغطيها|تغطيها)$/;
+const MENT2 = /^(بطلب|بتوجيه|بتوجيهات|بامر|بموافقه|باذن|بتكليف|بتنسيق)$/;   // «بطلب من د. فلان» ذكر · «تعديل من د. فلانة على دوامها» / «المطلوب من الدكتورة فلانة» صاحبته
 // سطره عن حالة ثانية (إجازة / غياب / تأخير…) وما فيه كلام عن دوام ولا «وبعدها / ومن السبت»
 const OTHERW = /(^|\s)[وفب]?(ال)?(اجازه|اجازته|اجازتها|مجاز|مجازه|غايب|غايبه|غياب|معتذر|معتذره|اعتذر|اعتذرت|يعتذر|تعتذر|مريض|مريضه|مرضيه|متاخر|متاخره|مستاذن|مستاذنه|استاذن|استاذنت|مسافر|مسافره|انتداب)(\s|$)/;
-const NEWCL = /(^|\s)[وف]?(بعدها|بعدين|ثم|بعد\s+(ال)?اجاز\S*|بعد\s+ال(عيد|رجوع|عوده))(\s|$)|(^|\s)[وف](من|ابتداء|ابتدا|اعتبارا|بدايه)\s/;
+const NEWCL = /(^|\s)[وف]?(بعدها|بعدين|ثم|بعد\s+(ال)?اجاز\S*|بعد\s+ال(عيد|رجوع|عوده)|بعد\s+(رجوع|رجعت|عود)\S*|خلصت|خلص|انتهت|انتهي|رجعتها|رجعته|رجوعها|رجوعه|عودتها|عودته|راجع|راجعه)(\s|$)|(^|\s)[وف](من|ابتداء|ابتدا|اعتبارا|بدايه)\s/;
 const SCHEDW = /(^|\s)[وفبل]?(ال)?(دوام\S*|جدول\S*|شفت\S*|يداوم|تداوم|يعود|تعود|يرجع|ترجع|رجعت|رجع|يباشر|تباشر|باشرت|باشر|ساعات\S*)(\s|$)/;
 /* صاحب الجدول بالمكان (آخر طبيب انذكر قبله) نثق فيه — إلا:
    · قبل اسمه مباشرة كلمة ذكر («دوام د. فلانة الجديد ⏎ بالتنسيق مع د. فلانة: ⏎ السبت…») → مو صاحبه
@@ -1457,8 +1460,10 @@ function ownsTable(text, sg, d, evIds) {
   const toks = norm(full).replace(/[:؛;،,.!؟?()«»"\-–\/]/g, " ").split(/\s+/).filter(Boolean), nm = norm(shortName(d.name)).split(/\s+/).filter(x => x.length >= 2);
   let k = toks.findIndex(w => nm.includes(w) || nm.includes(w.replace(/^[وفلب]/, "")));
   while (k > 0 && /^[وفبل]{0,2}(ال)?(دكتور|دكتوره|د)$/.test(toks[k - 1])) k--;
-  if (k > 0 && MENTW.test(toks[k - 1])) return false;
-  const pre = norm([full, ...String(sg).split("\n").slice(1).filter(l => l.trim() && !isWeekRow(l))].join("\n"));
+  if (k > 0 && (MENTW.test(toks[k - 1]) || (toks[k - 1] === "من" && k > 1 && MENT2.test(toks[k - 2])))) return false;
+  // سطور تكملة كلامه بس: تبدأ بـ«و/ف» أو فيها «دوامها/جدوله». عنوان عام تحته («الدوام الجديد:») مو كلامه — «د. فلان إجازة السبت ⏎ الدوام الجديد: ⏎ جدول» مو أكيد له
+  const cont = String(sg).split("\n").slice(1).filter(l => l.trim() && !isWeekRow(l)).filter(l => { const n = norm(l).trim(); return /^[وف]/.test(n) || /(^|\s)[وفبل]?(دوام|جدول|شفت)(ه|ها|هم)(?![\u0621-\u064A])/.test(n); });
+  const pre = norm([full, ...cont].join("\n"));
   if (SCHEDW.test(pre) || NEWCL.test(pre)) return true;
   return !OTHERW.test(pre);
 }
@@ -1469,7 +1474,7 @@ function tableStray(text, id, shifts, owners) {
   if (!shifts.every(inTbl)) return false;
   const mine = nameSegments(text).filter(sg => sg.names.some(n => n.id === id) && !sg.names.some(n => own.has(n.id)));
   if (!mine.length) return false;
-  if (mine.some(sg => REFW.test(norm(sg.text)))) return false;                        // «يغطي عنها السبت» / «نفس دوام السبت» / «نفس الدوام» → وقته من جدولها صح، ما ينشال
+  if (mine.some(sg => { const n = norm(sg.text); return REFW.test(n) || (sg.names.length === 1 && BADIL.test(n) && !OTHERW.test(n)); })) return false;                        // «يغطي عنها السبت» / «نفس دوام السبت» / «نفس الدوام» → وقته من جدولها صح، ما ينشال
   return !mine.some(sg => shifts.every(x => timeInText(hhmm(x.s), sg.text) && timeInText(hhmm(x.e), sg.text)));
 }
 /* (3.9.5) للخاص: رسالة فيها أكثر من طبيب وجدول أسبوع → الجدول لصاحبه بالمكان (آخر طبيب انذكر قبله). ids = اللي الذكاء رجّع لهم تغيير دوام (يفك سطر فيه اسمين) */
