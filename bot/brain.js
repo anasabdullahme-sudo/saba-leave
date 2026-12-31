@@ -5,7 +5,7 @@
 // القروب ما يتغيّر: ✅ بس.
 
 import { startIn, depFor, cleanName, specOfName, extrasIn, missing, dayAr, announce } from "./newdoc.js";   // (3.8.4) الطبيب الجديد
-import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap, endDateIn, permSaid, notPerm } from "./week.js";
+import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap, endDateIn, permSaid, notPerm, durTextOf } from "./week.js";
 import { ai, aiReady } from "./ai.js";
 import { block as changeLog } from "./changelog.js";
 import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName, deniesVacation, realBranch, coverWord, standingCover, coverPairs, coverSaid, coverRest, saidYesRemove, saidKeep, lastDayIn, afterLastDay, lastDayPlan, untilDayIn, bawadiHours, bawadiFit, endWritten } from "./rules.js";
@@ -606,12 +606,10 @@ export async function handle(m, text, { forwarded = false } = {}) {
       if (a.type !== "schedule" || a.mode === "only_days" || ISO(a.end_date) || a.until_return_of || check(a)) return a;
       // (3.9.5) جدول أسبوع: «لين 15/1» مكتوبة → مؤقت لين ذاك اليوم · «ثابت/دائم» مكتوبة → ثابت · ولا وحدة → نسأله «ثابت ولا لتاريخ معين؟» (كان ينحفظ ثابت بدون سؤال)
       if (a.mode === "week") {
-        if (a.__perm) return a;
         const own = vacSeg(a, text); let du = weekDur(own, a.start_date);
         if (!du) { const r = weekDur(String(text).split(/\n+/).filter(l => mentioned(l, A.docs()).some(x => x.id === a.doctor_id)).join("\n"), a.start_date); if (r?.back && r.back !== a.doctor_id) du = r; }   // «د. فلانة لين يرجع د. فلان دوامها: …»
         if (du?.until) return { ...a, end_date: du.until };
         if (du?.back && du.back !== a.doctor_id) return { ...a, until_return_of: du.back };
-        if (a.__perm) return a;                                                   // «هالأسبوع ١-٨ ومن الأسبوع الجاي دوامها: …» — الثابت بعد الفترة المؤقتة
         // «ثابت» من كلامه عن الجدول نفسه بس: مو من رسالة سابقة («ثابت» جواب سؤال قبله) ولا من نص البوت المقتبس («ثابت ولا لتاريخ معين؟») ولا سطر طبيب ثاني
         if ((permSaid(own) || PERMW.test(nn(own))) && !notPerm(own)) return a;
         held.push(a); return null;
@@ -732,10 +730,11 @@ function weekActs(actions, text) {
   const K = a => a.type === "schedule" || (a.type === "status" && ["starts_at", "present", "leaves_at", "absent_today"].includes(a.kind));
   const ids = [...new Set(actions.filter(K).map(a => a.doctor_id).filter(Boolean))];
   const HH = m => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const own = d => actions.filter(a => !a.doctor_id || a.doctor_id === d.id).map(a => a.start_date);   // بداية الجدول من أفعال صاحبه (مو من «السبت 2/1» حق طبيب ثاني)
   const mk = (d, P) => {
     const add = [];
     if (P.tmp) add.push({ type: "schedule", doctor_id: d.id, mode: "all_days", shifts: P.tmp.shifts.map(x => ({ start_time: HH(x.s), end_time: HH(x.e) })), start_date: P.tmp.from, end_date: P.tmp.until });
-    if (P.week) add.push({ type: "schedule", doctor_id: d.id, mode: "week", groups: P.week.groups, ...(P.tmp ? { __perm: true } : {}), ...(P.week.start ? { start_date: P.week.start } : !P.tmp && actions.map(a => a.start_date).find(x => ISO(x)) ? { start_date: actions.map(a => a.start_date).find(x => ISO(x)) } : {}) });
+    if (P.week) add.push({ type: "schedule", doctor_id: d.id, mode: "week", groups: P.week.groups, ...(P.week.start ? { start_date: P.week.start } : !P.tmp && own(d).find(x => ISO(x)) ? { start_date: own(d).find(x => ISO(x)) } : {}) });
     return add;
   };
   // (3.9.5) أكثر من طبيب في الرسالة («… ودكتورة فلانة تعود الى دوامها ⏎ السبت والأحد ٤-١١ ⏎ …»): الجدول لصاحبه بالمكان — مو للي الذكاء اختاره ولا لأول اسم
@@ -757,7 +756,7 @@ const lastModel = () => [...chat].reverse().find(x => x.role === "model")?.text 
 
 /* ---------- (2.19.0) «لمدة كم؟» ---------- */
 const nn = s => lat(String(s || "")).replace(/[ً-ْ]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").toLowerCase();
-const PERMW = /ثابت|دائم|دايم|كل يوم|كل الايام|كل ايام|على طول|من الحين وطالع|من اليوم وطالع|بشكل دائم|المعتاد|نهائي|للايام القادمه|الايام الجايه|الايام القادمه/;
+const PERMW = /ثابت|دائم|دايم|كل يوم|كل الايام|كل ايام|على طول|علي طول|علطول|من الحين وطالع|من اليوم وطالع|بشكل دائم|المعتاد|نهائي|للايام القادمه|الايام الجايه|الايام القادمه/;
 const WDW = [["احد", 0], ["اثنين", 1], ["ثلاثا", 2], ["اربعا", 3], ["خميس", 4], ["جمع", 5], ["سبت", 6]];
 const wdW = w => (WDW.find(([k]) => String(w || "").includes(k)) || [])[1];
 const nextOn = (wd, from) => A.isoPlus(from, (wd - new Date(from + "T12:00:00Z").getUTCDay() + 7) % 7);
@@ -786,17 +785,31 @@ function durOf(text, start) {
 const onLeave = (id, base) => { const x = docOf(id); return !!x && (A.getBoard()?.vacations || []).some(v => (v.doctorId === id || (x.code && String(v.code) === String(x.code))) && (!v.end || v.end >= base)); };
 /** (3.9.5) مدة مكتوبة مع جدول أسبوع، من كلام الطبيب نفسه: «لين 15/1» · «لين يرجع د. فلان» · «لمدة أسبوعين / 10 أيام / شهر» · «هالأسبوع» → { until } | { back } | null */
 export function weekDur(text, start) {
-  const t = A.nowR(), base = ISO(start) && start > t.iso ? start : t.iso, s = nn(text);
+  const t = A.nowR(), base = ISO(start) && start > t.iso ? start : t.iso;
+  // المدة تنقرا من جزء الجدول بس: بدون الفترة المؤقتة اللي قبله، ولا مدة الإجازة اللي قبل «وبعدها / ومن السبت»
+  //   («إجازة لين 15/1 وبعدها دوامها: …» ← نهاية الإجازة مو نهاية الجدول · «رجعت من الإجازة ودوامها لين 15/1: …» ← نهاية الجدول)
+  const txt = durTextOf(text, t.iso, t.wd), s = nn(txt);
   let m = /(?:^|\s)(?:لين|الين|الى|الي|حتى|حتي|لغايه|لحد)\s+(?:ما\s+|ان\s+)?((?:يرجع|ترجع|رجوع|عوده)\s+\S.*)$/m.exec(s);
   if (m) { const r = durOf("لين " + m[1], base); if (r?.back) return onLeave(r.back, base) ? { back: r.back } : null; }   // مو مسجّل عليه إجازة → ما نربط الدوام برجوعه (كان يرجع لحاله بعد دقيقة) → ينسأل
-  // «فلانة إجازة لين 15/1 وبعدها دوامها: …» / «هالأسبوع إجازة ومن السبت دوامها…»: المدة حقت الإجازة مو حقت الجدول → ما نحسبها (ينسأل)
-  if (/(^|\s)[وبفل]?(ال)?(اجازه|اجازته|اجازتها|مجاز|مجازه|اجازات)(\s|$)/.test(s)) return null;
-  const e = endDateIn(text, t.iso, t.wd); if (e) return e >= base ? { until: e } : null;
+  const e = endDateIn(txt, t.iso, t.wd); if (e) return e >= base ? { until: e } : null;
   if ((m = /(?:^|\s)ل?مده\s+(\S+(?:\s+\S+)?)/.exec(s))) { const r = durOf(m[1], base); if (r?.until && !r.start && !r.back) return { until: r.until }; }
   if (/(^|\s)اسبوعين(\s|$)/.test(s)) return { until: A.isoPlus(base, 13) };
   if (/(^|\s)(هالاسبوع|هذا الاسبوع|الاسبوع هذا)(\s|$)/.test(s)) { let x = base; for (let i = 0; i < 7 && new Date(x + "T12:00:00Z").getUTCDay() !== 4; i++) x = A.isoPlus(x, 1); return x > base ? { until: x } : null; }   // لين الخميس (لو اليوم الخميس نفسه → نسأل)
   return null;
 }
+// جواب مكتوب على سؤال الجدول = اسم / مدة / «ثابت» بس. أي كلمة غيرها (إجازة، وقف، مو، جدول جديد…) = رسالة جديدة مو جواب → تمشي طريقها العادي
+const ANS_W = new Set("حق حقت حقه حقها تبع الجدول جدول دوام دوامه دوامها الدوام هو هي د دكتور دكتوره الدكتور الدكتوره لين الين الي حتي لغايه لحد ما ان يرجع ترجع رجوع عوده يجي تجي يباشر تباشر من يوم تاريخ بكره بكرا غدا اليوم نهايه اخر الشهر الاسبوع الجاي القادم هالاسبوع هذا اسبوع اسبوعين اسابيع شهر شهرين ايام يومين لمده مده ثابت ثابته دايم دايمه دائم دائمه بشكل علي طول علطول نهائي مؤقت مؤقتا موقت موقتا بس فقط ايوه نعم اي اجازته اجازتها الاجازه يناير فبراير مارس ابريل مايو يونيو يوليو اغسطس سبتمبر اكتوبر نوفمبر ديسمبر سبت احد اثنين ثلاثاء ثلاثا اربعاء اربعا خميس جمعه ثلاث ثلاثه اربع اربعه خمس خمسه ست سته سبع سبعه عشر عشره".split(" "));
+const nameToks = d => nn(A.shortName(d?.name || "")).split(/\s+/).filter(w => w.length >= 2);
+function pureAns(text, docsOk = []) {
+  if (String(text || "").split(/\n+/).filter(l => l.trim()).length > 2) return false;
+  const names = new Set([...docsOk, ...mentioned(text, A.docs())].flatMap(nameToks));
+  const toks = nn(text).replace(/\d{1,2}\s*[\/\-.]\s*\d{1,2}(\s*[\/\-.]\s*\d{2,4})?/g, " 0 ").replace(/[^\u0621-\u064A0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+  if (!toks.length || toks.length > 12) return false;
+  const ok = w => /^\d+$/.test(w) || ANS_W.has(w) || names.has(w) || (w.startsWith("ال") && ANS_W.has(w.slice(2)));
+  return toks.every(w => ok(w) || (/^(لل|ل|و|ب|ف)./.test(w) && [w.replace(/^(لل|ل|و|ب|ف)/, ""), "ال" + w.replace(/^لل/, "")].some(ok)));
+}
+// مدة من جواب مكتوب: «15/1» أو «الخميس» لحالها = «لين …» · «الى / حتى» = «لين»
+const ansDur = (text, base) => { const x = lat(String(text || "")).trim(), bare = /^(يوم\s+)?(\d{1,2}\s*[\/\-.]\s*\d{1,2}(\s*[\/\-.]\s*\d{2,4})?|\d{1,2}\s+[\u0621-\u064A]+)$/.test(x) || (wdW(nn(x).replace(/^(يوم\s+)?(ال)?/, "")) != null && nn(x).split(/\s+/).length <= 2); return durOf(bare ? "لين " + x : x.replace(/(^|\s)(الى|إلى|الي|حتى|حتي)(?=\s)/g, "$1لين"), base); };
 const shortMsg = t => String(t || "").length <= 140 && String(t || "").split(/\n+/).filter(l => l.trim()).length <= 3;
 function askDurText(acts) {
   const t = A.nowR(), start = acts.map(a => ISO(a.start_date) && a.start_date > t.iso ? a.start_date : t.iso).sort()[0];
@@ -843,7 +856,7 @@ async function durPre(text, quoted) {
     // (3.8.0) رسالة عن طبيب ثاني أو طلب جديد (إجازة/وقف/غايب) مو جواب على «لمدة كم؟» — كانت تنبلع ويضيع الطلب الجديد
     const ids = durQ.acts.map(a => a.doctor_id), tq = A.norm(text), back = /(^|\s)(يرجع|ترجع|رجوع|عوده)/.test(tq);
     if (!back && !pickOpt(text, durQ.opts) && (mentioned(text, A.docs()).some(d => !ids.includes(d.id)) || /(^|\s)[وب]?(ال)?(اجازه|اجازته|اجازتها|غايب|غايبه|غياب|وقف|اوقف|متاخر|متاخره|فاضي|فاضيه|بديل|بديله|مواعيد)(\s|$)/.test(tq) || tq.split(" ").length > 14)) return null;
-    const o = pickOpt(text, durQ.opts), dur = o ? null : durOf(text, durQ.start);
+    const o = pickOpt(text, durQ.opts), dur = o ? null : durOf(text, durQ.start) || (pureAns(text, ids.map(docOf).filter(Boolean)) ? ansDur(text, durQ.start) : null);
     if (o || dur) { const acts = withDur(durQ.acts, o, dur); durQ = null; persist(); const out = (await execute(acts, [], [])).join("\n"); await AS.after(acts); return out; }
     return null;
   }
@@ -855,22 +868,33 @@ async function durPre(text, quoted) {
   const raw = lat(text).replace(/[️⃣.!،,]/g, "").trim();
   const runOpt = async n => { const L = await execute([{ type: "option", code: it.code, n }], items, []); return L.length ? L.join("\n") : { quiet: true }; };
   if (/^[1-9]$/.test(raw) && it.opts[+raw - 1]) return runOpt(+raw);
+  if (it.week?.groups?.length && /^(تجاهل|تجاهلها|تجاهله|ولا شي|ولا شيء|لا شي|الغ|الغي|الغها|الغاء|كنسل)$/.test(nn(raw).trim())) { const i0 = it.opts.findIndex(o => o.act?.type === "none"); if (i0 >= 0) return runOpt(i0 + 1); }
   { // (3.9.5) «جدول الأسبوع هذا حق مين؟»: يكتب اسم الطبيب (ومعه المدة لو يبي) → للطبيب اللي سمّاه، مو لأول مرشح
     const wi = it.opts.map((o, i) => (o.act?.type === "whose" ? i : -1)).filter(i => i >= 0);
     if (wi.length && it.week?.groups?.length) {
-      const M = mentioned(text, A.docs()).map(d => d.id), hit = wi.filter(i => M.includes(it.opts[i].act.id)), today = A.nowR().iso, st = it.week.start && it.week.start > today ? it.week.start : "";
-      const du = durOf(text, st || today), perm = (permSaid(raw) || PERMW.test(nn(raw))) && !notPerm(raw);
-      if (hit.length !== 1) return du || perm ? `الجدول لمين؟ اختر الدكتور من الاستطلاع، أو اكتب اسمه مع المدة («د. فلان لين 15/1»).  #${it.code}` : null;
-      const id = it.opts[hit[0]].act.id, okDu = du && (du.until || (du.back && du.back !== id && onLeave(du.back, st || today)));
-      if (!okDu && !perm) return runOpt(hit[0] + 1);                             // سمّى الطبيب بس → يكمل (المدة من الرسالة أو ينسأل عنها)
+      const cands = wi.map(i => docOf(it.opts[i].act.id));
+      if (!pureAns(text, cands.filter(Boolean))) return null;                    // رسالة فيها كلام ثاني (جدول مصحّح، إجازة، وقف…) مو جواب على السؤال
+      // اللي بعد «لين يرجع …» هو اللي يرجع، مو صاحب الجدول («هند لين ترجع ريم»)
+      const pt = nn(raw).replace(/(^|\s)(لين|الين|الي|حتي|لغايه|لحد)\s+(ما\s+|ان\s+)?(يرجع|ترجع|رجوع|عوده)\s[\s\S]*$/, " ");
+      const ptoks = new Set(pt.replace(/[^\u0621-\u064A\s]/g, " ").split(/\s+/).filter(Boolean).flatMap(w => [w, w.replace(/^(لل|ل|و|ب)/, "")]));
+      const part = d => !!d && nameToks(d).some(w => w.length >= 3 && ptoks.has(w)), all = d => !!d && nameToks(d).every(w => ptoks.has(w));
+      let hit = wi.filter((_, k) => part(cands[k])); if (hit.length > 1) { const f = wi.filter((_, k) => all(cands[k])); if (f.length === 1) hit = f; }
+      const today = A.nowR().iso, st = it.week.start && it.week.start > today ? it.week.start : "";
+      const du = ansDur(text, st || today), perm = (permSaid(raw) || PERMW.test(nn(raw))) && !notPerm(raw);
+      const other = !hit.length ? mentioned(pt, A.docs()) : [];                   // سمّى طبيب مو من المرشحين (أنس أدرى) → له، بس لازم معه المدة
+      const id = hit.length === 1 ? it.opts[hit[0]].act.id : other.length === 1 ? other[0].id : null;
+      if (!id) return du || perm ? `الجدول لمين؟ اختر الدكتور من الاستطلاع، أو اكتب اسمه مع المدة («د. فلان لين 15/1»).  #${it.code}` : null;
+      const okDu = du && (du.until || (du.back && du.back !== id && onLeave(du.back, st || today)));
+      if (!okDu && !perm) return hit.length === 1 ? runOpt(hit[0] + 1) : `اكتب مع اسمه المدة: «د. ${A.shortName(docOf(id)?.name || "فلان")} ثابت» أو «… لين 15/1».  #${it.code}`;   // سمّى الطبيب بس → يكمل (المدة من الرسالة أو ينسأل عنها)
       const wb = { type: "schedule", doctor_id: id, mode: "week", groups: it.week.groups, ...(st ? { start_date: st } : {}) };
       return (await execute([...(okDu ? withDur([wb], null, du) : [wb]), { type: "resolve", code: it.code }], items, [])).join("\n");
     }
   }
   if (it.week?.groups?.length) {                                                // (3.9.5) سؤال «ثابت ولا لتاريخ معين؟» عن جدول أسبوع من القروب
+    if (!pureAns(text, [docOf(it.doctorId)].filter(Boolean))) return null;      // «د. فلان إجازة من بكرة لين 15/1» رسالة جديدة، مو مدة الجدول
     const iw = it.opts.findIndex(o => o.act?.type === "week" && !o.act.back && !o.act.until), nq = nn(raw).trim(), today = A.nowR().iso;
-    if (iw >= 0 && PERMW.test(nq) && nq.split(/\s+/).length <= 4) return runOpt(iw + 1);
-    const st = it.week.start && it.week.start > today ? it.week.start : "", du = durOf(text, st || today); if (!du || (!du.until && !du.back)) return null;
+    if (iw >= 0 && PERMW.test(nq) && !notPerm(raw) && nq.split(/\s+/).length <= 4) return runOpt(iw + 1);
+    const st = it.week.start && it.week.start > today ? it.week.start : "", du = ansDur(text, st || today); if (!du || (!du.until && !du.back)) return null;
     if (!du.until && du.back && !onLeave(du.back, st || today)) return `د. ${A.shortName(docOf(du.back)?.name || "—")} مو مسجّل عليه إجازة — ما أقدر أربط الجدول برجوعه. اكتب لي تاريخ (لين 15/1) أو مدة (أسبوعين)، أو «ثابت».  #${it.code}`;
     const wbase = { type: "schedule", doctor_id: it.doctorId, mode: "week", groups: it.week.groups, ...(st ? { start_date: st } : {}) };
     return (await execute([...withDur([wbase], null, du), { type: "resolve", code: it.code }], items, [])).join("\n");
@@ -1276,7 +1300,7 @@ async function execute(actions, pclar, pdocs) {
     out.push(`☑️ قفلت #${it.code}${react ? " وحطيت ✅ على رسالته في القروب" : ""}`);
   }
   // (3.9.5) جدول أسبوع انحفظ من الخاص → أسئلة «ثابت ولا لتاريخ معين؟» القديمة لنفس الطبيب تنقفل (تصويت متأخر عليها كان بيرجّع الجدول القديم)
-  if (weekOk.length) await A.closeWeekQs?.(weekOk).catch(() => {});
+  if (weekOk.length) { const cl = (await A.closeWeekQs?.(weekOk).catch(() => [])) || []; if (cl.length) out.push(`☑️ قفلت سؤال الجدول القديم ${cl.map(c => "#" + c).join(" ")} — انحفظ جدول أحدث`); }
   return out;
 }
 
