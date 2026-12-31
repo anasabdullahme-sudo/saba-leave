@@ -98,6 +98,16 @@ export function startOf(text, today, wdToday) {
   return null;
 }
 
+const unhide = x => String(x || "").replace(/\s?ت(\d{1,2})ت(\d{1,2})ت\s?/g, " $1/$2 ");
+const THEN1 = /(?:^|\s)[وف]?(?:بعدها|بعد ذلك|بعدين|بعد الاجازه|بعد اجازتها|بعد اجازته|من بعدها|ثم)(?=\s|$)/;
+const MARKG = new RegExp("(?:^|\\s)([وف])?(?:من|ابتداء من|ابتداء|ابتدا من|اعتبارا من|بدايه من|بداية من)\\s+(?:" + WHEN + "|(?:ال)?اسبوع\\s+(?:الجاي|القادم|الياي|اللي بعده))", "g");
+/** اللي قبل سطور الجدول: نبدأ من آخر «وبعدها …» أو «ومن السبت …» (بدون واو → من أول سطرها) */
+function durCut(pre) {
+  let cut = 0; const sp = m => m.index + (/^\s/.test(m[0]) ? 1 : 0);
+  for (const m of pre.matchAll(new RegExp(THEN1.source, "g"))) cut = Math.max(cut, sp(m));
+  for (const m of pre.matchAll(MARKG)) { const i = sp(m); cut = Math.max(cut, m[1] ? i : pre.lastIndexOf("\n", i) + 1); }
+  return pre.slice(cut);
+}
 /* (2.21.1) رسالة فيها لطبيب واحد: دوام مؤقت لفترة («هالأسبوع من بكرة لين الخميس ١م-٨م») و/أو جدول أسبوع ثابت بأوقات مختلفة
    → { tmp: { from, until, shifts } | null, week: { groups, start } | null } — أو null لو مو كذا */
 // (3.9.5) «ودكتورة فلانة …» / «والدكتور …» / «ود. …» = بداية طبيب ثاني (31/12: الواو لاصقة → انحسبت الرسالة لطبيبة وحدة، وجدول الأسبوع ما انربط بصاحبته)
@@ -114,7 +124,7 @@ export function planOf(text, today, wd, hour = 12, { any = false } = {}) {
     while ((m = R.exec(h))) { pieces.push(h.slice(last, m.index + m[0].length)); last = m.index + m[0].length; }
     const rest = h.slice(last).trim(); if (rest) pieces.push(rest);
   }
-  let tmp = null; const rows = [], weekTxt = [], off = [];
+  let tmp = null; const rows = [], weekTxt = [], off = [], wk = [];
   for (const p of pieces) {
     const r = rangesIn(p.replace(/ت\d{1,2}ت\d{1,2}ت/g, " "));
     const fr = FROMX.exec(p), un = UNTILX.exec(p);
@@ -137,16 +147,16 @@ export function planOf(text, today, wd, hour = 12, { any = false } = {}) {
       if (!until || until < from) return null;
       tmp = { from, until, shifts: r.slice(0, 2) }; continue;
     }
-    weekTxt.push(p);
+    weekTxt.push(p); const wi = { p, row: false }; wk.push(wi);
     let ds = daysIn(bare).filter(x => x !== 5);
     if (fr && un && new RegExp("^(يوم\\s+)?(ال)?" + DAYRX + "$").test(fr[1].trim()) && new RegExp("^(يوم\\s+)?(ال)?" + DAYRX + "$").test(un[1].trim())) {   // «من السبت لين الأربعاء ٤-١١»
       const a = dayIdx(new RegExp(DAYRX).exec(fr[1])[1]), b = dayIdx(new RegExp(DAYRX).exec(un[1])[1]), ORD = [6, 0, 1, 2, 3, 4];
       const ia = ORD.indexOf(a), ib = ORD.indexOf(b); if (ia >= 0 && ib >= ia) ds = [...new Set([...ds, ...ORD.slice(ia, ib + 1)])];
     }
     if (!ds.length) continue;
-    if (OFF.test(p)) { off.push(...ds); continue; }
+    if (OFF.test(p)) { off.push(...ds); wi.row = true; continue; }
     if (!r.length) continue;
-    rows.push({ days: ds, shifts: r.slice(0, 2) });
+    rows.push({ days: ds, shifts: r.slice(0, 2) }); wi.row = true;
   }
   const groups = [];
   for (const r of rows) {
@@ -160,13 +170,19 @@ export function planOf(text, today, wd, hour = 12, { any = false } = {}) {
     if (!any && !tmp && !PERM.test(n0) && (TEMPW.test(n0) || ONLYW.test(n0))) return null;    // «هالأسبوع بس…» بدون فترة واضحة → الطريقة العادية (any: الجدول نفسه، والمدة يقراها weekDur)
     const wt = weekTxt.join("\n").replace(new RegExp("(^|\\s)من\\s+(يوم\\s+)?(ال)?" + DAYRX + "\\s+(لين|الين|الى|الي|حتى|لحد|ل)\\s+(يوم\\s+)?(ال)?" + DAYRX, "g"), " ");   // «من السبت لين الأربعاء» = أيام، مو بداية
     let start = startOf(wt.replace(/ت(\d{1,2})ت(\d{1,2})ت/g, "$1/$2"), today, wd);
-    // (3.9.5) «إجازة لين 15/1 وبعدها دوامها: …» → الجدول يبدأ بعد ذاك التاريخ (النهاية مو بداية، بس «وبعدها» تربطها)
-    if (!start && /(^|\s)(و|ف)?(بعدها|بعد ذلك|بعد الاجازه|بعد اجازتها|بعد اجازته|من بعدها)(\s|$)/.test(norm(wt))) { const e = endDateIn(wt.replace(/ت(\d{1,2})ت(\d{1,2})ت/g, "$1/$2"), today, wd); if (e) start = isoAdd(e, 1); }
+    const fr0 = wk.findIndex(x => x.row), pre0 = wk.slice(0, fr0 < 0 ? wk.length : fr0).map(x => x.p).join("\n");
+    // (3.9.5) «إجازة لين 15/1 وبعدها دوامها: …» → الجدول يبدأ بعد ذاك التاريخ. لازم «وبعدها» قبل سطور الجدول والتاريخ قبلها
+    //   («دوامها لين 15/1: … ⏎ وبعدها ترجع لدوامها العادي» = نهاية الجدول، مو بدايته)
+    if (!start) { const m = THEN1.exec(pre0); if (m) { const e = endDateIn(unhide(pre0.slice(0, m.index)), today, wd); if (e) start = isoAdd(e, 1); } }
     if (tmp && (!start || start <= tmp.until)) { start = isoAdd(tmp.until, 1); if (new Date(start + "T12:00:00Z").getUTCDay() === 5) start = isoAdd(start, 1); }   // الثابت يبدأ بعد المؤقت (المؤقت يخلص الخميس → السبت، مو الجمعة)
     week = { groups: G, start: start || "" };
   }
   if (!tmp && !week) return null;
-  return { tmp, week, off: [...new Set(off)] };
+  // (3.9.5) النص اللي تنقرا منه مدة الجدول: بدون قطع الفترة المؤقتة، ومن آخر «وبعدها / ومن السبت» قبل سطور الجدول
+  //   («إجازة لين 15/1 وبعدها دوامها…» / «هالأسبوع ١-٨ ⏎ ومن الأسبوع الجاي لين 30/1 دوامها…»: كل مدة لصاحبتها)
+  const fr = wk.findIndex(x => x.row), pre = wk.slice(0, fr < 0 ? wk.length : fr).map(x => x.p).join("\n"), rest = fr < 0 ? "" : wk.slice(fr).map(x => x.p).join("\n");
+  const tail = durCut(pre);
+  return { tmp, week, off: [...new Set(off)], dur: unhide(tail + (rest ? "\n" + rest : "")), lead: unhide(pre.slice(0, pre.length - tail.length)).trim() };   // lead = اللي قبل جزء الجدول (الإجازة وتواريخها)
 }
 /* ---------- (3.9.5) جدول أسبوع في الرسالة + هل انكتبت مدته ---------- */
 /** جدول أسبوع (مجموعتين أيام فأكثر بأوقات مختلفة) في النص مهما كان عدد الأطباء — أو null */
@@ -180,10 +196,15 @@ export function isWeekRow(line) {
 export const hasTitle = line => new RegExp(TITLES.source).test(norm(line));
 // «ثابت / دائم / على طول / كل أسبوع» مكتوبة صريح. «ابتداء من السبت» لحالها = بداية بس، مو مدة (أنس 31/12: «لو مو مكتوب ثابت ولا لتاريخ معين → اسألني»)
 const PERM_X = /(^|\s)(?:ال)?(?:ثابت|ثابته|دايم|دايمه|دايمي|نهايي|نهاييا)(\s|$)|(^|\s)(?:علي طول|علطول|من (?:الحين|اليوم|الان) (?:وطالع|ورايح|وصاعدا|فصاعدا))(\s|$)|(^|\s)كل\s+(يوم|اسبوع|الايام)(\s|$)/;   // (norm: ئ→ي، ى→ي)
-// «مؤقتاً مو دائم» / «غير ثابت» = مو ثابت
-const NOT_PERM = /(^|\s)(مو|مش|مب|موب|مهوب|غير|ليس|ليست|ما هو|ماهو)\s+(ب)?(ال)?(ثابت|ثابته|دايم|دايمه|دايمي|نهايي)(\s|$)|(^|\s)(ب?شكل\s+)?(موقت|موقتا|موقته)(\s|$)/;
-export const notPerm = text => NOT_PERM.test(norm(text));
-export const permSaid = text => { const n = norm(text); return PERM_X.test(n) && !NOT_PERM.test(n); };
+// «مؤقتاً مو دائم» / «غير ثابت» = مو ثابت. «مؤقت» و«ثابت» مع بعض بدون نفي → الأخيرة تغلب («كان مؤقت والحين صار ثابت» = ثابت)
+const NEG_PERM = /(^|\s)(مو|مش|مب|موب|مهوب|غير|ليس|ليست|ما هو|ماهو)\s+(ب)?(ال)?(ثابت|ثابته|دايم|دايمه|دايمي|نهايي)(\s|$)/;
+const TMP_G = /(?:^|\s)(?:ب?شكل\s+)?(?:موقت|موقتا|موقته)(?=\s|$)/g, PERM_G = new RegExp(PERM_X.source, "g");
+const punct = text => norm(text).replace(/[:؛;،,.!؟?()«»"]/g, " ").replace(/\s+/g, " ").trim();   // «دوامها الثابت:» بنقطتين
+const lastAt = (n, re) => { let i = -1; for (const m of n.matchAll(re)) i = m.index; return i; };
+export const notPerm = text => { const n = punct(text); if (NEG_PERM.test(n)) return true; const a = lastAt(n, TMP_G); return a >= 0 && a > lastAt(n, PERM_G); };
+export const permSaid = text => PERM_X.test(punct(text)) && !notPerm(text);
+/** النص اللي تنقرا منه مدة جدول الأسبوع (بدون الفترة المؤقتة ولا مدة الإجازة اللي قبل «وبعدها / ومن السبت») — ما فيه جدول → النص نفسه */
+export const durTextOf = (text, today, wd) => planOf(text, today, wd, 12, { any: true })?.dur ?? String(text || "");
 /** نهاية بتاريخ مكتوب: «لين 15/1» / «إلى يوم 15/1» → ISO (تاريخ بس — «لين الخميس» ممكن تكون من أيام الجدول نفسه) */
 export function endDateIn(text, today, wd) {
   const m = /(?:^|\s)(?:لين|الين|الي|حتي|لغايه|لحد)\s+(?:تاريخ\s+|يوم\s+)?(\d{1,2})\s*\/\s*(\d{1,2})(?!\s*\d)/.exec(norm(text)); if (!m) return null;

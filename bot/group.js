@@ -676,7 +676,7 @@ function telKeep(d, e, ctx) {
 const telClash = x => `مكتوب تحويلة ${x.ext}، وتلفون عيادة ${x.room} المسجّل ${x.known} — خليته ${x.known}.\nلو تغيّر فعلاً اكتب لي: «تلفون عيادة ${x.room} ${x.ext}»`;
 async function apply(evs, ctx) {
   const t = nowR(), applied = [];
-  const inbox = [], vacs = [], upd = [], newDocs = [], plans = [], backs = [], leavers = [], heres = [], aways = [], unvacs = [], asks = [], hourAsks = [], durAsks = [], whoAsks = [], weekAsks = [], tblCands = new Map();
+  const inbox = [], vacs = [], upd = [], newDocs = [], plans = [], backs = [], leavers = [], heres = [], aways = [], unvacs = [], asks = [], hourAsks = [], durAsks = [], whoAsks = [], weekAsks = [], tblCands = new Map(), wkSaved = new Set();
   // (3.9.5) الرسالة فيها جدول أسبوع وما انربط بولا طبيب → ما ننبني خيارات من أول وقت فيه
   const ISOX = /^\d{4}-\d{2}-\d{2}$/, ask0 = !ctx.confirmed && !ctx.fix && !ctx.planned && admins.length > 0;
   // «ثابت ولا لتاريخ معين؟» يشمل القارئ الجديد لو تشغّل (exact): نصه في ctx.src
@@ -712,12 +712,13 @@ async function apply(evs, ctx) {
         const dd = iso => `${DAYN[new Date(iso + "T12:00:00Z").getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
         if (x.from > t.iso) { plans.push({ id: uid(), date: x.from, doctorId: d.id, kind: "set_schedule", sch, by: ctx.by }); applied.push("planned"); }
         else { upd.push({ d, sch }); applied.push("schedule_change"); }
+        if (x.alts?.length) wkSaved.add(d.id);
         const ab = e.__cover && docs().find(y => y.id === e.__cover);              // (3.8.0) بديل طبيب غايب: ياخذ دوامه لين يرجع
         (ctx.rep ||= []).push(`${x.from > t.iso ? "🗓" : "✏️"} د. ${shortName(d.name)} — ${ab ? `بديل د. ${shortName(ab.name)}` : "دوام مؤقت"} ${x.alts?.length ? "(جدول أسبوع) " + weekTxt({ days: x.days || [], shifts: x.shifts, alts: x.alts }) : shTxt(x.shifts)} من ${dd(x.from)} ${x.until ? "لين " + dd(x.until) : `لين يرجع د. ${shortName(ab?.name || docs().find(y => y.id === x.back)?.name || "")}`}، وبعدها يرجع لدوامه\n   الموقع: ${x.from > t.iso ? "يتعدّل يومها ويرجع لحاله" : "انعدّل ويرجع لحاله"}`);
         continue;
       }
       if (e.__week && d) {                                                         // (2.21.0) أسبوع كامل بأوقات مختلفة — واضح، ما يحتاج خيارات
-        const sch = { ...e.__week }, st = /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? e.start_date : "";
+        const sch = { ...e.__week }, st = /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? e.start_date : ""; wkSaved.add(d.id);
         if (st && st > t.iso) {
           plans.push({ id: uid(), date: st, doctorId: d.id, kind: "set_schedule", sch, by: ctx.by }); applied.push("planned");
           (ctx.rep ||= []).push(`🗓 د. ${shortName(d.name)} — دوام ثابت من ${DAYN[new Date(st + "T12:00:00Z").getUTCDay()]} ${st.slice(8, 10)}/${st.slice(5, 7)}:\n   ${weekTxt(sch)}\n   الموقع: يتعدّل يومها (لين ذاك اليوم يبقى الدوام الحالي)`);
@@ -737,13 +738,14 @@ async function apply(evs, ctx) {
         if (!tblCands.size) (ctx.rep ||= []).push("🤔 في الرسالة جدول أسبوع وما عرفت حق مين — سألت أنس قبل ما أحفظ");
         tblCands.set(d.id, d); continue;
       }
+      // (3.9.5) وقت هالتغيير جاي من جدول أسبوع ما انربط بطبيب → سؤال واحد لأنس «الجدول حق مين؟» والجدول كامل، بدل خيارات من أول سطر
+      //   (قبل needsConfirm: أيام الجدول نفسها كانت تخليه «دوام يوم» وينحفظ أول سطر بدون سؤال)
+      if (loose && d && e.kind === "schedule_change" && fromTable(d, e, ctx.text, t, loose)) {
+        e.__asked = true; applied.push("asked");
+        if (!tblCands.size) (ctx.rep ||= []).push("🤔 في الرسالة جدول أسبوع وما عرفت حق مين — سألت أنس قبل ما أحفظ");
+        tblCands.set(d.id, d); continue;
+      }
       if (d && !ctx.confirmed && !ctx.fix && !ctx.planned && admins.length && needsConfirm(e, ctx.text, t)) {
-        // (3.9.5) وقت هالتغيير جاي من جدول أسبوع ما انربط بطبيب → سؤال واحد لأنس «الجدول حق مين؟» والجدول كامل، بدل خيارات من أول سطر
-        if (loose && e.kind === "schedule_change" && fromTable(d, e, ctx.text, t, loose)) {
-          e.__asked = true; applied.push("asked");
-          if (!tblCands.size) (ctx.rep ||= []).push("🤔 في الرسالة جدول أسبوع وما عرفت حق مين — سألت أنس قبل ما أحفظ");
-          tblCands.set(d.id, d); continue;
-        }
         e.__asked = true; if (!asks.some(a => a.d.id === d.id)) asks.push({ d, e: { ...e } });
         applied.push("asked"); (ctx.rep ||= []).push(GUARD(ctx) ? `🤔 د. ${shortName(d.name)} — تغيير دوام له أكثر من معنى: يتحدد من نص الرسالة، وإلا ينسأل ${askWriter() ? "كاتبها" : "أنس"}` : `🤔 د. ${shortName(d.name)} — تغيير دوام: أرسلت لك خيارات تختار منها قبل ما أطبّق`); continue;
       }
@@ -838,7 +840,7 @@ async function apply(evs, ctx) {
       }
       if (["new_doctor", "moved", "schedule_change"].includes(e.kind)) { (ctx.rep ||= []).push(`💡 د. ${e.name} — ${KIND_AR[e.kind] || e.kind}: انحط في «اقتراحات من القروب» بصفحة الأطباء`); inbox.push({ id: uid(), at: Date.now(), kind: e.kind, name: e.name, dept: e.dept || "", room: e.room || "", branch: e.branch || "", date: e.start_date || "", doctorId: d?.id || "", text: ctx.text.slice(0, 300), by: ctx.by }); applied.push(e.kind); continue; }
       if (e.kind === "vacation") {                                       // التواريخ من Gemini، ولو ناقصة نحسبها من نص الرسالة
-        const r = vacationRule(ctx.text) || {}; e.start_date = /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? e.start_date : (r.start_date || t.iso);
+        const wp = ctx.text ? planOf(ctx.text, t.iso, t.wd, 12, { any: true }) : null, r = vacationRule(wp?.week && wp.lead ? wp.lead : ctx.text) || {}; e.start_date = /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? e.start_date : (r.start_date || t.iso);
         e.end_date = /^\d{4}-\d{2}-\d{2}$/.test(e.end_date || "") ? e.end_date : (r.end_date || "");
         if (d) { vacs.push({ d, e }); applied.push("vacation"); (ctx.rep ||= []).push(`🏖 د. ${shortName(d.name)} — ${e.__last ? `آخر دوام له ${e.__last}، وبعده ` : ""}${e.vtype || "إجازة"} من ${e.start_date}${e.end_date ? " إلى " + e.end_date : " (بدون نهاية)"}\n   الموقع: انضافت لقائمة الإجازات (لو كانت مسجّلة ما تتكرر)`); } continue;
       }
@@ -979,6 +981,8 @@ async function apply(evs, ctx) {
   else if (heres.length) await endVacationsToday(heres, ctx);
   for (const x of leavers) await askRemove(x.d, x.e, ctx);
   for (const a of asks) await askOptions(a, ctx).catch(err => log.warn({ err: String(err?.message || err) }, "خيارات الدوام"));
+  // جدول أسبوع انحفظ لطبيب → أسئلة الجدول القديمة حقته (من رسالة قبلها) تنقفل: تصويت متأخر عليها كان بيرجّع القديم فوق الجديد
+  if (wkSaved.size) { const cl = await closeWeekQs([...wkSaved], ctx.qcode || "").catch(() => []); if (cl.length) (ctx.rep ||= []).push(`☑️ قفلت سؤال الجدول القديم ${cl.map(c => "#" + c).join(" ")} — انحفظ جدول أحدث`); }
   for (const w of weekAsks) await askWeek(w, { ...ctx, text: wText }).catch(err => log.warn({ err: String(err?.message || err) }, "سؤال جدول الأسبوع"));
   if (tblCands.size) await askTable({ week: loose, cands: [...new Map([...tableCands(ctx.text).map(d => [d.id, d]), ...tblCands]).values()].slice(0, 6) }, ctx).catch(err => log.warn({ err: String(err?.message || err) }, "سؤال صاحب الجدول"));
   for (const a of hourAsks) {
@@ -1273,7 +1277,8 @@ function fixEvents(evs, text, quoted, by) {
     if (e.kind === "leaves_branch" && /اجاز/.test(ns) && !/(استقال|ترك العمل|ترك الشغل|نهائي|انتقل|بينتقل|سينتقل|ينتقل)/.test(ns)) { e.kind = "vacation"; e.start_date = ""; e.end_date = ""; }
     // تواريخ الإجازة من نص سطر الطبيب نفسه (الذكاء أحياناً يحط النهاية مكان الساعة أو يخليها فاضية)
     if (e.kind === "vacation") {
-      const r = vacRange(seg);
+      // (3.9.5) «إجازة بكرة ⏎ ومن السبت دوامها لين 15/1: …» → «لين 15/1» نهاية الجدول مو نهاية الإجازة: تواريخ الإجازة من اللي قبل جزء الجدول بس
+      const wp = planOf(seg, t.iso, t.wd, 12, { any: true }), r = vacRange(wp?.week && wp.lead ? wp.lead : seg);
       if (r) { if (r.sx || !/^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "")) e.start_date = r.start_date; if (r.ex) e.end_date = r.dur != null && /^\d{4}-\d{2}-\d{2}$/.test(e.start_date || "") ? isoAdd(e.start_date, r.dur) : r.end_date; }   // (3.0.1) «لمدة أسبوع» من بداية الإجازة نفسها
       if (e.end_date && e.start_date && e.end_date < e.start_date) e.end_date = "";
       if (isOpenEnded(seg) && (!e.end_date || e.end_date === e.start_date)) e.end_date = "";   // (3.0.0) «لحين إشعار آخر» = مفتوحة، مو يوم واحد
@@ -1398,27 +1403,46 @@ function weekFix(evs, text, quoted) {
   const top = text.replace(/(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*\d{2,4})?/g, "$1/$2");
   let out = evs, hit = false; const owners = [];
   const segs = P0 ? [] : docSegments(text);
-  // مقطع لقب جوّاه طبيب ثاني بدون لقب («د هند … ⏎ ريم الشمري … ⏎ ود ياسر …») ما ينقسم بالألقاب: كان جدول الثانية ينحفظ على الأولى → نقسم بالأسماء تحت
-  const pure = segs.length >= 2 && segs.every(sg => namedIn(sg, docs()).length <= 1);
-  if (pure) for (const sg of segs) {
+  const wkIds = [...new Set((evs || []).filter(e => WEEK_K.has(e.kind)).map(who).filter(Boolean).map(d => d.id))];
+  const evIds = [...new Set((evs || []).filter(e => WEEK_K.has(e.kind) || ["starts_at", "hours"].includes(e.kind)).map(who).filter(Boolean).map(d => d.id))];
+  const tie = (sg, d, P) => { if (!ownsTable(text, sg, d, evIds)) return; out = weekFix1(out, sg, null, P, d); hit = true; owners.push({ d, P }); };
+  // (3.9.5) الجدول لآخر طبيب انذكر قبله (أسماء بدون «د.»، أو أكثر من طبيب في مقطع واحد).
+  //   السطر فيه اسمين → اللي الذكاء رجّع له تغيير دوام لو واحد منهم بس؛ غير كذا ما نربطه (apply يسأل أنس «الجدول حق مين؟»)
+  const byNames = src => { for (const sg of nameSegments(src)) {
+    if (!tableIn(sg.text, t.iso, t.wd)) continue;
+    const d = segOwner(sg, wkIds); if (!d) continue;
+    const P = planOf(sg.text, t.iso, t.wd, H, { any: true }); if (!P?.week) continue;
+    if (!P.week.start) P.week.start = headStart(top, t);
+    tie(sg.text, d, P);
+  } };
+  // مقطع لقب لطبيب واحد → مثل قبل. مقطع لقب جوّاه طبيب ثاني بدون لقب («د هند … ⏎ ريم الشمري … ⏎ ود ياسر …») → ينقسم بالأسماء (كان جدول الثانية ينحفظ على الأولى).
+  //   كل مقطع لحاله: مقطع فيه اسمين («د. فلان إجازة وبديله فلان») ما يعطّل جدول + مؤقت طبيبة في مقطع ثاني
+  if (segs.length >= 2) for (const sg of segs) {
+    if (namedIn(sg, docs()).length > 1) { byNames(sg); continue; }
     const P = planOf(sg, t.iso, t.wd, H); if (!P) continue;
     const d = fuzzyPick(sg); if (!d) continue;
     if (P.week && !P.week.start) P.week.start = headStart(top, t);   // «بداية من الأسبوع القادم / السبت 28/11» فوق الرسالة
-    out = weekFix1(out, sg, null, P, d); hit = true; owners.push({ d, P });
+    tie(sg, d, P);
   }
-  // (3.9.5) ما انربط جدول بالألقاب (أسماء بدون «د.»، أو أكثر من طبيب والرسالة انقرت قطعة وحدة): الجدول لآخر طبيب انذكر قبله.
-  //   السطر فيه اسمين → اللي الذكاء رجّع له تغيير دوام لو واحد منهم بس؛ غير كذا ما نربطه (apply يسأل أنس «الجدول حق مين؟»)
-  if (!hit) for (const sg of nameSegments(text)) {
-    if (!tableIn(sg.text, t.iso, t.wd)) continue;
-    const d = segOwner(sg, [...new Set((evs || []).filter(e => WEEK_K.has(e.kind)).map(who).filter(Boolean).map(d => d.id))]); if (!d) continue;
-    const P = planOf(sg.text, t.iso, t.wd, H, { any: true }); if (!P?.week) continue;
-    if (!P.week.start) P.week.start = headStart(top, t);
-    out = weekFix1(out, sg.text, null, P, d); hit = true; owners.push({ d, P });
-  }
+  if (!hit) byNames(text);
   if (!hit && P0) return weekFix1(evs, text, quoted, P0, null);                   // ما انربط شي بالمقاطع → مثل قبل 3.9.5 («فلانة هالأسبوع من بكرة لين الخميس ١-٨ وفلانة مثل ما هي»)
   // تغيير دوام لطبيب ثاني وقته من سطور جدول غيره ومو مكتوب في كلامه هو (الذكاء قرا أول سطر من الجدول له) → ينشال
   if (hit) { const kept = out.filter(e => { if (e.__week || e.__tmp || !["schedule_change", "starts_at", "hours"].includes(e.kind)) return true; const d = who(e), f = toMin(e.from_time || e.at_time), u = toMin(e.to_time || e.until_time); return !d || f == null || u == null || !tableStray(text, d.id, [{ s: f, e: u }], owners); }); if (kept.length !== out.length) out = Object.assign(kept, { unclear: out.unclear, question: out.question, assumed: out.assumed, quiet: out.quiet, hard: out.hard }); }
   return segs.length >= 2 || hit ? out.filter(e => e.kind !== "none") : evs;     // (3.0.0) اللي القواعد لغته (مثل يوم في فرع ثاني) ما يتطبق
+}
+const REFW = /(^|\s)[وفب]?(نفس|مثل|مثله|مثلها|زي|زيه|زيها|يغطي|تغطي|يغطيها|تغطيها|يغطيه|تغطيه|بدل|بدال|بدلها|بداله|مكان|مكانه|مكانها|عنه|عنها|بديل|بديله|بديلها)(\s|$)/;
+const SCHEDW = /(^|\s)[وفبل]?(ال)?(دوام\S*|جدول\S*|شفت\S*|يداوم|تداوم|يعود|تعود|يرجع|ترجع|رجعت|رجع|يباشر|تباشر|باشرت|باشر|ساعات\S*)(\s|$)/;
+/* صاحب الجدول بالمكان نثق فيه؟ الذكاء رجّع له حدث دوام · أو سطره اسمه لحاله (مع سطور الجدول) · أو في كلامه كلمة دوام.
+   «دوام د. فلانة الجديد ⏎ بالتنسيق مع د. فلانة ود. فلان: ⏎ السبت…» → آخر اسم قبل الجدول مو صاحبه → ما نربط (ينسأل «حق مين؟») */
+function ownsTable(text, sg, d, evIds) {
+  if (evIds.includes(d.id)) return true;
+  const first = String(sg || "").split("\n").find(l => l.trim()) || "", full = String(text || "").split("\n").find(l => l.includes(first.trim())) || first;
+  const pre = [full, ...String(sg).split("\n").slice(1).filter(l => l.trim() && !isWeekRow(l))].join("\n");
+  if (SCHEDW.test(norm(pre))) return true;
+  let n = " " + norm(full).replace(/[:؛;،,.!؟?()«»"\-–\/]/g, " ") + " ";
+  for (const w of norm(shortName(d.name)).split(/\s+/).filter(x => x.length >= 2)) n = n.replace(new RegExp("\\s[وف]?" + w + "(?=\\s)", "g"), " ");
+  n = n.replace(/\s[وف]?(?:ال)?(?:دكتور[هة]?|د)(?=\s)/g, " ").replace(/\s(?:يوم\s+)?[وف]?(?:ال)?(?:سبت|احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه)(?=\s)/g, " ").replace(/[\d٠-٩]+/g, " ").replace(/\s(?:من|الي|الى|لين|و|ص|م|صباحا|مساء|مساءا|ساعات|ساعه)(?=\s)/g, " ");
+  return !n.trim();
 }
 /* تغيير دوام لطبيب ثاني وقته من جدول غيره ومو مكتوب في كلامه هو؟ owners = [{ d, P }] أصحاب الجداول. ما له مقطع لحاله (اسمه مع صاحب الجدول في نفس السطر) → ما نحكم */
 function tableStray(text, id, shifts, owners) {
@@ -1427,6 +1451,7 @@ function tableStray(text, id, shifts, owners) {
   if (!shifts.every(inTbl)) return false;
   const mine = nameSegments(text).filter(sg => sg.names.some(n => n.id === id) && !sg.names.some(n => own.has(n.id)));
   if (!mine.length) return false;
+  if (mine.some(sg => REFW.test(norm(sg.text)))) return false;                        // «يغطي عنها السبت» / «نفس دوام السبت» / «نفس الدوام» → وقته من جدولها صح، ما ينشال
   return !mine.some(sg => shifts.every(x => timeInText(hhmm(x.s), sg.text) && timeInText(hhmm(x.e), sg.text)));
 }
 /* (3.9.5) للخاص: رسالة فيها أكثر من طبيب وجدول أسبوع → الجدول لصاحبه بالمكان (آخر طبيب انذكر قبله). ids = اللي الذكاء رجّع لهم تغيير دوام (يفك سطر فيه اسمين) */
@@ -1441,8 +1466,8 @@ function weekParts(text, ids = []) {
   }
   return out;
 }
-// جدول توزيع بالأيام («السبت: د. فلانة ٤-١١ ⏎ الأحد: د. فلان ٩-٦»): كل سطر وقت فيه طبيب غير → مو جدول طبيب واحد
-const rosterLike = text => { const ids = new Set(); for (const ln of String(text || "").split(/\n/)) if (isWeekRow(ln)) for (const d of namedIn(ln, docs())) ids.add(d.id); return ids.size >= 2; };
+// جدول توزيع بالأيام («السبت: د. فلانة ٤-١١ ⏎ الأحد: د. فلان ٩-٦»): سطور الوقت نفسها فيها أطباء → كل سطر لصاحبه، مو جدول ينسأل عنه «حق مين؟»
+const rosterLike = text => { let n = 0; for (const ln of String(text || "").split(/\n/)) if (isWeekRow(ln) && (hasTitle(ln) || namedIn(ln, docs()).length)) n++; return n >= 2; };
 // مرشحين «الجدول حق مين؟»: الأسماء اللي في مقطع الجدول نفسه (مو كل اسم في الرسالة — «د. فلان إجازة» في سطر ثاني مو مرشح)
 function tableCands(text) { const t = nowR(), m = new Map(); for (const sg of nameSegments(text)) if (tableIn(sg.text, t.iso, t.wd)) for (const d of sg.names) m.set(d.id, d); return m.size ? [...m.values()] : namedIn(text, docs()); }
 const looseTable = text => { const t = nowR(), week = rosterLike(text) ? null : tableIn(text, t.iso, t.wd); return week ? { week, cands: tableCands(text).slice(0, 6) } : null; };
@@ -1455,7 +1480,7 @@ function weekFix1(evs, text, quoted, P, d0) {
   const mine = e => who(e)?.id === d.id && ((d0 ? DAYK : WEEK_K).has(e.kind) || (e.kind === "vacation" && e.start_date && e.start_date === e.end_date));   // «الأحد: إجازة» = مو يوم دوام، مو إجازة
   const out = (evs || []).filter(e => !mine(e)), nm = shortName(d.name);
   if (P.tmp) out.push({ doctor_id: d.id, name: nm, kind: "schedule_change", __tmp: P.tmp });
-  if (P.week) out.push({ doctor_id: d.id, name: nm, kind: "schedule_change", ...(P.tmp ? { __perm: true } : {}), __week: weekSch(P.week.groups), start_date: P.week.start || (!P.tmp && (evs || []).filter(e => !d0 || who(e)?.id === d.id).map(e => e.start_date).find(x => /^\d{4}-\d{2}-\d{2}$/.test(x || ""))) || "" });   // (3.9.5) مقطع طبيب: البداية من أحداثه هو (مو من إجازة طبيب ثاني في نفس الرسالة)
+  if (P.week) out.push({ doctor_id: d.id, name: nm, kind: "schedule_change", __week: weekSch(P.week.groups), start_date: P.week.start || (!P.tmp && (evs || []).filter(e => !d0 || who(e)?.id === d.id).map(e => e.start_date).find(x => /^\d{4}-\d{2}-\d{2}$/.test(x || ""))) || "" });   // (3.9.5) مقطع طبيب: البداية من أحداثه هو (مو من إجازة طبيب ثاني في نفس الرسالة)
   return Object.assign(out, { unclear: false, question: "" });
 }
 
@@ -1531,15 +1556,21 @@ const keyOf = ctx => ctx.m?.key ? { remoteJid: ctx.m.key.remoteJid, id: ctx.m.ke
 const dayDm = iso => `${DAYN[new Date(iso + "T12:00:00Z").getUTCDay()]} ${dm(iso)}`;
 async function putClarify(item) { const ref = db.doc("bot/pending_clarify"); await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => Date.now() - i.at < 24 * 3600e3 && i.code !== item.code && !(item.week && item.doctorId && i.week && i.doctorId === item.doctorId)), item].slice(-20) }); }); }
 async function dropPending(code) { const ref = db.doc("bot/pending_clarify"); await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { ...c, items: (c.items || []).filter(i => i.code !== code) }); }); }
-// جدول أسبوع انحفظ لطبيب من الخاص → أسئلة «ثابت ولا لتاريخ معين؟» القديمة حقته تنقفل (تصويت متأخر عليها كان بيرجّع الجدول القديم)
-async function closeWeekQs(ids) { const ref = db.doc("bot/pending_clarify"); await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}, keep = (c.items || []).filter(i => !(i.week && i.doctorId && ids.includes(i.doctorId))); if (keep.length !== (c.items || []).length) tx.set(ref, { ...c, items: keep }); }); }
+// جدول أسبوع انحفظ لطبيب (من الخاص أو من رسالة قروب ثانية) → أسئلة الجدول القديمة حقته تنقفل: «ثابت ولا لتاريخ معين؟» و«حق مين؟» اللي هو من مرشحيه
+//   (تصويت متأخر عليها كان بيرجّع الجدول القديم فوق الجديد)
+async function closeWeekQs(ids, except = "") {
+  const ref = db.doc("bot/pending_clarify"), closed = [];
+  const stale = i => i.week && i.code !== except && ((i.doctorId && ids.includes(i.doctorId)) || (!i.doctorId && (i.opts || []).some(o => o.act?.type === "whose" && ids.includes(o.act.id))));
+  await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}, keep = (c.items || []).filter(i => !stale(i)); closed.length = 0; for (const i of c.items || []) if (stale(i)) closed.push(i.code); if (closed.length) tx.set(ref, { ...c, items: keep }); });
+  return closed;
+}
 async function askWeek({ d, week }, ctx) {
   const t = nowR(), sch = weekSch(week.groups), code = "S" + code3().slice(0, 2);
   const opts = [{ label: "ثابت (بشكل دائم)", act: { type: "week" } }, { label: DATE_L, act: { type: "date" } }];
   for (const mate of vacMates(d, week.start || t.iso)) opts.push({ label: mateLabel(mate), act: { type: "week", back: mate.d.id } });
   opts.push({ label: "ولا شي — تجاهلها", act: { type: "none" } });
-  await putClarify({ code, at: Date.now(), text: String(ctx.text || "").slice(0, 600), by: ctx.by, doctorId: d.id, name: shortName(d.name), opts, week: { groups: week.groups, start: week.start || "" }, key: keyOf(ctx) });
-  await dmAdmin([`🤔 ${ctx.by} كتب في القروب:  #${code}`, `«${String(ctx.text || "").slice(0, 300)}»`, "", `د. ${shortName(d.name)} — جدول أسبوع${week.start ? " من " + dayDm(week.start) : ""}:`, weekTxt(sch), "",
+  await putClarify({ code, at: Date.now(), text: String(ctx.text || "").slice(0, 600), by: ctx.by, doctorId: d.id, name: shortName(d.name), opts, week: { groups: week.groups, start: week.start || "" }, key: keyOf(ctx), ...(ctx.dm ? { dm: true } : {}) });
+  await dmAdmin([...(ctx.dm ? [`📋 جدول الأسبوع اللي في رسالتك:  #${code}`] : [`🤔 ${ctx.by} كتب في القروب:  #${code}`, `«${String(ctx.text || "").slice(0, 300)}»`]), "", `د. ${shortName(d.name)} — جدول أسبوع${week.start ? " من " + dayDm(week.start) : ""}:`, weekTxt(sch), "",
     `الرسالة ما كتبت «ثابت» ولا تاريخ نهاية. اختر من الاستطلاع تحت، أو ${DATE_HINT}`].join("\n"));
   await askPoll(`د. ${shortName(d.name)} — جدول الأسبوع ثابت ولا لتاريخ معين؟ #${code}`, [...opts.map(o => o.label), "✍️ غلط — بكتب الصح"], "opt", { code });
 }
@@ -1547,7 +1578,7 @@ async function askWeek({ d, week }, ctx) {
 async function askTable({ week, cands }, ctx) {
   const sch = weekSch(week.groups), code = "S" + code3().slice(0, 2), t = nowR(), start = week.start && week.start > t.iso ? week.start : "";
   const opts = [...cands.map(d => ({ label: `د. ${shortName(d.name)}`.slice(0, 100), act: { type: "whose", id: d.id } })), { label: "ولا شي — تجاهلها", act: { type: "none" } }];
-  await putClarify({ code, at: Date.now(), text: String(ctx.text || "").slice(0, 600), by: ctx.by, doctorId: "", name: "", opts, week: { groups: week.groups, start }, key: keyOf(ctx) });   // بدون طبيب افتراضي: جواب مكتوب ما ينحفظ لأول مرشح
+  await putClarify({ code, at: Date.now(), text: String(ctx.text || "").slice(0, 600), by: ctx.by, doctorId: "", name: "", opts, week: { groups: week.groups, start }, key: keyOf(ctx), ...(ctx.dm ? { dm: true } : {}) });   // بدون طبيب افتراضي: جواب مكتوب ما ينحفظ لأول مرشح
   await dmAdmin([...(ctx.dm ? [`📋 في رسالتك جدول أسبوع${start ? " من " + dayDm(start) : ""}:  #${code}`] : [`🤔 ${ctx.by} كتب في القروب:  #${code}`, `«${String(ctx.text || "").slice(0, 300)}»`, "", `فيها جدول أسبوع${start ? " من " + dayDm(start) : ""}:`]), weekTxt(sch), "", "ما عرفت الجدول حق مين — اختر من الاستطلاع تحت، أو اكتب الصح بكلامك."].join("\n"));
   await askPoll(`جدول الأسبوع هذا حق مين؟ #${code}`, [...opts.map(o => o.label), "✍️ ولا واحد — بكتب الصح"], "opt", { code });
 }
@@ -1599,14 +1630,14 @@ async function applyOption(it, o) {
     if (du?.back && du.back !== d2.id) return applyOption(it2, { label: "لين يرجع", act: { type: "week", back: du.back } });
     if (mine && permSaid(mine)) return applyOption(it2, { label: "ثابت", act: { type: "week" } });
     await dropPending(it.code);                                                    // سؤال «حق مين؟» انجاوب → ينقفل، ويفتح سؤال المدة للطبيب المختار
-    await askWeek({ d: d2, week: it.week }, { text: it.text, by: it.by, m: it.key ? { key: it.key } : null }); return { ok: true, asked: true };
+    await askWeek({ d: d2, week: it.week }, { text: it.text, by: it.by, m: it.key ? { key: it.key } : null, dm: !!it.dm }); return { ok: true, asked: true };
   }
   if (a.type === "week") {                                                         // جدول أسبوع كامل: ثابت، أو مؤقت (لين تاريخ / لين يرجع زميله) ويرجع لحاله
     if (!it.week) return { ok: false, why: "ما لقيت الجدول" };
     const t = nowR(), sch = weekSch(it.week.groups), st = it.week.start && it.week.start > t.iso ? it.week.start : "", nm = shortName(d.name), tmp = a.until || a.back;
     const ev = tmp ? { kind: "schedule_change", doctor_id: d.id, name: nm, __tmp: { days: sch.days, shifts: sch.shifts, alts: sch.alts || [], from: st || t.iso, until: a.until || "", back: a.back || "" } }
       : { kind: "schedule_change", doctor_id: d.id, name: nm, __perm: true, __week: sch, start_date: st };
-    const cx = { text: "", by, rep: [], confirmed: true }, done = await apply([ev], cx);
+    const cx = { text: "", by, rep: [], confirmed: true, qcode: it.code }, done = await apply([ev], cx);
     const bad = done.length ? await verifyApplied([ev], cx).catch(err => [String(err?.message || err)]) : ["ما انطبق"];
     return { ok: !bad.length, why: bad.join("، "), msg: `د. ${nm} — جدول أسبوع${st ? " من " + dayDm(st) : ""} (${tmp ? (a.until ? "مؤقت لين " + dayDm(a.until) : "مؤقت " + o.label) + "، وبعدها يرجع لدوامه" : "ثابت"}):\n${weekTxt(sch)}${st ? "\nينطبق يومها" : ""}` };
   }
@@ -2196,7 +2227,9 @@ export async function handleAdminMessage(m, phone, text) {
   { const uc = uCmd(text); if (uc) { await dmAdmin(uc); return true; } }              // (3.8.0) «الفهم الجديد» / «شغل الفهم الجديد» / «اختبار الفهم» / «الأسئلة لي»
   // (3.8.0) جواب أنس على سؤال البوت بالكتابة (بدل الضغط على التصويت)
   { const ciA = m.message?.extendedTextMessage?.contextInfo, qtA = ciA?.quotedMessage?.conversation || ciA?.quotedMessage?.extendedTextMessage?.text || ciA?.quotedMessage?.pollCreationMessage?.name || ciA?.quotedMessage?.pollCreationMessageV3?.name || "";
-    const ans = guardOn() && !(ciA?.isForwarded || ciA?.forwardingScore > 0) ? pickAnswer(text, qtA) : null;
+    let ans = guardOn() && !(ciA?.isForwarded || ciA?.forwardingScore > 0) ? pickAnswer(text, qtA) : null;
+    // (3.9.5) سؤال جدول («حق مين؟» / «ثابت ولا لتاريخ معين؟») انسأل بعد سؤال الحارس → الجواب المكتوب بدون سحب («1» / «تجاهل») له هو، مو للأقدم
+    if (ans && !qtA && ((await db.doc("bot/pending_clarify").get().catch(() => null))?.data()?.items || []).some(i => i.week && i.at > ans.p.at)) ans = null;
     if (ans?.opt) { await onGuardVote(ans.opt, { id: ans.p.id }, { say: t => dmAdmin(t) }); return true; }
     if (ans?.write && !isQuestion(text)) {
       const r = await reprocess({ text, quoted: ans.p.text, by: ans.p.by, key: ans.p.key }).catch(e => ({ ok: false, why: String(e?.message || e).slice(0, 120) }));
@@ -2462,9 +2495,6 @@ async function groupOld(m) {
     }
     const who0 = strangerIn(text, []);
     if (who0 && STATUS_W.test(norm(text)) && (fromMajed || admins.length)) { noteGroup(by, text, `«${who0}» مو في الجدول — سألت ${fromMajed ? "ماجد" : ASKEE}`); glog(`«${who0}» مو في الجدول — سألت`, "asked"); await askClarify(m, text, by, Object.assign(evs, { newName: who0, question: `ما لقيت «${nameLike(text, who0)}» في الجدول — مين تقصد؟ (أو «تجاهل»)` }), fromMajed ? "majed" : ""); return; }
-    // (3.9.5) ما طلع ولا حدث والرسالة فيها جدول أسبوع جنب أسماء أطباء (أكثر من واحد، فما انربط) → ما نسكت: «الجدول حق مين؟»
-    { const lt = !m.__guardReply && !m.__fwd && admins.length ? looseTable(text) : null;
-      if (lt && lt.cands.length) { await askTable(lt, { text, by, m }); noteGroup(by, text, "فيها جدول أسبوع وما عرفت حق مين — سألت " + ASKEE); glog("جدول أسبوع ما انعرف صاحبه — سألت", "asked"); return; } }
     noteGroup(by, text, evs.unclear || evs.unknown ? "ما فيها تغيير واضح لطبيب — تجاهلتها بدون سؤال" : "ما فيها شي عن الأطباء — تجاهلتها"); glog("تجاهلتها — مو عن حالة طبيب", "ignored"); return;
   }
   if (evs.unclear && (fromMajed || admins.length)) {

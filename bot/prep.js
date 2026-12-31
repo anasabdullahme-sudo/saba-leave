@@ -157,9 +157,14 @@ export function scanHours(text, at = Date.now()) {
   }
   // (3.9.5) أكثر من طبيب وكل سطر فيه يومه («السبت د. فلانة ٤-١١ ⏎ الأحد د. فلان ٩-٦») → كل طبيب أيام سطره بس، مو كل أيام الرسالة.
   //   سطر بدون يوم ياخذ أيام الرسالة مثل قبل («الأحد والإثنين: ⏎ د. فلانة ٤-١١ ⏎ د. فلان ٩-٦»)
-  const split = new Set(rows.map(r => r.d.id)).size > 1 && rows.some(r => r.own.size);
+  //   بس لو ما فيه يوم في رأس الرسالة وأول سطر طبيب فيه يومه: «دوام بكرة الجمعة: ⏎ د. فلانة ٤-١١ ⏎ د. فلان ٥-١٠ بدل السبت» تبقى مثل قبل.
+  //   سطر بدون يوم تحت سطر بيومه ياخذ يوم اللي فوقه («السبت د. فلانة ٤-١١ ⏎ ود. فلان ٩-٦ ⏎ الأحد د. فلانة ٩-٦ ⏎ ود. فلان ٤-١١»)
+  const head = raw.split(/\n/).some(ln => !rows.some(r => r.ln === ln) && datesIn(ln).size);
+  const split = new Set(rows.map(r => r.d.id)).size > 1 && !head && rows[0].own.size > 0;
+  let cur = dates;
   for (const { ln, rg, d, own } of rows) {
-    for (const date of split && own.size ? own : dates) {
+    if (split && own.size) cur = own;
+    for (const date of split ? cur : dates) {
       const wd = new Date(date + "T12:00:00Z").getUTCDay(), sh = (d.alts || []).find(g => (g.days || []).includes(wd))?.shifts || d.shifts || [], h3 = new Date(at + 3 * 3600e3);
       const r = fitHours(sh, rg, { now: date === t.iso && date === now ? h3.getUTCHours() * 60 + h3.getUTCMinutes() : null }); if (!r) continue;
       out.push({ id: d.id, name: d.name, date, from: r.f, until: r.t, line: ln.trim() });
