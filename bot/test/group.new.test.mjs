@@ -83,4 +83,15 @@ const ticked = s => s.some(x => x.jid === GROUP && x.content?.react?.text === "�
   weak.set("هند وقف", { events: [E("هند", "stop")] }); await send("هند وقف"); await tick(60); is(UM._umode.state.days[T0].same === 1, "نفس الفهم → «نفس الحالي»", UM._umode.state.days);
   _setStrongMock(async q => /أنت حكم/.test(q.system) ? { items: [{ n: 1, better: /أ: [^\n]*بدر/.test(q.contents[0].parts[0].text) ? "أ" : "ب", why: "ما نسى بدر" }] } : null); const j = await UM.judge(T0); is(/الجديد أصح 1/.test(j) && /قرا 2 رسالة/.test(j), "ملخص الصبح: مين الأصح", j);
   is(/مراقب/.test(toOwner(await dm("الفهم الجديد"))), "أمر الحالة"); await dm("شغل الفهم الجديد"); eq(UM.uMode(), "new", "أمر التشغيل"); await dm("وقف الفهم الجديد"); eq(UM.uMode(), "old", "أمر الإيقاف"); }
+/* ---------- (3.9.5) جدول أسبوع: «ثابت ولا لتاريخ معين؟» حتى مع القارئ الجديد ---------- */
+{ const rows = [E("هند", "schedule", { days: [6, 0], at: "16:00", until: "22:00" }), E("هند", "schedule", { days: [1, 2], at: "09:00", until: "17:00" })];
+  await reset(); await dm("شغل الفهم الجديد"); eq(UM.uMode(), "new", "القارئ الجديد شغال");
+  let s = await send("د هند الجهني دوامها السبت والاحد من 4 لين 10\nوالاثنين والثلاثاء من 9 لين 5", rows);
+  is(polls(s).some(p => /هند الجهني — جدول الأسبوع ثابت ولا لتاريخ معين/.test(p.content.poll.name)), "جدول أسبوع وما انكتبت مدته → ينسأل أنس", toOwner(s));
+  eq([(D("h1").alts || []).length, D("h1").shifts, P().length, ticked(s)], [0, [{ s: 780, e: 1260 }], 0, false], "وما ينحفظ شي ولا ✅ قبل الجواب");
+  await reset(); s = await send("د هند الجهني دوامها الثابت السبت والاحد من 4 لين 10\nوالاثنين والثلاثاء من 9 لين 5", rows);
+  is(!polls(s).length && (D("h1").alts || []).length === 1 && ticked(s), "«دوامها الثابت» مكتوبة → ينحفظ على طول مثل قبل", toOwner(s));
+  await reset(); s = await send("هند كل خميس من 9 لين 5", [E("هند", "schedule", { days: [4], at: "09:00", until: "17:00" })]);
+  is(!polls(s).some(p => /جدول الأسبوع/.test(p.content.poll.name)), "«كل خميس من 9 لين 5» مو جدول أسبوع → بدون السؤال الجديد", toOwner(s)); }
+
 console.log(`\n${ok}/${ok + bad} ${bad ? "❌" : "✅"}`); process.exit(bad ? 1 : 0);
