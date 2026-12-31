@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import { can } from "./perms.js";
 import { fitHours, hourRanges } from "./rules.js";
+import { isWeekRow, hasTitle } from "./week.js";
 import nodePath from "node:path";
 
 const STORE = process.env.STORE_DIR || (fs.existsSync("/data") ? "/data/store" : "./store");
@@ -143,7 +144,10 @@ export function scanHours(text, at = Date.now()) {
     for (const d of [...dates]) if (d < now) dates.delete(d);
     return dates;
   };
-  const dates = datesIn(raw);
+  // (3.9.5) سطور جدول أسبوع (يوم + وقت بدون طبيب، سطرين فأكثر) أيامها للجدول نفسه — ما تتوزع على سطر طبيب ثاني في الرسالة
+  //   («د. فلان من ٨ الى ٤ ⏎ ودكتورة فلانة ⏎ السبت والأحد ٤-١١ ⏎ والاثنين ٩-٦»: الأول كان ياخذ حالة يوم لكل أيام جدولها)
+  const tbl = raw.split(/\n/).filter(ln => isWeekRow(ln) && !hasTitle(ln)), L = tbl.length >= 2 ? raw.split(/\n/).filter(ln => !tbl.includes(ln)) : raw.split(/\n/);
+  const dates = datesIn(L.join("\n"));
   if (!dates.size) return [];
   const out = [], rows = [];
   for (const ln of raw.split(/\n/)) {
@@ -159,7 +163,7 @@ export function scanHours(text, at = Date.now()) {
   //   سطر بدون يوم ياخذ أيام الرسالة مثل قبل («الأحد والإثنين: ⏎ د. فلانة ٤-١١ ⏎ د. فلان ٩-٦»)
   //   بس لو ما فيه يوم في رأس الرسالة وأول سطر طبيب فيه يومه: «دوام بكرة الجمعة: ⏎ د. فلانة ٤-١١ ⏎ د. فلان ٥-١٠ بدل السبت» تبقى مثل قبل.
   //   سطر بدون يوم تحت سطر بيومه ياخذ يوم اللي فوقه («السبت د. فلانة ٤-١١ ⏎ ود. فلان ٩-٦ ⏎ الأحد د. فلانة ٩-٦ ⏎ ود. فلان ٤-١١»)
-  const head = raw.split(/\n/).some(ln => !rows.some(r => r.ln === ln) && datesIn(ln).size);
+  const head = L.some(ln => !rows.some(r => r.ln === ln) && datesIn(ln).size);
   const split = new Set(rows.map(r => r.d.id)).size > 1 && !head && rows[0].own.size > 0;
   let cur = dates;
   for (const { ln, rg, d, own } of rows) {
