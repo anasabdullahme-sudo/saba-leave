@@ -90,7 +90,12 @@ const UNTILX = new RegExp("(?:^|\\s)(?:لين|الين|الى|الي|حتى|لح
 // يوم البداية: «٢٨/١١» أو «ابتداء من السبت» / «من يوم السبت» / «من الأسبوع الجاي»
 export function startOf(text, today, wdToday) {
   const n = hideDates(norm(text)), D = mkDate(today, wdToday);
-  const f = FROMX.exec(n); if (f) { const x = whenOf(f[1], D); if (x) return x; }
+  const f = FROMX.exec(n); if (f) {
+    // (3.9.5) «من السبت 16/1» → التاريخ المكتوب بعد اليوم، مو أقرب سبت (كان الجدول يبدأ قبل موعده بأسبوعين)
+    const dt = /^ت/.test(f[1]) ? null : /^\s*(?:الموافق\s+|بتاريخ\s+|تاريخ\s+)?ت(\d{1,2})ت(\d{1,2})ت/.exec(n.slice(f.index + f[0].length));
+    //   بس لو التاريخ يوافق نفس اليوم المكتوب (16/1 = سبت) — غير كذا مثل قبل
+    const dx = dt ? D.dm(dt[1], dt[2]) : null, wx = whenOf(f[1], D), same = dx && wx && new Date(dx + "T12:00:00Z").getUTCDay() === new Date(wx + "T12:00:00Z").getUTCDay();
+    const x = same ? dx : wx; if (x) return x; }
   // (3.9.5) «لين 15/1» نهاية مو بداية — ما ينقرا تاريخها بداية
   const d = /ت(\d{1,2})ت(\d{1,2})ت/.exec(n.replace(/(^|\s)(?:لين|الين|الي|حتي|لغايه|لحد)\s+(?:تاريخ\s+|يوم\s+)?ت\d{1,2}ت\d{1,2}ت/g, " ")); if (d) { const x = D.dm(d[1], d[2]); if (x) return x; }
   if (/(^|\s)(و)?(من\s+)?(ال)?اسبوع\s+(الجاي|القادم|الياي|اللي بعده)/.test(n)) return D.sat();
@@ -173,7 +178,11 @@ export function planOf(text, today, wd, hour = 12, { any = false } = {}) {
     const fr0 = wk.findIndex(x => x.row), pre0 = wk.slice(0, fr0 < 0 ? wk.length : fr0).map(x => x.p).join("\n");
     // (3.9.5) «إجازة لين 15/1 وبعدها دوامها: …» → الجدول يبدأ بعد ذاك التاريخ. لازم «وبعدها» قبل سطور الجدول والتاريخ قبلها
     //   («دوامها لين 15/1: … ⏎ وبعدها ترجع لدوامها العادي» = نهاية الجدول، مو بدايته)
-    if (!start) { const m = THEN1.exec(pre0); if (m) { const e = endDateIn(unhide(pre0.slice(0, m.index)), today, wd); if (e) start = isoAdd(e, 1); } }
+    //   «إجازة من 3/1 لين 10/1 وبعدها دوامها…»: «من 3/1» بداية الإجازة مو بداية الجدول → 11/1 (إلا لو بعد «وبعدها» بداية مكتوبة)
+    { const m = THEN1.exec(pre0); if (m) {
+      const e = endDateIn(unhide(pre0.slice(0, m.index)), today, wd), aft = startOf(unhide(pre0.slice(m.index + m[0].length)), today, wd);
+      if (aft) start = aft; else if (e && (!start || start <= e)) start = isoAdd(e, 1);
+    } }
     if (tmp && (!start || start <= tmp.until)) { start = isoAdd(tmp.until, 1); if (new Date(start + "T12:00:00Z").getUTCDay() === 5) start = isoAdd(start, 1); }   // الثابت يبدأ بعد المؤقت (المؤقت يخلص الخميس → السبت، مو الجمعة)
     week = { groups: G, start: start || "" };
   }
@@ -205,6 +214,8 @@ export const notPerm = text => { const n = punct(text); if (NEG_PERM.test(n)) re
 export const permSaid = text => PERM_X.test(punct(text)) && !notPerm(text);
 /** النص اللي تنقرا منه مدة جدول الأسبوع (بدون الفترة المؤقتة ولا مدة الإجازة اللي قبل «وبعدها / ومن السبت») — ما فيه جدول → النص نفسه */
 export const durTextOf = (text, today, wd) => planOf(text, today, wd, 12, { any: true })?.dur ?? String(text || "");
+/** النص اللي تنقرا منه «ثابت»: رسالة فيها فترة مؤقتة ثم جدول → جزء الجدول بس («بدل دوامها الثابت هالأسبوع ١-٨ ⏎ ومن الأسبوع الجاي دوامها: …» ما تخلي الجدول ثابت) */
+export const permTextOf = (text, today, wd) => { const p = planOf(text, today, wd, 12, { any: true }); return p?.tmp && p.week ? p.dur : String(text || ""); };
 /** نهاية بتاريخ مكتوب: «لين 15/1» / «إلى يوم 15/1» → ISO (تاريخ بس — «لين الخميس» ممكن تكون من أيام الجدول نفسه) */
 export function endDateIn(text, today, wd) {
   const m = /(?:^|\s)(?:لين|الين|الي|حتي|لغايه|لحد)\s+(?:تاريخ\s+|يوم\s+)?(\d{1,2})\s*\/\s*(\d{1,2})(?!\s*\d)/.exec(norm(text)); if (!m) return null;

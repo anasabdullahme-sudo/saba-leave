@@ -5,7 +5,7 @@
 // القروب ما يتغيّر: ✅ بس.
 
 import { startIn, depFor, cleanName, specOfName, extrasIn, missing, dayAr, announce } from "./newdoc.js";   // (3.8.4) الطبيب الجديد
-import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap, endDateIn, permSaid, notPerm, durTextOf } from "./week.js";
+import { altsOf, shiftsFor as shFor, planOf, weekSch, startOf, weekTxt, weekMap, endDateIn, permSaid, notPerm, durTextOf, permTextOf } from "./week.js";
 import { ai, aiReady } from "./ai.js";
 import { block as changeLog } from "./changelog.js";
 import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName, deniesVacation, realBranch, coverWord, standingCover, coverPairs, coverSaid, coverRest, saidYesRemove, saidKeep, lastDayIn, afterLastDay, lastDayPlan, untilDayIn, bawadiHours, bawadiFit, endWritten } from "./rules.js";
@@ -611,7 +611,8 @@ export async function handle(m, text, { forwarded = false } = {}) {
         if (du?.until) return { ...a, end_date: du.until };
         if (du?.back && du.back !== a.doctor_id) return { ...a, until_return_of: du.back };
         // «ثابت» من كلامه عن الجدول نفسه بس: مو من رسالة سابقة («ثابت» جواب سؤال قبله) ولا من نص البوت المقتبس («ثابت ولا لتاريخ معين؟») ولا سطر طبيب ثاني
-        if ((permSaid(own) || PERMW.test(nn(own))) && !notPerm(own)) return a;
+        const pt = permTextOf(own, A.nowR().iso, A.nowR().wd);                    // فترة مؤقتة ثم جدول → «ثابت» من جزء الجدول بس
+        if ((permSaid(pt) || PERMW.test(nn(pt))) && !notPerm(pt)) return a;
         held.push(a); return null;
       }
       if (dur) return { ...a, ...(dur.start && !ISO(a.start_date) ? { start_date: dur.start } : {}), ...(dur.until ? { end_date: dur.until } : {}), ...(dur.back ? { until_return_of: dur.back } : {}) };
@@ -772,6 +773,11 @@ function durOf(text, start) {
   if (/(^|\s)(لمده\s+)?اسبوع(\s|$)/.test(s)) return { until: A.isoPlus(base, 6) };
   if (/(^|\s)(لمده\s+)?شهر(\s|$)/.test(s)) return { until: A.isoPlus(base, 29) };
   if (/(^|\s)يومين(\s|$)/.test(s)) return { until: A.isoPlus(base, 1) };
+  if (/(^|\s)(لمده\s+)?شهرين(\s|$)/.test(s)) return { until: A.isoPlus(base, 59) };
+  if ((m = /(?<![\d\/:.-])(\d{1,2}|ثلاثه?|اربعه?|خمسه?|سته?)\s*(اسابيع|اشهر|شهور)(\s|$)/.exec(s))) { const k = +m[1] || { ثلاث: 3, ثلاثه: 3, اربع: 4, اربعه: 4, خمس: 5, خمسه: 5, ست: 6, سته: 6 }[m[1]]; if (k > 0 && k <= 12) return { until: A.isoPlus(base, k * (m[2] === "اسابيع" ? 7 : 30) - 1) }; }
+  // «لين نهاية الشهر / الأسبوع» — لازم «لين» قبلها («دوامه نهاية الأسبوع ٤-١١» = أيام الويكند، مو مدة)
+  if (/(^|\s)(?:(?:لين|الين|الي|حتي|لغايه|لحد)\s+|ل)(نهايه|اخر)\s+(ال|هال|هذا ال)?شهر(\s|$)/.test(s)) { const y = +base.slice(0, 4), mo = +base.slice(5, 7), e = `${base.slice(0, 8)}${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`; return e > base ? { until: e } : null; }   // آخر يوم في الشهر نفسه → مو واضح، ينسأل
+  if (/(^|\s)(?:(?:لين|الين|الي|حتي|لغايه|لحد)\s+|ل)(نهايه|اخر)\s+(ال|هال|هذا ال)?اسبوع(\s|$)/.test(s)) { let x = base; for (let i = 0; i < 7 && new Date(x + "T12:00:00Z").getUTCDay() !== 4; i++) x = A.isoPlus(x, 1); return x > base ? { until: x } : null; }
   if ((m = /(?<![\d\/:.-])(\d{1,2})\s*(ايام|يوم)(\s|$)/.exec(s)) && +m[1] > 0 && +m[1] <= 60) return { until: A.isoPlus(base, +m[1] - 1) };
   for (const [w, k] of [["ثلاث", 3], ["ثلاثه", 3], ["اربع", 4], ["اربعه", 4], ["خمس", 5], ["خمسه", 5], ["ست", 6], ["سته", 6], ["سبع", 7], ["سبعه", 7], ["عشر", 10], ["عشره", 10]]) if (new RegExp(`(^|\\s)${w}\\s+(ايام|يوم)`).test(s)) return { until: A.isoPlus(base, k - 1) };
   const ds = [...s.matchAll(/(?<![\d:])(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?(?![\d:])/g)].map(x => toISO(x[0])).filter(Boolean);
@@ -788,7 +794,7 @@ export function weekDur(text, start) {
   const t = A.nowR(), base = ISO(start) && start > t.iso ? start : t.iso;
   // المدة تنقرا من جزء الجدول بس: بدون الفترة المؤقتة اللي قبله، ولا مدة الإجازة اللي قبل «وبعدها / ومن السبت»
   //   («إجازة لين 15/1 وبعدها دوامها: …» ← نهاية الإجازة مو نهاية الجدول · «رجعت من الإجازة ودوامها لين 15/1: …» ← نهاية الجدول)
-  const txt = durTextOf(text, t.iso, t.wd), s = nn(txt);
+  const txt = durTextOf(text, t.iso, t.wd), s = nn(txt).replace(/[:؛،,.!؟?]+(?=\s|$)/gm, " ");
   let m = /(?:^|\s)(?:لين|الين|الى|الي|حتى|حتي|لغايه|لحد)\s+(?:ما\s+|ان\s+)?((?:يرجع|ترجع|رجوع|عوده)\s+\S.*)$/m.exec(s);
   if (m) { const r = durOf("لين " + m[1], base); if (r?.back) return onLeave(r.back, base) ? { back: r.back } : null; }   // مو مسجّل عليه إجازة → ما نربط الدوام برجوعه (كان يرجع لحاله بعد دقيقة) → ينسأل
   const e = endDateIn(txt, t.iso, t.wd); if (e) return e >= base ? { until: e } : null;
@@ -798,18 +804,39 @@ export function weekDur(text, start) {
   return null;
 }
 // جواب مكتوب على سؤال الجدول = اسم / مدة / «ثابت» بس. أي كلمة غيرها (إجازة، وقف، مو، جدول جديد…) = رسالة جديدة مو جواب → تمشي طريقها العادي
-const ANS_W = new Set("حق حقت حقه حقها تبع الجدول جدول دوام دوامه دوامها الدوام هو هي د دكتور دكتوره الدكتور الدكتوره لين الين الي حتي لغايه لحد ما ان يرجع ترجع رجوع عوده يجي تجي يباشر تباشر من يوم تاريخ بكره بكرا غدا اليوم نهايه اخر الشهر الاسبوع الجاي القادم هالاسبوع هذا اسبوع اسبوعين اسابيع شهر شهرين ايام يومين لمده مده ثابت ثابته دايم دايمه دائم دائمه بشكل علي طول علطول نهائي مؤقت مؤقتا موقت موقتا بس فقط ايوه نعم اي اجازته اجازتها الاجازه يناير فبراير مارس ابريل مايو يونيو يوليو اغسطس سبتمبر اكتوبر نوفمبر ديسمبر سبت احد اثنين ثلاثاء ثلاثا اربعاء اربعا خميس جمعه ثلاث ثلاثه اربع اربعه خمس خمسه ست سته سبع سبعه عشر عشره".split(" "));
+const ANS_W = new Set("حق حقت حقه حقها تبع الجدول جدول دوام دوامه دوامها الدوام هو هي د دكتور دكتوره الدكتور الدكتوره لين الين الي حتي لغايه لحد ما ان يرجع ترجع رجوع عوده يجي تجي يباشر تباشر من يوم تاريخ بكره بكرا غدا اليوم نهايه اخر الشهر الاسبوع الجاي القادم هالاسبوع هذا اسبوع اسبوعين اسابيع شهر شهرين ايام يومين لمده مده ثابت ثابته دايم دايمه دائم دائمه بشكل علي طول علطول نهائي مؤقت مؤقتا موقت موقتا بس فقط ايوه نعم اي اجازته اجازتها الاجازه يناير فبراير مارس ابريل مايو يونيو يوليو اغسطس سبتمبر اكتوبر نوفمبر ديسمبر سبت احد اثنين ثلاثاء ثلاثا اربعاء اربعا خميس جمعه ثلاث ثلاثه اربع اربعه خمس خمسه ست سته سبع سبعه عشر عشره اشهر شهور خله خليه خليها خلها خلي يكون تكون شاء الله انشالله طبعا اكيد لا تخلص يخلص تنتهي ينتهي بعد".split(" "));
 const nameToks = d => nn(A.shortName(d?.name || "")).split(/\s+/).filter(w => w.length >= 2);
+const UNTILS = new Set(["لين", "الين", "الي", "حتي", "لغايه", "لحد"]), MONW = "يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر";
+const UNITW = new RegExp("^(ايام|يوم|اسابيع|اسبوع|اشهر|شهور|شهر|" + MONW + ")$");
 function pureAns(text, docsOk = []) {
   if (String(text || "").split(/\n+/).filter(l => l.trim()).length > 2) return false;
   const names = new Set([...docsOk, ...mentioned(text, A.docs())].flatMap(nameToks));
-  const toks = nn(text).replace(/\d{1,2}\s*[\/\-.]\s*\d{1,2}(\s*[\/\-.]\s*\d{2,4})?/g, " 0 ").replace(/[^\u0621-\u064A0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+  const flat = nn(text).replace(/\d{1,2}\s*[\/.]\s*\d{1,2}(\s*[\/.]\s*\d{2,4})?/g, " تاريخ ");
+  // وقت دوام («من 4 الى 11» / «٤-١١») = رسالة جديدة (حالة يوم لطبيب)، مو جواب
+  if (/\d\s*[-–]\s*\d/.test(flat) || /\d{1,2}(:\d{2})?\s*(ص|م|صباحا|مساء)?\s+(الي|لين|ل)\s+(الساعه\s+)?\d/.test(flat)) return false;
+  const toks = flat.replace(/[^\u0621-\u064A0-9\s]/g, " ").split(/\s+/).filter(Boolean);
   if (!toks.length || toks.length > 12) return false;
   const ok = w => /^\d+$/.test(w) || ANS_W.has(w) || names.has(w) || (w.startsWith("ال") && ANS_W.has(w.slice(2)));
-  return toks.every(w => ok(w) || (/^(لل|ل|و|ب|ف)./.test(w) && [w.replace(/^(لل|ل|و|ب|ف)/, ""), "ال" + w.replace(/^لل/, "")].some(ok)));
+  if (!toks.every(w => ok(w) || (/^(لل|ل|و|ب|ف)./.test(w) && [w.replace(/^(لل|ل|و|ب|ف)/, ""), "ال" + w.replace(/^لل/, "")].some(ok)))) return false;
+  for (let i = 0; i < toks.length; i++) {
+    const w = toks[i], pv = toks[i - 1] || "", nx = toks[i + 1] || "";
+    if (/^\d+$/.test(w) && !UNITW.test(nx)) return false;                                   // رقم لحاله («لين 10»: تاريخ ولا ساعة؟) مو واضح
+    if (/^(اليوم|بكره|بكرا|غدا)$/.test(w) && !UNTILS.has(pv)) return false;                  // «فلانة اليوم / بكرة …» حالة يوم، مو مدة
+    if (/^(اجازته|اجازتها|الاجازه)$/.test(w) && !/^(من|نهايه|تخلص|يخلص|تنتهي|ينتهي|بعد)$/.test(pv)) return false;   // «فلانة اجازتها لين 15/1» إجازة جديدة («لين ترجع من اجازتها» جواب)
+    if (w === "لا" && i > 0) return false;
+  }
+  return true;
 }
-// مدة من جواب مكتوب: «15/1» أو «الخميس» لحالها = «لين …» · «الى / حتى» = «لين»
-const ansDur = (text, base) => { const x = lat(String(text || "")).trim(), bare = /^(يوم\s+)?(\d{1,2}\s*[\/\-.]\s*\d{1,2}(\s*[\/\-.]\s*\d{2,4})?|\d{1,2}\s+[\u0621-\u064A]+)$/.test(x) || (wdW(nn(x).replace(/^(يوم\s+)?(ال)?/, "")) != null && nn(x).split(/\s+/).length <= 2); return durOf(bare ? "لين " + x : x.replace(/(^|\s)(الى|إلى|الي|حتى|حتي)(?=\s)/g, "$1لين"), base); };
+// مدة من جواب مكتوب: «15/1» أو «15 يناير» أو «الخميس» لحالها = «لين …» · «الى / حتى / لتاريخ / ينتهي» = «لين»
+const WD_ONLY = /^(يوم\s+)?(ال)?(سبت|احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه)(\s+(الجاي|القادم|الجايه|القادمه))?$/;
+const ansDur = (text, base) => {
+  const x = lat(String(text || "")).trim().replace(/[:؛،,.!؟?]+$/, "").trim().replace(/^(?:ل?تاريخ|ينتهي|تنتهي|يخلص|تخلص)\s+(?=\S)/, "لين "), n = nn(x);
+  const bare = new RegExp("^(يوم\\s+)?(\\d{1,2}\\s*[\\/\\-.]\\s*\\d{1,2}(\\s*[\\/\\-.]\\s*\\d{2,4})?|\\d{1,2}\\s+(" + MONW + "))$").test(n) || WD_ONLY.test(n) || /^(نهايه|اخر)\s+(ال|هال)?(شهر|اسبوع)$/.test(n);
+  return durOf(bare ? "لين " + x : x.replace(/(^|\s)(الى|إلى|الي|حتى|حتي)(?=\s)/g, "$1لين"), base);
+};
+// الجواب بدون اسم الطبيب ولقبه («ريم 15/1» → «15/1»)
+const sansName = (raw, d) => { const nm = nameToks(d); return String(raw || "").split(/\s+/).filter(w => { const x = nn(w).replace(/[^\u0621-\u064A]/g, ""); return !x || !(/^(و|ل|لل)?(ال)?(دكتور|دكتوره|د)$/.test(x) || nm.includes(x) || nm.includes(x.replace(/^(لل|ل|و|ب)/, ""))); }).join(" "); };
+const ORDW = { الاول: 1, الاولي: 1, اول: 1, الثاني: 2, الثانيه: 2, ثاني: 2, الثالث: 3, الثالثه: 3, ثالث: 3, الرابع: 4, الرابعه: 4 };
 const shortMsg = t => String(t || "").length <= 140 && String(t || "").split(/\n+/).filter(l => l.trim()).length <= 3;
 function askDurText(acts) {
   const t = A.nowR(), start = acts.map(a => ISO(a.start_date) && a.start_date > t.iso ? a.start_date : t.iso).sort()[0];
@@ -868,7 +895,11 @@ async function durPre(text, quoted) {
   const raw = lat(text).replace(/[️⃣.!،,]/g, "").trim();
   const runOpt = async n => { const L = await execute([{ type: "option", code: it.code, n }], items, []); return L.length ? L.join("\n") : { quiet: true }; };
   if (/^[1-9]$/.test(raw) && it.opts[+raw - 1]) return runOpt(+raw);
-  if (it.week?.groups?.length && /^(تجاهل|تجاهلها|تجاهله|ولا شي|ولا شيء|لا شي|الغ|الغي|الغها|الغاء|كنسل)$/.test(nn(raw).trim())) { const i0 = it.opts.findIndex(o => o.act?.type === "none"); if (i0 >= 0) return runOpt(i0 + 1); }
+  if (it.week?.groups?.length) {
+    const q0 = nn(raw).trim().replace(/^(الخيار|خيار|الرقم|رقم)\s+/, ""), k0 = /^[1-9]$/.test(q0) ? +q0 : ORDW[q0];   // «الأول» / «رقم 2»
+    if (k0 && it.opts[k0 - 1]) return runOpt(k0);
+    if (/^(خلاص\s+)?(تجاهل|تجاهلها|تجاهله|ولا شي|ولا شيء|لا شي|الغ|الغي|الغه|الغيه|الغها|الغيها|الغاء|كنسل|لا تحفظ|لا تحفظه|لا تحفظها)$/.test(nn(raw).trim())) { const i0 = it.opts.findIndex(o => o.act?.type === "none"); if (i0 >= 0) return runOpt(i0 + 1); }
+  }
   { // (3.9.5) «جدول الأسبوع هذا حق مين؟»: يكتب اسم الطبيب (ومعه المدة لو يبي) → للطبيب اللي سمّاه، مو لأول مرشح
     const wi = it.opts.map((o, i) => (o.act?.type === "whose" ? i : -1)).filter(i => i >= 0);
     if (wi.length && it.week?.groups?.length) {
@@ -880,9 +911,9 @@ async function durPre(text, quoted) {
       const part = d => !!d && nameToks(d).some(w => w.length >= 3 && ptoks.has(w)), all = d => !!d && nameToks(d).every(w => ptoks.has(w));
       let hit = wi.filter((_, k) => part(cands[k])); if (hit.length > 1) { const f = wi.filter((_, k) => all(cands[k])); if (f.length === 1) hit = f; }
       const today = A.nowR().iso, st = it.week.start && it.week.start > today ? it.week.start : "";
-      const du = ansDur(text, st || today), perm = (permSaid(raw) || PERMW.test(nn(raw))) && !notPerm(raw);
       const other = !hit.length ? mentioned(pt, A.docs()) : [];                   // سمّى طبيب مو من المرشحين (أنس أدرى) → له، بس لازم معه المدة
       const id = hit.length === 1 ? it.opts[hit[0]].act.id : other.length === 1 ? other[0].id : null;
+      const du = ansDur(text, st || today) || (id ? ansDur(sansName(raw, docOf(id)), st || today) : null), perm = (permSaid(raw) || PERMW.test(nn(raw))) && !notPerm(raw);   // «ريم 15/1»
       if (!id) return du || perm ? `الجدول لمين؟ اختر الدكتور من الاستطلاع، أو اكتب اسمه مع المدة («د. فلان لين 15/1»).  #${it.code}` : null;
       const okDu = du && (du.until || (du.back && du.back !== id && onLeave(du.back, st || today)));
       if (!okDu && !perm) return hit.length === 1 ? runOpt(hit[0] + 1) : `اكتب مع اسمه المدة: «د. ${A.shortName(docOf(id)?.name || "فلان")} ثابت» أو «… لين 15/1».  #${it.code}`;   // سمّى الطبيب بس → يكمل (المدة من الرسالة أو ينسأل عنها)
@@ -892,9 +923,10 @@ async function durPre(text, quoted) {
   }
   if (it.week?.groups?.length) {                                                // (3.9.5) سؤال «ثابت ولا لتاريخ معين؟» عن جدول أسبوع من القروب
     if (!pureAns(text, [docOf(it.doctorId)].filter(Boolean))) return null;      // «د. فلان إجازة من بكرة لين 15/1» رسالة جديدة، مو مدة الجدول
+    { const ptw = nn(raw).replace(/(^|\s)(لين|الين|الي|حتي|لغايه|لحد)\s+(ما\s+|ان\s+)?(يرجع|ترجع|رجوع|عوده)\s[\s\S]*$/, " "); if (mentioned(ptw, A.docs()).some(d => d.id !== it.doctorId)) return null; }   // «د. فلان ثابت» على سؤال طبيبة ثانية = مو جواب هالسؤال (كان ينحفظ لها)
     const iw = it.opts.findIndex(o => o.act?.type === "week" && !o.act.back && !o.act.until), nq = nn(raw).trim(), today = A.nowR().iso;
-    if (iw >= 0 && PERMW.test(nq) && !notPerm(raw) && nq.split(/\s+/).length <= 4) return runOpt(iw + 1);
-    const st = it.week.start && it.week.start > today ? it.week.start : "", du = ansDur(text, st || today); if (!du || (!du.until && !du.back)) return null;
+    if (iw >= 0 && PERMW.test(nq) && !notPerm(raw) && nq.split(/\s+/).length <= 6) return runOpt(iw + 1);
+    const st = it.week.start && it.week.start > today ? it.week.start : "", du = ansDur(text, st || today) || ansDur(sansName(raw, docOf(it.doctorId)), st || today); if (!du || (!du.until && !du.back)) return null;
     if (!du.until && du.back && !onLeave(du.back, st || today)) return `د. ${A.shortName(docOf(du.back)?.name || "—")} مو مسجّل عليه إجازة — ما أقدر أربط الجدول برجوعه. اكتب لي تاريخ (لين 15/1) أو مدة (أسبوعين)، أو «ثابت».  #${it.code}`;
     const wbase = { type: "schedule", doctor_id: it.doctorId, mode: "week", groups: it.week.groups, ...(st ? { start_date: st } : {}) };
     return (await execute([...withDur([wbase], null, du), { type: "resolve", code: it.code }], items, [])).join("\n");
