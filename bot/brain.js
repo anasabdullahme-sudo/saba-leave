@@ -10,6 +10,7 @@ import { ai, aiReady } from "./ai.js";
 import { block as changeLog } from "./changelog.js";
 import { isOpenEnded, returnDay, isPermanentLeave, branchIn, substitutions, nameCandidates, resolveName, deniesVacation, realBranch, coverWord, standingCover, coverPairs, coverSaid, coverRest, saidYesRemove, saidKeep, lastDayIn, afterLastDay, lastDayPlan, untilDayIn, bawadiHours, bawadiFit, endWritten } from "./rules.js";
 import { mentioned } from "./who.js";
+import { telOf, normRoom, normTel } from "./phones.js";   // (3.9.4) تلفون العيادة ثابت مع رقمها
 import { coverSchedule, world } from "./understand.js";
 import { lessonsBlock, lessonCmd, addFix } from "./lessons.js";
 import { guardOn, gateActions, review, BOARD_ACTS, snapshotFresh, saveUndo, readSaved, logMsg, sayDo, sayKind, namedList, corrTarget, beginCorrection, endCorrection, reviewMode, shadowReview, gstat, adoptOf } from "./guard.js";   // (3.7.0) الحارس · (3.7.1) إصلاحات الخاص
@@ -41,7 +42,8 @@ function persist() {
 // كل رسالة تطلع لأنس (تقارير، أسئلة، ردود) تنحفظ في المحادثة عشان الذكاء يعرف وش قال البوت
 let lastFull = "";                                // (3.7.1) آخر رسالة طلعت لأنس كاملة (المحفوظة في المحادثة تنقص عند 1500 حرف، ورمز التراجع في آخرها)
 export function noteOut(text) { lastFull = String(text || ""); chat.push({ role: "model", text: String(text).slice(0, 1500), at: Date.now() }); trim(); persist(); }
-function noteIn(text) { chat.push({ role: "user", text: String(text).slice(0, 1500), at: Date.now() }); trim(); persist(); }
+export const lastBotText = () => lastFull || lastModel();
+export function noteIn(text) { chat.push({ role: "user", text: String(text).slice(0, 1500), at: Date.now() }); trim(); persist(); }
 
 /* ---------- السياق ---------- */
 const WD = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
@@ -56,7 +58,7 @@ function doctorsBlock() {
     "أيام: " + ((d.workdays || []).map(i => WD[i]).join("،") || "—"), "دوام: " + shiftTxt(d.shifts),
     ...altsOf(d).map(g => `دوام ثاني ${g.days.map(i => WD[i]).join("،")}: ${shiftTxt(g.shifts)}`),
     d.away && Object.keys(d.away).length ? "في فروع ثانية كل أسبوع: " + Object.entries(d.away).map(([w, b]) => `${WD[+w]} ${b}`).join("، ") : "",
-    d.room ? "غرفة " + d.room : "", d.fee ? "كشفية " + d.fee : ""].filter(Boolean).join(" | ")).join("\n");
+    d.room ? "غرفة " + d.room : "", d.ext ? "تلفون " + d.ext : "", d.fee ? "كشفية " + d.fee : ""].filter(Boolean).join(" | ")).join("\n");
 }
 // (2.17.2) التغييرات يوم يوم (اليوم + 9 أيام) — عشان «جهّز لي رسالة تغييرات الجمعة / الأسبوع الجاي» يطلع من بيانات حقيقية
 // (26/11) دوام الطبيب في يوم جاي — يحسب الخطط المحفوظة ورجوع الدوام المؤقت (قبل كان ياخذ دوام اليوم لكل الأيام)
@@ -76,7 +78,7 @@ function dayView(d, day, plans) {
   return { works: src.workdays.includes(wd), shifts: shFor({ shifts: src.shifts, alts: src.alts }, wd), tmpTo };
 }
 // (3.8.4) طبيب جديد مجدول ينزل يوم مباشرته
-const newTxt = p => `طبيب جديد ينزل في الجدول يومها لحاله: د. ${p.doc?.name}${p.doc?.spec ? " (" + p.doc.spec + ")" : ""} — ${p.doc?.dept || "—"}، ${shiftTxt(p.doc?.shifts)}${missing(p.doc || {}) ? "، ناقص: " + missing(p.doc || {}) : ""}`;
+const newTxt = p => `طبيب جديد ينزل في الجدول يومها لحاله: د. ${p.doc?.name}${p.doc?.spec ? " (" + p.doc.spec + ")" : ""} — ${p.doc?.dept || "—"}، ${shiftTxt(p.doc?.shifts)}${missing(p.doc || {}, A.getBoard()) ? "، ناقص: " + missing(p.doc || {}, A.getBoard()) : ""}`;
 function planTxt(p) {
   if (p.kind === "add_doctor") return newTxt(p);
   const d = docOf(p.doctorId), n = "د. " + A.shortName(d?.name || p.doctorId), x = p.sch;
@@ -198,7 +200,8 @@ const RULES = `أنت مساعد أنس (مشرف عيادات سابا — فر
 - status: حالة ليوم واحد (اليوم أو يوم جاي خلال أسبوعين). kind واحد من: starts_at (دوام ذاك اليوم: start_time و end_time — الاثنين لازم)، present (موجود، end_time اختياري)، leaves_at (يطلع الساعة end_time)، late (يوصل الساعة at_time أو delay_minutes)، stop (وقف استقبال، at_time لو بوقت جاي)، free، appointments_only (at_time = من متى مواعيد فقط)، busy، absent_today (غير متواجد ذاك اليوم)، clear (يشيل حالة اليوم ويرجع لجدوله). date = YYYY-MM-DD.
 - cancel_plan: يلغي كل الخطط المحفوظة لطبيب في date.
 - schedule: دوام ثابت أو مؤقت (start_time و end_time، أو shifts لو أكثر من فترة). mode = all_days (كل أيامه صارت هالوقت) / only_days (الأيام days بس بدوام مختلف، الباقي زي ما هو) / set_days (أيام دوامه صارت days بهالوقت). start_date لو يبدأ يوم جاي. مؤقت: end_date (آخر يوم) أو until_return_of (doctor_id).
-- info: room / ext / fee.
+- info: room / ext / fee. (التلفون = التحويلة = ext، وهو ثابت مع رقم العيادة مو مع الطبيب: لو الطبيب انتقل لعيادة ثانية حط room بس، وتلفونها يتغيّر لحاله. لا تسأل أنس عن التلفون/التحويلة لو رقم العيادة معروف.)
+- clinic_tel: room + ext — أنس يعطيك تلفون عيادة برقمها بدون اسم طبيب («عيادة ستة وعشرين تلفونها صار 1061») → يتغيّر لكل أطبائها.
 - vacation: start_date و end_date (آخر يوم إجازة).
 - end_vacation: return_date = يوم المباشرة.
 - cancel_vacation: doctor_id — يلغي إجازته المسجلة كلها (الحالية أو اللي تبدأ اليوم/بكرة). استخدمه لو أنس قال إن الطبيب «مو في إجازة / ليس إجازة / ما عليه إجازة / الإجازة غلط / الغ إجازته» بدون يوم محدد. لا تحط بدله vacation ولا end_vacation، ولا تحفظ إجازة جديدة من كلام ينفي الإجازة.
@@ -240,7 +243,7 @@ const SCHEMA = { type: "OBJECT", properties: {
   understood: { type: "STRING" },
   reply: { type: "STRING" }, confirm_first: { type: "BOOLEAN" }, use_proposal: { type: "BOOLEAN" },
   actions: { type: "ARRAY", items: { type: "OBJECT", properties: {
-    type: { type: "STRING", enum: ["status", "cancel_plan", "schedule", "info", "vacation", "end_vacation", "cancel_vacation", "add_doctor", "move_doctor", "remove_doctor", "restore_doctor", "branch_day", "alias", "remove_alias", "pending_doctor", "option", "resolve", "undo", "reports", "complaint_add", "complaint_resolve", "complaint_reopen", "task_send", "task_done", "task_drop", "complaints_summary", "license_renew", "license_list", "license_missing", "license_branch", "group_send", "friday_unit", "friday_draft", "prep_done", "prep_drop"] },
+    type: { type: "STRING", enum: ["status", "cancel_plan", "schedule", "info", "clinic_tel", "vacation", "end_vacation", "cancel_vacation", "add_doctor", "move_doctor", "remove_doctor", "restore_doctor", "branch_day", "alias", "remove_alias", "pending_doctor", "option", "resolve", "undo", "reports", "complaint_add", "complaint_resolve", "complaint_reopen", "task_send", "task_done", "task_drop", "complaints_summary", "license_renew", "license_list", "license_missing", "license_branch", "group_send", "friday_unit", "friday_draft", "prep_done", "prep_drop"] },
     text: { type: "STRING" }, how: { type: "STRING" }, patient: { type: "STRING" }, about: { type: "STRING" },
     doctor_id: { type: "STRING" }, doctor_name: { type: "STRING" }, kind: { type: "STRING" }, date: { type: "STRING" },
     start_time: { type: "STRING" }, end_time: { type: "STRING" }, until_next_day: { type: "BOOLEAN" }, at_time: { type: "STRING" }, delay_minutes: { type: "INTEGER" },
@@ -1151,7 +1154,7 @@ function describe0(a) {
     case "schedule": { { const c = coverOf(a); if (c) return `• ${n} — بديل د. ${A.shortName(docOf(a.until_return_of).name)}: ياخذ دوامه (${c.absShifts.map(x => H(x.s) + " – " + H(x.e)).join(" و ")}${c.absDays.length && c.absDays.length < 6 ? " أيام " + c.absDays.map(i => WD[i]).join("، ") + "، وباقي أيامه على دوامه" : ""})${ISO(a.start_date) && a.start_date > A.nowR().iso ? " من " + dayName(a.start_date) + " " + dmy(a.start_date) : ""} — ${tmpLabel(a).replace(/^مؤقت /, "")}، وبعدها يرجع لدوامه`; }
       if (a.mode === "week") return `• ${n} — دوام ثابت${ISO(a.start_date) ? " من " + dayName(a.start_date) + " " + dmy(a.start_date) : ""}:\n   ${weekTxt(weekSch(a.groups))}`;
       const sh = shiftsOf(a), tl = tmpLabel(a); return `• ${n} — ${tl ? "دوام مؤقت" : "دوام ثابت"}: ${a.mode === "only_days" ? "كل " + (a.days || []).map(i => WD[i]).join(" و") + " " : a.mode === "set_days" ? "أيامه " + (a.days || []).map(i => WD[i]).join("، ") + " " : "كل أيامه "}${sh ? sh.map(x => H(x.s) + " – " + H(x.e)).join(" و ") : ""}${ISO(a.start_date) ? " (من " + dayName(a.start_date) + " " + dmy(a.start_date) + ")" : ""}${tl ? " — " + tl.replace(/^مؤقت /, "") + "، وبعدها يرجع لدوامه الثابت" : ""}`; }
-    case "info": return `• ${n} — ${[a.fee ? "كشفية " + a.fee : "", a.room ? "غرفة " + a.room : "", a.ext ? "تحويلة " + a.ext : ""].filter(Boolean).join(" · ")}`;
+    case "info": return `• ${n} — ${[a.fee ? "كشفية " + a.fee : "", a.room ? "غرفة " + a.room : "", a.ext ? "تحويلة " + a.ext : ""].filter(Boolean).join(" · ")}`;   // تلفون العيادة ينكتب بعد الحفظ (run)
     case "vacation": { const r = ISO(a.end_date) ? returnDay(docOf(a.doctor_id), a.end_date, A.isoPlus) : "", lbl = a.vtype || "إجازة";   // (3.9.3) «غير متواجد» / «في فرع …» بعد آخر يوم
       return `• ${n} — ${a.__last ? `آخر دوام له ${dayName(a.__last)} ${dmy(a.__last)}، وبعده ${lbl}` : lbl} من ${dmy(a.start_date)} ${ISO(a.end_date) ? "لين " + dmy(a.end_date) + (r ? ` (يرجع ${dayName(r)} ${dmy(r)})` : "") : "مفتوحة (حتى إشعار آخر)"}${a.__note ? `\n   ℹ️ ${a.__note}` : ""}${a.__kept ? `\n   ℹ️ ما حذفته من الجدول. لو تبيه ينشال بعد آخر يوم اكتب: «احذف ${n} يوم ${dmy(a.start_date)}»` : ""}`; }
     case "end_vacation": return `• ${n} — يباشر ${dayName(a.return_date)} ${dmy(a.return_date)}`;
@@ -1307,10 +1310,13 @@ async function run(a, t, pclar, pdocs) {
     return { ok: tmpOk && (!shifts || J(x.shifts) === J(shifts)) && (!days.length || JSON.stringify([...x.workdays].sort()) === JSON.stringify([...days].sort())), why: `المحفوظ ${(x.shifts || []).map(y => A.hm(y.s) + "–" + A.hm(y.e)).join("، ")}${sch.tmp && !x.tmp ? " (بدون «مؤقت»)" : ""}` };
   }
   if (a.type === "info") {
-    const sch = { days: [], shifts: null, room: a.room || "", ext: a.ext || "", fee: String(a.fee || "").replace(/\D/g, "") };
+    const sch = { days: [], shifts: null, room: a.room ? normRoom(a.room) || a.room : "", ext: normTel(a.ext), fee: String(a.fee || "").replace(/\D/g, "") };
+    // (3.9.4) التلفون حق العيادة: نقل لعيادة ثانية ياخذ تلفونها لحاله، وتغيير التلفون يمشي على كل أطبائها
+    const rm = normRoom(sch.room || d.room), was = telOf(A.getBoard(), rm);
     await A.updateSchedules([{ d, sch }], { by: BY });
-    await sleep(1000); const { x } = await readBoardDoc();
-    return { ok: !!x && ["room", "ext", "fee"].every(k => !sch[k] || String(x[k]) === sch[k]) };
+    await sleep(1000); const { b, x } = await readBoardDoc(), now = telOf(b, rm), mates = (b.departments || []).flatMap(p => p.doctors || []).filter(y => y.id !== id && rm && normRoom(y.room) === rm);
+    const note = !rm || !(sch.room || sch.ext) ? "" : !now ? `تلفون عيادة ${rm} مو مسجّل عندي — اكتبه لي: «تلفون عيادة ${rm} …»` : sch.ext && was !== now ? `صار تلفون عيادة ${rm}: ${now}${was ? ` (كان ${was})` : ""}${mates.length ? ` — ومعه ${mates.map(y => "د. " + A.shortName(y.name)).slice(0, 4).join("، ")}` : ""}` : sch.room ? `تلفون عيادة ${rm}: ${now}` : "";
+    return { ok: !!x && ["room", "ext", "fee"].every(k => !sch[k] || String(x[k]) === sch[k]), note };
   }
   if (a.type === "vacation") {
     // (3.8.0) أنس قال النهاية بنفسه = هي بالضبط: تقصير أو تمديد أو إقفال إجازة مفتوحة ينحفظ فعلاً (كان يقول «انحفظ» والقديمة على حالها)
@@ -1361,8 +1367,8 @@ async function run(a, t, pclar, pdocs) {
     const r = await A.approveNew(it, BY); if (r.ok && code) await drop();
     if (!r.ok) return { ok: false, why: r.why };
     if (r.done === "exists") return { ok: true, note: "كان موجود أصلاً" };
-    const ms = missing(it), nm = `د. ${it.name}`;
-    return { ok: true, note: (r.done === "scheduled" ? `ينزل في الجدول ${dayAr(it.start)} الساعة 12 بالليل لحاله` : "في " + r.dep) + (ms || !it.shifts.length ? `\n   ناقص: ${[!it.shifts.length && "الدوام", ms].filter(Boolean).join("، ")} — اكتبها لي أي وقت: «${nm} غرفة 12»` : "") + (r.done === "scheduled" && !a.__plan ? `\n   غلط؟ اكتب «الغ إضافة ${nm}»` : "") };
+    const ms = missing(it, A.getBoard()), nm = `د. ${it.name}`;
+    return { ok: true, note: (r.done === "scheduled" ? `ينزل في الجدول ${dayAr(it.start)} الساعة 12 بالليل لحاله` : "في " + r.dep) + (ms || !it.shifts.length ? `\n   ناقص: ${[!it.shifts.length && "الدوام", ms].filter(Boolean).join("، ")} — اكتبها لي أي وقت: «${nm} غرفة 12»` : "") + (r.item?.telNote ? `\n   ${r.item.telNote}` : "") + (r.done === "scheduled" && !a.__plan ? `\n   غلط؟ اكتب «الغ إضافة ${nm}»` : "") };
   }
   if (a.type === "move_doctor") {
     const dep = A.findDep(a.dept);

@@ -20,6 +20,8 @@ import { hasAsk, parseManasa, manasaAsk, makeManasa } from "./manasa.js";
 import { importStaff, staffAsk, staffCount } from "./staff.js";
 import { ai, aiReady, initAI, aiStats } from "./ai.js";
 import { wrapDb, readStats } from "./store.js";
+import { linkDb } from "./teldb.js";            // (3.9.4) تلفون العيادة ثابت مع رقمها
+import { seedTels } from "./clinictel.js";
 import { routeDb, migrateBoard } from "./route.js";
 import { diskDb } from "./diskdb.js";
 import http from "node:http";
@@ -39,7 +41,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.9.3";
+const VERSION = "3.9.4";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -66,7 +68,7 @@ if (SPLIT) {
   boardRaw = getFirestore(boardApp); boardRaw.settings({ ignoreUndefinedProperties: true });
 }
 const MIRROR_UNTIL = Date.parse("2027-02-01T00:00:00+03:00");   // نسخ مؤقت للجدول في الرئيسي لين تتحدّث الأداة في كل الأجهزة — (3.7.1) تمدّد من 29/12 لين 1/2: كتابة بس (صفر قراءات)، وما نبغى جهاز قديم يوقف بصمت وأنس مو في الفرع
-const db = wrapDb(SPLIT ? routeDb(rawDb, boardRaw, { mirrorUntil: MIRROR_UNTIL, log }) : rawDb, log);   // (3.0.0) الجدول من نسخة محلية — صفر قراءات زايدة
+const db = linkDb(wrapDb(SPLIT ? routeDb(rawDb, boardRaw, { mirrorUntil: MIRROR_UNTIL, log }) : rawDb, log));   // (3.0.0) الجدول من نسخة محلية — صفر قراءات زايدة
 const TS = () => FieldValue.serverTimestamp();
 const statusRef = db.doc("bot/status");
 const controlRef = db.doc("bot/control");
@@ -1968,7 +1970,7 @@ async function main() {
   catch (e) { log.error({ err: String(e?.message || e) }, "النسخة الاحتياطية ما اشتغلت"); }
   watchDoctors();
   startFixApplier();
-  deployRules().then(seedBoard).then(applyPatches).then(cleanupNov2);
+  deployRules().then(seedBoard).then(applyPatches).then(() => seedTels(db, log).catch(e => log.warn({ err: String(e?.message || e) }, "ربط تلفونات العيادات"))).then(cleanupNov2);
   if (!globalThis.__patchTimer) globalThis.__patchTimer = setInterval(applyPatches, 20 * 60000);   // تعديلات بتاريخ (طبيب يباشر بكرة) تنطبق في يومها
   initRelay({ db, log, admin: process.env.ADMIN_PHONE || "", getSock: () => sock, onCmd: (cmd, it, m) => relaySehaCmd(cmd, it, m),
     onSent: (jid, phone, text) => { const k = chatKey(jid, normPhone(phone || "")); loadChat(k).then(() => remember(k, "model", text)); lastReply.set(jid, Date.now()); } });
