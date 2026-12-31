@@ -146,7 +146,9 @@ export function scanHours(text, at = Date.now()) {
   };
   // (3.9.5) سطور جدول أسبوع (يوم + وقت بدون طبيب، سطرين فأكثر) أيامها للجدول نفسه — ما تتوزع على سطر طبيب ثاني في الرسالة
   //   («د. فلان من ٨ الى ٤ ⏎ ودكتورة فلانة ⏎ السبت والأحد ٤-١١ ⏎ والاثنين ٩-٦»: الأول كان ياخذ حالة يوم لكل أيام جدولها)
-  const tbl = raw.split(/\n/).filter(ln => isWeekRow(ln) && !hasTitle(ln)), L = tbl.length >= 2 ? raw.split(/\n/).filter(ln => !tbl.includes(ln)) : raw.split(/\n/);
+  //   بس السطور اللي تحت سطر طبيب (جدوله هو). سطور يوم+وقت في رأس الرسالة قبل أي طبيب («دوام السبت ٩-٥ ⏎ دوام الأحد ١٠-٦ ⏎ د. فلانة ٤-١١») تبقى أيام للكل مثل قبل
+  const tbl = []; { let under = false; for (const ln of raw.split(/\n/)) { if (!ln.trim()) under = false; else if (hasTitle(ln)) under = true; else if (under && isWeekRow(ln)) tbl.push(ln); } }
+  const L = tbl.length >= 2 ? raw.split(/\n/).filter(ln => !tbl.includes(ln)) : raw.split(/\n/);
   const dates = datesIn(L.join("\n"));
   if (!dates.size) return [];
   const out = [], rows = [];
