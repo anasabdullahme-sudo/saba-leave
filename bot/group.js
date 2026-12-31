@@ -76,16 +76,20 @@ export function initGroup(opts) {
     if (r.none) return say("تمام، تجاهلتها.");
     if (r.asked) return;                                                           // (3.9.5) سؤال ثاني انرسل (لين متى؟ / ثابت ولا لتاريخ؟)
     if (!r.ok) { const r2 = await applyOption(it, o).catch(() => r); if (r2.ok) r = r2; }
-    await say(r.ok ? `✅ انحفظ في الجدول وتأكدت منه: ${r.msg || `د. ${it.name} — ${o.label}`}` : `❌ ما انحفظ: ${r.msg || `د. ${it.name} — ${o.label}`}${r.why ? "\n" + r.why : ""}`);
+    await say(r.ok ? `✅ انحفظ في الجدول وتأكدت منه: ${r.msg || (it.name ? `د. ${it.name} — ${o.label}` : o.label)}` : `❌ ما انحفظ: ${r.msg || (it.name ? `د. ${it.name} — ${o.label}` : o.label)}${r.why ? "\n" + r.why : ""}`);
     if (r.ok && it.key?.id) { try { await getSock()?.sendMessage(it.key.remoteJid, { react: { text: "✅", key: { ...it.key, participant: it.key.participant || undefined } } }); } catch {} }
   });
   onPoll("who", async (opt, c, { say }) => {                 // (3.0.0) جواب «مين تقصد»
     if (/^❌/.test(opt)) return say("تمام، تجاهلتها.");
     if (/^🆕/.test(opt)) { const cx = { text: c.text, by: c.by, rep: [], m: c.key ? { key: c.key, __guardReply: true } : null }; await apply([{ ...c.ev, kind: "new_doctor", doctor_id: "", __new: true }], cx); return say(cx.rep.join("\n") || "أرسلت لك سؤال الإضافة."); }
     const id = c.map?.[opt]; if (!id) return say("ما عرفت الاختيار — اكتب لي الصح.");
-    const ev = { ...c.ev, doctor_id: id, kind: c.ev.kind === "new_doctor" ? "schedule_change" : c.ev.kind };
-    const cx = { text: c.text, by: c.by + " (اختيار أنس)", rep: [], confirmed: true };
+    let ev = { ...c.ev, doctor_id: id, kind: c.ev.kind === "new_doctor" ? "schedule_change" : c.ev.kind };
+    const cx = { text: c.text, by: c.by + " (اختيار أنس)", rep: [], confirmed: true, m: c.key ? { key: c.key, __guardReply: true } : null };
+    // (3.9.5) الرسالة فيها جدول أسبوع («د محمد دوامه الجديد ⏎ السبت والأحد ٤-١١ ⏎ …») → الجدول كامل للطبيب المختار (كان ينحفظ أول سطر كيوم واحد)
+    { const t = nowR(), dd = docs().find(x => x.id === id), tb = dd && WEEK_K.has(ev.kind) && !rosterLike(c.text) && namedIn(c.text, docs()).filter(x => x.id !== id).length === 0 ? tableIn(c.text, t.iso, t.wd) : null;
+      if (tb) ev = weekFix1([ev], c.text, null, { tmp: null, week: tb, off: [] }, dd).find(e => e.__week) || ev; }
     const done = await apply([ev], cx);
+    if (done.length && done.every(x => x === "asked")) return say(cx.rep.join("\n") || "سألتك تحت.");
     const bad = done.length ? await verifyApplied([ev], cx).catch(err => [String(err?.message || err)]) : ["ما انطبق"];
     await say(bad.length ? `❌ ما انحفظ${bad[0] ? ": " + bad[0] : ""}` : `✅ انحفظ وتأكدت منه:\n${cx.rep.join("\n")}`);
     if (!bad.length && c.key?.id) { try { await getSock()?.sendMessage(c.key.remoteJid, { react: { text: "✅", key: { ...c.key, participant: c.key.participant || undefined } } }); } catch {} }
@@ -123,7 +127,7 @@ export function initGroup(opts) {
   listenSignals();
   db.doc("bot/group_log").get().then(d => { gLog.unshift(...(d.data()?.items || []).filter(g => Date.now() - g.at < 48 * 3600e3)); }).catch(() => {});
   initBrain({ understandGroup: (...x) => understandGroup(...x), db, log, getSock, gemini, models, FieldValue, docs, getBoard: () => board, getToday: () => today, groupLog: () => gLog, shortName, norm, hm, hhmm, nowR, isoPlus, uid, findDep,
-    apply, updateSchedules, endVacations, cancelVacations, removeDoctor, restorePrev, applyOption, addDoctor, approveNew, plannedAdds, cancelAdd, freshItem, askAdmin, aiParse, dmAdmin, fuzzyPick, weekParts, looseTable, askTableDm: (tb, text) => askTable(tb, { text, by: "أنس", dm: true }), setReports: on => { reportsOn = on; db.doc("bot/prefs").set({ reports: on }, { merge: true }).catch(() => {}); } });
+    apply, updateSchedules, endVacations, cancelVacations, removeDoctor, restorePrev, applyOption, addDoctor, approveNew, plannedAdds, cancelAdd, freshItem, askAdmin, aiParse, dmAdmin, fuzzyPick, weekParts, looseTable, tableStray, closeWeekQs, askTableDm: (tb, text) => askTable(tb, { text, by: "أنس", dm: true }), setReports: on => { reportsOn = on; db.doc("bot/prefs").set({ reports: on }, { merge: true }).catch(() => {}); } });
   // (2.19.0) المؤقت يرجع لحاله، سؤال الرجوع من الإجازة، وجدول الجمعة كل خميس
   initTel({ db, docs, getBoard: () => board, shortName }); setAssist(telExt);
   setAssist(initPrep({ docs, dm: dmAdmin, log }).ext);          // (2.20.0) دفتر التحضير (من قروب الشكاوي)
@@ -676,7 +680,8 @@ async function apply(evs, ctx) {
   // (3.9.5) الرسالة فيها جدول أسبوع وما انربط بولا طبيب → ما ننبني خيارات من أول وقت فيه
   const ISOX = /^\d{4}-\d{2}-\d{2}$/, ask0 = !ctx.confirmed && !ctx.fix && !ctx.planned && admins.length > 0;
   // «ثابت ولا لتاريخ معين؟» يشمل القارئ الجديد لو تشغّل (exact): نصه في ctx.src
-  const askW = ask0 || (!!ctx.exact && !ctx.fix && !ctx.planned && admins.length > 0), wText = ctx.text || (ctx.exact ? ctx.src || "" : "");
+  //   + بعد تأكيد الحارس / «مين تقصد؟» (confirmed): الطبيب تأكد، المدة لسى. اللي جاي من جواب السؤال نفسه عليه __perm أو __tmp
+  const askW = !ctx.fix && !ctx.planned && admins.length > 0, wText = ctx.text || ctx.src || "";
   const loose = ask0 && ctx.text && !evs.some(e => e.__week || e.__tmp) && !rosterLike(ctx.text) ? tableIn(ctx.text, t.iso, t.wd) : null;
   await db.runTransaction(async tx => {
     const ref = db.doc("board/bawadi_today");
@@ -726,6 +731,12 @@ async function apply(evs, ctx) {
       }
       if (e.__unvac && d) { unvacs.push({ d, start: e.__vac || "" }); applied.push("vacation_end"); (ctx.rep ||= []).push(`🔙 د. ${shortName(d.name)} — مو في إجازة: ألغيت إجازته\n   الموقع: يطلع على دوامه العادي`); continue; }
       // تغيير دوام (ثابت، أو ليوم ثاني) → ما نطبّق لحالنا: نرسل للمسؤول خيارات ويختار
+      // (3.9.5) «دوام يوم» وقته من جدول أسبوع ما انربط بطبيب (الذكاء قرا أول سطر كحالة يوم) → نفس سؤال «الجدول حق مين؟»
+      if (loose && d && ["starts_at", "hours"].includes(e.kind) && (() => { const f = e.at_min ?? toMin(e.at_time), u = e.until_min ?? toMin(e.until_time); return f != null && u != null && loose.groups.some(g => g.shifts.some(x => x.s % 720 === f % 720 && x.e % 720 === u % 720)); })()) {
+        e.__asked = true; applied.push("asked");
+        if (!tblCands.size) (ctx.rep ||= []).push("🤔 في الرسالة جدول أسبوع وما عرفت حق مين — سألت أنس قبل ما أحفظ");
+        tblCands.set(d.id, d); continue;
+      }
       if (d && !ctx.confirmed && !ctx.fix && !ctx.planned && admins.length && needsConfirm(e, ctx.text, t)) {
         // (3.9.5) وقت هالتغيير جاي من جدول أسبوع ما انربط بطبيب → سؤال واحد لأنس «الجدول حق مين؟» والجدول كامل، بدل خيارات من أول سطر
         if (loose && e.kind === "schedule_change" && fromTable(d, e, ctx.text, t, loose)) {
@@ -969,7 +980,7 @@ async function apply(evs, ctx) {
   for (const x of leavers) await askRemove(x.d, x.e, ctx);
   for (const a of asks) await askOptions(a, ctx).catch(err => log.warn({ err: String(err?.message || err) }, "خيارات الدوام"));
   for (const w of weekAsks) await askWeek(w, { ...ctx, text: wText }).catch(err => log.warn({ err: String(err?.message || err) }, "سؤال جدول الأسبوع"));
-  if (tblCands.size) await askTable({ week: loose, cands: [...new Map([...namedIn(ctx.text, docs()).map(d => [d.id, d]), ...tblCands]).values()].slice(0, 6) }, ctx).catch(err => log.warn({ err: String(err?.message || err) }, "سؤال صاحب الجدول"));
+  if (tblCands.size) await askTable({ week: loose, cands: [...new Map([...tableCands(ctx.text).map(d => [d.id, d]), ...tblCands]).values()].slice(0, 6) }, ctx).catch(err => log.warn({ err: String(err?.message || err) }, "سؤال صاحب الجدول"));
   for (const a of hourAsks) {
     if (GUARD(ctx)) { (ctx.rep ||= []).push(`ℹ️ د. ${shortName(a.d.name)} — موجود برا دوامه بالجدول: خليته «موجود» لين آخر اليوم (بدون سؤال)`); continue; }   // (3.7.0)
     await askHours(a, ctx).catch(err => log.warn({ err: String(err?.message || err) }, "سؤال الدوام"));
@@ -1385,13 +1396,15 @@ function weekFix(evs, text, quoted) {
   if (P0 && !many) return weekFix1(evs, text, quoted, P0, null);                  // طبيب واحد في الرسالة — مثل قبل
   const who = e => (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
   const top = text.replace(/(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*\d{2,4})?/g, "$1/$2");
-  let out = evs, hit = false;
+  let out = evs, hit = false; const owners = [];
   const segs = P0 ? [] : docSegments(text);
-  if (segs.length >= 2) for (const sg of segs) {
+  // مقطع لقب جوّاه طبيب ثاني بدون لقب («د هند … ⏎ ريم الشمري … ⏎ ود ياسر …») ما ينقسم بالألقاب: كان جدول الثانية ينحفظ على الأولى → نقسم بالأسماء تحت
+  const pure = segs.length >= 2 && segs.every(sg => namedIn(sg, docs()).length <= 1);
+  if (pure) for (const sg of segs) {
     const P = planOf(sg, t.iso, t.wd, H); if (!P) continue;
     const d = fuzzyPick(sg); if (!d) continue;
     if (P.week && !P.week.start) P.week.start = headStart(top, t);   // «بداية من الأسبوع القادم / السبت 28/11» فوق الرسالة
-    out = weekFix1(out, sg, null, P, d); hit = true;
+    out = weekFix1(out, sg, null, P, d); hit = true; owners.push({ d, P });
   }
   // (3.9.5) ما انربط جدول بالألقاب (أسماء بدون «د.»، أو أكثر من طبيب والرسالة انقرت قطعة وحدة): الجدول لآخر طبيب انذكر قبله.
   //   السطر فيه اسمين → اللي الذكاء رجّع له تغيير دوام لو واحد منهم بس؛ غير كذا ما نربطه (apply يسأل أنس «الجدول حق مين؟»)
@@ -1400,9 +1413,21 @@ function weekFix(evs, text, quoted) {
     const d = segOwner(sg, [...new Set((evs || []).filter(e => WEEK_K.has(e.kind)).map(who).filter(Boolean).map(d => d.id))]); if (!d) continue;
     const P = planOf(sg.text, t.iso, t.wd, H, { any: true }); if (!P?.week) continue;
     if (!P.week.start) P.week.start = headStart(top, t);
-    out = weekFix1(out, sg.text, null, P, d); hit = true;
+    out = weekFix1(out, sg.text, null, P, d); hit = true; owners.push({ d, P });
   }
+  if (!hit && P0) return weekFix1(evs, text, quoted, P0, null);                   // ما انربط شي بالمقاطع → مثل قبل 3.9.5 («فلانة هالأسبوع من بكرة لين الخميس ١-٨ وفلانة مثل ما هي»)
+  // تغيير دوام لطبيب ثاني وقته من سطور جدول غيره ومو مكتوب في كلامه هو (الذكاء قرا أول سطر من الجدول له) → ينشال
+  if (hit) { const kept = out.filter(e => { if (e.__week || e.__tmp || !["schedule_change", "starts_at", "hours"].includes(e.kind)) return true; const d = who(e), f = toMin(e.from_time || e.at_time), u = toMin(e.to_time || e.until_time); return !d || f == null || u == null || !tableStray(text, d.id, [{ s: f, e: u }], owners); }); if (kept.length !== out.length) out = Object.assign(kept, { unclear: out.unclear, question: out.question, assumed: out.assumed, quiet: out.quiet, hard: out.hard }); }
   return segs.length >= 2 || hit ? out.filter(e => e.kind !== "none") : evs;     // (3.0.0) اللي القواعد لغته (مثل يوم في فرع ثاني) ما يتطبق
+}
+/* تغيير دوام لطبيب ثاني وقته من جدول غيره ومو مكتوب في كلامه هو؟ owners = [{ d, P }] أصحاب الجداول. ما له مقطع لحاله (اسمه مع صاحب الجدول في نفس السطر) → ما نحكم */
+function tableStray(text, id, shifts, owners) {
+  const own = new Set((owners || []).map(o => o.d.id)); if (!own.size || own.has(id) || !shifts?.length) return false;
+  const inTbl = x => owners.some(o => (o.P.week?.groups || []).some(g => g.shifts.some(y => y.s % 720 === x.s % 720 && y.e % 720 === x.e % 720)));
+  if (!shifts.every(inTbl)) return false;
+  const mine = nameSegments(text).filter(sg => sg.names.some(n => n.id === id) && !sg.names.some(n => own.has(n.id)));
+  if (!mine.length) return false;
+  return !mine.some(sg => shifts.every(x => timeInText(hhmm(x.s), sg.text) && timeInText(hhmm(x.e), sg.text)));
 }
 /* (3.9.5) للخاص: رسالة فيها أكثر من طبيب وجدول أسبوع → الجدول لصاحبه بالمكان (آخر طبيب انذكر قبله). ids = اللي الذكاء رجّع لهم تغيير دوام (يفك سطر فيه اسمين) */
 function weekParts(text, ids = []) {
@@ -1418,7 +1443,9 @@ function weekParts(text, ids = []) {
 }
 // جدول توزيع بالأيام («السبت: د. فلانة ٤-١١ ⏎ الأحد: د. فلان ٩-٦»): كل سطر وقت فيه طبيب غير → مو جدول طبيب واحد
 const rosterLike = text => { const ids = new Set(); for (const ln of String(text || "").split(/\n/)) if (isWeekRow(ln)) for (const d of namedIn(ln, docs())) ids.add(d.id); return ids.size >= 2; };
-const looseTable = text => { const t = nowR(), week = rosterLike(text) ? null : tableIn(text, t.iso, t.wd); return week ? { week, cands: namedIn(text, docs()).slice(0, 6) } : null; };
+// مرشحين «الجدول حق مين؟»: الأسماء اللي في مقطع الجدول نفسه (مو كل اسم في الرسالة — «د. فلان إجازة» في سطر ثاني مو مرشح)
+function tableCands(text) { const t = nowR(), m = new Map(); for (const sg of nameSegments(text)) if (tableIn(sg.text, t.iso, t.wd)) for (const d of sg.names) m.set(d.id, d); return m.size ? [...m.values()] : namedIn(text, docs()); }
+const looseTable = text => { const t = nowR(), week = rosterLike(text) ? null : tableIn(text, t.iso, t.wd); return week ? { week, cands: tableCands(text).slice(0, 6) } : null; };
 function weekFix1(evs, text, quoted, P, d0) {
   const who = e => (e.doctor_id && docs().find(x => x.id === e.doctor_id)) || matchDoctor(e.name, e.dept);
   const ids = [...new Set((evs || []).filter(e => WEEK_K.has(e.kind)).map(who).filter(Boolean).map(d => d.id))];
@@ -1502,7 +1529,10 @@ async function askOptions({ d, e }, ctx) {
 /* (3.9.5) جدول أسبوع كامل وما انكتب «ثابت» ولا تاريخ نهاية → أنس يختار (السؤال له هو بس، بدون المراجع) */
 const keyOf = ctx => ctx.m?.key ? { remoteJid: ctx.m.key.remoteJid, id: ctx.m.key.id, participant: ctx.m.key.participant || "" } : null;
 const dayDm = iso => `${DAYN[new Date(iso + "T12:00:00Z").getUTCDay()]} ${dm(iso)}`;
-async function putClarify(item) { const ref = db.doc("bot/pending_clarify"); await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => Date.now() - i.at < 24 * 3600e3 && i.code !== item.code), item].slice(-20) }); }); }
+async function putClarify(item) { const ref = db.doc("bot/pending_clarify"); await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { items: [...(c.items || []).filter(i => Date.now() - i.at < 24 * 3600e3 && i.code !== item.code && !(item.week && item.doctorId && i.week && i.doctorId === item.doctorId)), item].slice(-20) }); }); }
+async function dropPending(code) { const ref = db.doc("bot/pending_clarify"); await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}; tx.set(ref, { ...c, items: (c.items || []).filter(i => i.code !== code) }); }); }
+// جدول أسبوع انحفظ لطبيب من الخاص → أسئلة «ثابت ولا لتاريخ معين؟» القديمة حقته تنقفل (تصويت متأخر عليها كان بيرجّع الجدول القديم)
+async function closeWeekQs(ids) { const ref = db.doc("bot/pending_clarify"); await db.runTransaction(async tx => { const c = (await tx.get(ref)).data() || {}, keep = (c.items || []).filter(i => !(i.week && i.doctorId && ids.includes(i.doctorId))); if (keep.length !== (c.items || []).length) tx.set(ref, { ...c, items: keep }); }); }
 async function askWeek({ d, week }, ctx) {
   const t = nowR(), sch = weekSch(week.groups), code = "S" + code3().slice(0, 2);
   const opts = [{ label: "ثابت (بشكل دائم)", act: { type: "week" } }, { label: DATE_L, act: { type: "date" } }];
@@ -1517,7 +1547,7 @@ async function askWeek({ d, week }, ctx) {
 async function askTable({ week, cands }, ctx) {
   const sch = weekSch(week.groups), code = "S" + code3().slice(0, 2), t = nowR(), start = week.start && week.start > t.iso ? week.start : "";
   const opts = [...cands.map(d => ({ label: `د. ${shortName(d.name)}`.slice(0, 100), act: { type: "whose", id: d.id } })), { label: "ولا شي — تجاهلها", act: { type: "none" } }];
-  await putClarify({ code, at: Date.now(), text: String(ctx.text || "").slice(0, 600), by: ctx.by, doctorId: cands[0].id, name: shortName(cands[0].name), opts, week: { groups: week.groups, start }, key: keyOf(ctx) });
+  await putClarify({ code, at: Date.now(), text: String(ctx.text || "").slice(0, 600), by: ctx.by, doctorId: "", name: "", opts, week: { groups: week.groups, start }, key: keyOf(ctx) });   // بدون طبيب افتراضي: جواب مكتوب ما ينحفظ لأول مرشح
   await dmAdmin([...(ctx.dm ? [`📋 في رسالتك جدول أسبوع${start ? " من " + dayDm(start) : ""}:  #${code}`] : [`🤔 ${ctx.by} كتب في القروب:  #${code}`, `«${String(ctx.text || "").slice(0, 300)}»`, "", `فيها جدول أسبوع${start ? " من " + dayDm(start) : ""}:`]), weekTxt(sch), "", "ما عرفت الجدول حق مين — اختر من الاستطلاع تحت، أو اكتب الصح بكلامك."].join("\n"));
   await askPoll(`جدول الأسبوع هذا حق مين؟ #${code}`, [...opts.map(o => o.label), "✍️ ولا واحد — بكتب الصح"], "opt", { code });
 }
@@ -1553,19 +1583,22 @@ async function askDur({ d, from, until }, ctx) {
   await askPoll(`د. ${shortName(d.name)} ${hm(from)}–${hm(until)}: لمدة كم؟ #${code}`, [...opts.map(o => o.label), "✍️ غير كذا — بكتب المدة"], "opt", { code });
 }
 async function applyOption(it, o) {
-  const d = docs().find(x => x.id === it.doctorId); if (!d) return { ok: false, why: "الدكتور ما عاد موجود في الجدول" };
   const a = o.act, by = it.by + " (اختيار المسؤول)";
   if (a.type === "none") return { ok: true, none: true };
   if (a.type === "keep") return { ok: true };
+  const d = docs().find(x => x.id === (a.type === "whose" ? a.id : it.doctorId)); if (!d) return { ok: false, why: "الدكتور ما عاد موجود في الجدول" };
   // (3.9.5) «لتاريخ معين»: السؤال يبقى مفتوح وأنس يكتب التاريخ (الخاص يكمّلها: durPre)
   if (a.type === "date") { await putClarify(it); await dmAdmin(`تمام — ${DATE_HINT}  #${it.code}`); return { ok: true, asked: true }; }
   // (3.9.5) «الجدول حق مين؟» → المدة مكتوبة في الرسالة: نحفظ · مو مكتوبة: «ثابت ولا لتاريخ معين؟»
   if (a.type === "whose") {
     const d2 = docs().find(x => x.id === a.id); if (!d2 || !it.week) return { ok: false, why: "الدكتور ما عاد موجود في الجدول" };
-    const du = weekDur(it.text, it.week.start || ""), it2 = { ...it, doctorId: d2.id, name: shortName(d2.name) };
+    // المدة من مقطع هالطبيب بس (مو من إجازة طبيب ثاني في نفس الرسالة، ولا «ثابت» في سطر غيره)
+    const mine = nameSegments(it.text).filter(sg => sg.names.some(n => n.id === d2.id)).map(sg => sg.text).join("\n");
+    const du = mine ? weekDur(mine, it.week.start || "") : null, it2 = { ...it, doctorId: d2.id, name: shortName(d2.name) };
     if (du?.until) return applyOption(it2, { label: `لين ${dm(du.until)}`, act: { type: "week", until: du.until } });
     if (du?.back && du.back !== d2.id) return applyOption(it2, { label: "لين يرجع", act: { type: "week", back: du.back } });
-    if (permSaid(it.text)) return applyOption(it2, { label: "ثابت", act: { type: "week" } });
+    if (mine && permSaid(mine)) return applyOption(it2, { label: "ثابت", act: { type: "week" } });
+    await dropPending(it.code);                                                    // سؤال «حق مين؟» انجاوب → ينقفل، ويفتح سؤال المدة للطبيب المختار
     await askWeek({ d: d2, week: it.week }, { text: it.text, by: it.by, m: it.key ? { key: it.key } : null }); return { ok: true, asked: true };
   }
   if (a.type === "week") {                                                         // جدول أسبوع كامل: ثابت، أو مؤقت (لين تاريخ / لين يرجع زميله) ويرجع لحاله
@@ -2046,7 +2079,7 @@ async function handleClarify(m, text, who = "admin") {
       if (r.none) { await say("تمام، تجاهلتها."); return true; }
       if (r.asked) return true;                                                    // (3.9.5) سؤال ثاني انرسل
       if (!r.ok) { const r2 = await applyOption(it, o).catch(() => r); if (r2.ok) Object.assign(r, r2); }   // محاولة ثانية
-      await say(r.ok ? `✅ انحفظ في الجدول وتأكدت منه: ${r.msg || `د. ${it.name} — ${o.label}`}` : `❌ ما انحفظ: ${r.msg || `د. ${it.name} — ${o.label}`}${r.why ? "\n" + r.why : ""}\nعدّله من صفحة الأطباء.`);
+      await say(r.ok ? `✅ انحفظ في الجدول وتأكدت منه: ${r.msg || (it.name ? `د. ${it.name} — ${o.label}` : o.label)}` : `❌ ما انحفظ: ${r.msg || (it.name ? `د. ${it.name} — ${o.label}` : o.label)}${r.why ? "\n" + r.why : ""}\nعدّله من صفحة الأطباء.`);
       if (r.ok && it.key?.id) { try { await getSock()?.sendMessage(it.key.remoteJid, { react: { text: "✅", key: { ...it.key, participant: it.key.participant || undefined } } }); } catch {} }
       return true;
     }
@@ -2429,6 +2462,9 @@ async function groupOld(m) {
     }
     const who0 = strangerIn(text, []);
     if (who0 && STATUS_W.test(norm(text)) && (fromMajed || admins.length)) { noteGroup(by, text, `«${who0}» مو في الجدول — سألت ${fromMajed ? "ماجد" : ASKEE}`); glog(`«${who0}» مو في الجدول — سألت`, "asked"); await askClarify(m, text, by, Object.assign(evs, { newName: who0, question: `ما لقيت «${nameLike(text, who0)}» في الجدول — مين تقصد؟ (أو «تجاهل»)` }), fromMajed ? "majed" : ""); return; }
+    // (3.9.5) ما طلع ولا حدث والرسالة فيها جدول أسبوع جنب أسماء أطباء (أكثر من واحد، فما انربط) → ما نسكت: «الجدول حق مين؟»
+    { const lt = !m.__guardReply && !m.__fwd && admins.length ? looseTable(text) : null;
+      if (lt && lt.cands.length) { await askTable(lt, { text, by, m }); noteGroup(by, text, "فيها جدول أسبوع وما عرفت حق مين — سألت " + ASKEE); glog("جدول أسبوع ما انعرف صاحبه — سألت", "asked"); return; } }
     noteGroup(by, text, evs.unclear || evs.unknown ? "ما فيها تغيير واضح لطبيب — تجاهلتها بدون سؤال" : "ما فيها شي عن الأطباء — تجاهلتها"); glog("تجاهلتها — مو عن حالة طبيب", "ignored"); return;
   }
   if (evs.unclear && (fromMajed || admins.length)) {
@@ -2626,9 +2662,10 @@ async function applyConfirmed(list, c) {
   const done0 = await apply(evs, cx);
   if (done0.length && done0.every(x => x === "asked")) return { ok: true, asked: true };   // (3.8.4) انسأل أنس «أضيفه؟» — لسى ما انحفظ شي
   if (!done0.length) return { ok: false, why: cx.rep.join(" ").replace(/\n\s*/g, " ").slice(0, 160) || "ما انطبق" };
-  const bad = await verifyApplied(evs, cx).catch(err => [String(err?.message || err)]);
+  const real = evs.filter(e => !e.__asked);                                        // (3.9.5) جدول أسبوع ينتظر «ثابت ولا لتاريخ معين؟»
+  const bad = await verifyApplied(real, cx).catch(err => [String(err?.message || err)]);
   if (bad.length) return { ok: false, why: bad.join("، ").slice(0, 160) };
-  const what = cx.rep.join(" | ").replace(/\n\s*/g, " ") || describeEvs(evs), saved = await readSaved(ids, evs, cx.__read).catch(() => []), code = "R" + code3().slice(0, 2);
+  const what = cx.rep.join(" | ").replace(/\n\s*/g, " ") || describeEvs(real), saved = await readSaved(ids, real, cx.__read).catch(() => []), code = "R" + code3().slice(0, 2);
   noteGroup(c.by, c.text || "", "✅ انطبقت بعد التأكيد: " + what);
   logMsg({ by: c.by, text: c.text || "", res: "✅ (بعد التأكيد) " + what, saved, code, k: "applied" });
   await reportToAdmin(c.by, c.text || "", cx.rep.length ? cx.rep : [what], [], { code, saved, snap, note: c.note || "" }).catch(() => {});
