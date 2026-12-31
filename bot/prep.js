@@ -131,16 +131,21 @@ export function prepScan(text, by, at = Date.now()) {
    الذكاء طبّق نيرمين «غير متواجدة» اليوم كله، وفوّت هيام. هنا: كل سطر = طبيب + مدى وقت + أيام → دقائق جاهزة.
    الصباح/المساء: نجرب الاحتمالات ونختار المدى اللي يطابق دوام الطبيب أكثر (٩:٣٠–٥:٣٠ لهيام = ٩:٣٠ص–٥:٣٠م). */
 export function scanHours(text, at = Date.now()) {
-  const raw = AR(text), n = nrm(raw), t = { iso: new Date(at + 3 * 3600e3).toISOString().slice(0, 10) }, now = riyadh().iso;
-  const wd0 = new Date(t.iso + "T12:00:00Z").getUTCDay(), dates = new Set();
-  for (const [w, k] of DAYW) if (new RegExp(`(^|[\\s،,و])(ال)?${w}(\\s|$|[،,.])`).test(n)) dates.add(isoAdd(t.iso, ((k - wd0 + 7) % 7) || 7));
-  const dd = new Set(); for (const m of raw.matchAll(/(?<!\d)(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*\d{2,4})?(?!\d)/g)) { const y = t.iso.slice(0, 4), d = `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; if (+m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) dd.add(d < t.iso ? `${+y + 1}${d.slice(4)}` : d); }
-  if (dd.size) { dates.clear(); for (const d of dd) dates.add(d); }
-  if (/(^|\s)(اليوم)(\s|$)/.test(n)) dates.add(t.iso);
-  if (/(^|\s)(بكره|بكرا|غدا)(\s|$)/.test(n)) dates.add(isoAdd(t.iso, 1));
-  for (const d of [...dates]) if (d < now) dates.delete(d);
+  const raw = AR(text), t = { iso: new Date(at + 3 * 3600e3).toISOString().slice(0, 10) }, now = riyadh().iso;
+  const wd0 = new Date(t.iso + "T12:00:00Z").getUTCDay();
+  const datesIn = src => {
+    const n = nrm(src), dates = new Set();
+    for (const [w, k] of DAYW) if (new RegExp(`(^|[\\s،,و])(ال)?${w}(\\s|$|[،,.])`).test(n)) dates.add(isoAdd(t.iso, ((k - wd0 + 7) % 7) || 7));
+    const dd = new Set(); for (const m of src.matchAll(/(?<!\d)(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*\d{2,4})?(?!\d)/g)) { const y = t.iso.slice(0, 4), d = `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; if (+m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) dd.add(d < t.iso ? `${+y + 1}${d.slice(4)}` : d); }
+    if (dd.size) { dates.clear(); for (const d of dd) dates.add(d); }
+    if (/(^|\s)(اليوم)(\s|$)/.test(n)) dates.add(t.iso);
+    if (/(^|\s)(بكره|بكرا|غدا)(\s|$)/.test(n)) dates.add(isoAdd(t.iso, 1));
+    for (const d of [...dates]) if (d < now) dates.delete(d);
+    return dates;
+  };
+  const dates = datesIn(raw);
   if (!dates.size) return [];
-  const out = [];
+  const out = [], rows = [];
   for (const ln of raw.split(/\n/)) {
     const l0 = " " + String(ln).replace(/[إأآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/[ً-ْـ]/g, "").trim();
     if (!/[\s،,و.](د|دكتور|دكتوره|الدكتور|الدكتوره)(\s*\.|\s)/.test(l0)) continue;
@@ -148,7 +153,13 @@ export function scanHours(text, at = Date.now()) {
     if (/(اجازه|غياب|غايب|غايبه|ما بيجي|ماراح يجي)/.test(l0) && !/(متواجد|موجود|ستكون|سيكون|يداوم|تداوم)/.test(l0)) continue;
     const nameTxt = nrm(ln).replace(/^و\s*/, "").replace(/^(الدكتوره|الدكتور|دكتوره|دكتور|د)(\.\s*|\s+)/, "").split(/\s*(من\s+)?\d/)[0];
     const d = docFor(nameTxt); if (!d) continue;
-    for (const date of dates) {
+    rows.push({ ln, rg, d, own: datesIn(ln) });
+  }
+  // (3.9.5) أكثر من طبيب وكل سطر فيه يومه («السبت د. فلانة ٤-١١ ⏎ الأحد د. فلان ٩-٦») → كل طبيب أيام سطره بس، مو كل أيام الرسالة.
+  //   سطر بدون يوم ياخذ أيام الرسالة مثل قبل («الأحد والإثنين: ⏎ د. فلانة ٤-١١ ⏎ د. فلان ٩-٦»)
+  const split = new Set(rows.map(r => r.d.id)).size > 1 && rows.some(r => r.own.size);
+  for (const { ln, rg, d, own } of rows) {
+    for (const date of split && own.size ? own : dates) {
       const wd = new Date(date + "T12:00:00Z").getUTCDay(), sh = (d.alts || []).find(g => (g.days || []).includes(wd))?.shifts || d.shifts || [], h3 = new Date(at + 3 * 3600e3);
       const r = fitHours(sh, rg, { now: date === t.iso && date === now ? h3.getUTCHours() * 60 + h3.getUTCMinutes() : null }); if (!r) continue;
       out.push({ id: d.id, name: d.name, date, from: r.f, until: r.t, line: ln.trim() });

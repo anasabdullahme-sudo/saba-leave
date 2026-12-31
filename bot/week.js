@@ -160,6 +160,8 @@ export function planOf(text, today, wd, hour = 12, { any = false } = {}) {
     if (!any && !tmp && !PERM.test(n0) && (TEMPW.test(n0) || ONLYW.test(n0))) return null;    // «هالأسبوع بس…» بدون فترة واضحة → الطريقة العادية (any: الجدول نفسه، والمدة يقراها weekDur)
     const wt = weekTxt.join("\n").replace(new RegExp("(^|\\s)من\\s+(يوم\\s+)?(ال)?" + DAYRX + "\\s+(لين|الين|الى|الي|حتى|لحد|ل)\\s+(يوم\\s+)?(ال)?" + DAYRX, "g"), " ");   // «من السبت لين الأربعاء» = أيام، مو بداية
     let start = startOf(wt.replace(/ت(\d{1,2})ت(\d{1,2})ت/g, "$1/$2"), today, wd);
+    // (3.9.5) «إجازة لين 15/1 وبعدها دوامها: …» → الجدول يبدأ بعد ذاك التاريخ (النهاية مو بداية، بس «وبعدها» تربطها)
+    if (!start && /(^|\s)(و|ف)?(بعدها|بعد ذلك|بعد الاجازه|بعد اجازتها|بعد اجازته|من بعدها)(\s|$)/.test(norm(wt))) { const e = endDateIn(wt.replace(/ت(\d{1,2})ت(\d{1,2})ت/g, "$1/$2"), today, wd); if (e) start = isoAdd(e, 1); }
     if (tmp && (!start || start <= tmp.until)) { start = isoAdd(tmp.until, 1); if (new Date(start + "T12:00:00Z").getUTCDay() === 5) start = isoAdd(start, 1); }   // الثابت يبدأ بعد المؤقت (المؤقت يخلص الخميس → السبت، مو الجمعة)
     week = { groups: G, start: start || "" };
   }
@@ -178,7 +180,10 @@ export function isWeekRow(line) {
 export const hasTitle = line => new RegExp(TITLES.source).test(norm(line));
 // «ثابت / دائم / على طول / كل أسبوع» مكتوبة صريح. «ابتداء من السبت» لحالها = بداية بس، مو مدة (أنس 31/12: «لو مو مكتوب ثابت ولا لتاريخ معين → اسألني»)
 const PERM_X = /(^|\s)(?:ال)?(?:ثابت|ثابته|دايم|دايمه|دايمي|نهايي|نهاييا)(\s|$)|(^|\s)(?:علي طول|علطول|من (?:الحين|اليوم|الان) (?:وطالع|ورايح|وصاعدا|فصاعدا))(\s|$)|(^|\s)كل\s+(يوم|اسبوع|الايام)(\s|$)/;   // (norm: ئ→ي، ى→ي)
-export const permSaid = text => PERM_X.test(norm(text));
+// «مؤقتاً مو دائم» / «غير ثابت» = مو ثابت
+const NOT_PERM = /(^|\s)(مو|مش|مب|موب|مهوب|غير|ليس|ليست|ما هو|ماهو)\s+(ب)?(ال)?(ثابت|ثابته|دايم|دايمه|دايمي|نهايي)(\s|$)|(^|\s)(ب?شكل\s+)?(موقت|موقتا|موقته)(\s|$)/;
+export const notPerm = text => NOT_PERM.test(norm(text));
+export const permSaid = text => { const n = norm(text); return PERM_X.test(n) && !NOT_PERM.test(n); };
 /** نهاية بتاريخ مكتوب: «لين 15/1» / «إلى يوم 15/1» → ISO (تاريخ بس — «لين الخميس» ممكن تكون من أيام الجدول نفسه) */
 export function endDateIn(text, today, wd) {
   const m = /(?:^|\s)(?:لين|الين|الي|حتي|لغايه|لحد)\s+(?:تاريخ\s+|يوم\s+)?(\d{1,2})\s*\/\s*(\d{1,2})(?!\s*\d)/.exec(norm(text)); if (!m) return null;
