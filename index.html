@@ -401,6 +401,7 @@ async function openFixPage(id) {
       <input type="file" id="fxInCam" accept="image/*" capture="environment" hidden><input type="file" id="fxInPick" accept="image/*,application/pdf" hidden>
       <div class="err">صوّر التقرير كامل وواضح</div></div>`;
   h += `<label class="f"><span><i class="lb">ملاحظة لفريق الموظفين (اختياري)</i></span><input name="note" maxlength="250"></label>
+        <div class="note" id="fxNet" role="status" aria-live="polite"></div>
         <button class="btn btn-primary submit" id="fxSend" type="submit">إرسال التعديل</button>`;
   const form = $("#fxForm"); form.innerHTML = h;
   for (const k of keys) { const i = form.querySelector(`[name="${k}"]`); if (i && f.values?.[k]) i.value = f.values[k]; }
@@ -409,39 +410,7 @@ async function openFixPage(id) {
   form.querySelectorAll("input").forEach(i => i.addEventListener("input", () => i.closest(".f")?.classList.remove("bad")));
   // (16/12) تاريخ الميلاد: ميلادي (الأساسي) أو هجري — ويطلع التاريخ بالتقويم الثاني تحته. ينحفظ ميلادي دايماً
   const calMode = {};
-  for (const k of keys.filter(k => k === "dob" || k === "companionDob")) {
-    const i = form.querySelector(`[name="${k}"]`), box = i.closest(".f"), dp = i.nextElementSibling?.classList.contains("dp") ? i.nextElementSibling : null;
-    const err = box.querySelector(".err"), errG = err.textContent, phG = i.placeholder;
-    const row = document.createElement("div"); row.className = "cal";
-    row.innerHTML = `<span class="calTg" role="group" aria-label="نوع التاريخ"><button type="button" data-c="g" aria-pressed="true">ميلادي</button><button type="button" data-c="h" aria-pressed="false">هجري</button></span><span class="calOther" aria-live="polite"></span>`;
-    (dp || i).insertAdjacentElement("afterend", row);
-    calMode[k] = "g";
-    const other = row.querySelector(".calOther");
-    const show = () => {
-      const v = (i.value || "").trim(), h = calMode[k] === "h";
-      const o = h ? hijriToGreg(v) : gregToHijri(v);
-      other.textContent = o ? `يوافق ${o} ${h ? "م" : "هـ"}` : "";
-    };
-    const setMode = (c, keep) => {
-      if (calMode[k] === c) return;
-      const v = (i.value || "").trim(), conv = !keep && validDmy(v) ? (c === "h" ? gregToHijri(v) : hijriToGreg(v)) : "";
-      calMode[k] = c;
-      row.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.c === c)));
-      if (dp) dp.hidden = c === "h";                                        // التقويم اللي ينفتح ميلادي بس
-      i.placeholder = c === "h" ? "مثال: 15/03/1418" : phG;
-      err.textContent = c === "h" ? "اكتب التاريخ الهجري بالشكل 15/03/1418" : errG; delete err.dataset.orig;
-      if (conv) i.value = conv;
-      box.classList.remove("bad"); show();
-    };
-    row.querySelectorAll("button").forEach(b => b.onclick = e => { e.preventDefault(); setMode(b.dataset.c); });
-    i.addEventListener("input", () => {
-      const m = /^\d{2}\/\d{2}\/(\d{4})$/.exec(i.value || "");
-      if (m && calMode[k] === "g" && +m[1] >= 1300 && +m[1] < 1600) setMode("h", true);      // كتب سنة هجرية → نحوّل الزر لهجري
-      else if (m && calMode[k] === "h" && +m[1] >= 1900) setMode("g", true);
-      show();
-    });
-    show();
-  }
+  for (const k of keys.filter(k => k === "dob" || k === "companionDob")) attachCal(form, k, calMode);
   let photo = null;
   if (wantPhoto) {
     $("#fxCam").onclick = () => { camMark(); $("#fxInCam").click(); }; $("#fxPick").onclick = () => $("#fxInPick").click();
@@ -472,9 +441,10 @@ async function openFixPage(id) {
     if (wantPhoto && !photo) { form.querySelector('[data-k="photo"]').classList.add("bad"); bad.push(form.querySelector("#fxCam")); }
     if (bad.length) { bad[0].focus?.(); bad[0].scrollIntoView({ block: "center", behavior: "smooth" }); return toast("في خانات تحتاج تصحيح"); }
     const note = (form.querySelector("[name=note]").value || "").trim().slice(0, 250); if (note) ans.note = note;
-    btn.disabled = true; btn.textContent = "جاري الإرسال…";
+    btn.disabled = true; btn.textContent = "جاري الإرسال…"; state.sending = true;
+    const net = netWatch(btn, $("#fxNet"));
     try {
-      if (photo) { btn.textContent = "نرفع الصورة…"; ans.imagePath = await withRetry(() => api.uploadImage(photo)); }
+      if (photo) { net.stage("نرفع الصورة…"); ans.imagePath = await withRetry(() => api.uploadImage(photo)); }
       await withRetry(() => api.answerFix(id, ans));
       fxEnd("وصل تعديلك ✓", "شكراً لك. فريق الموظفين بيكمل رفع طلبك على منصة صحة الحين.", true);
     } catch (err) {
@@ -482,8 +452,46 @@ async function openFixPage(id) {
       if (err?.code === "permission-denied") return fxEnd("وصلنا تعديلك", "هذا الطلب تعدّل من قبل أو انلغى. إذا عندك سؤال كلّم استقبال الفرع.", true);
       showFail(err, "#fxNote");
       btn.disabled = false; btn.textContent = "إرسال التعديل";
-    }
+    } finally { state.sending = false; net.stop(); }
   };
+}
+
+/* (16/12) زر «ميلادي / هجري» تحت تاريخ الميلاد، ويطلع التاريخ بالتقويم الثاني جنبه. ينحفظ ميلادي دايماً.
+   (2/1) صار في صفحة الرفع كمان — كان الهجري ينرسل للموظف كأنه ميلادي. mode[k] = "g" أو "h" */
+function attachCal(form, k, mode) {
+  const i = form.querySelector(`[name="${k}"]`); if (!i) return () => {};
+  const box = i.closest(".f"), dp = i.nextElementSibling?.classList.contains("dp") ? i.nextElementSibling : null;
+  const err = box.querySelector(".err"), errG = err.textContent, phG = i.placeholder;
+  const row = document.createElement("div"); row.className = "cal";
+  row.innerHTML = `<span class="calTg" role="group" aria-label="نوع التاريخ"><button type="button" data-c="g" aria-pressed="true">ميلادي</button><button type="button" data-c="h" aria-pressed="false">هجري</button></span><span class="calOther" aria-live="polite"></span>`;
+  (dp || i).insertAdjacentElement("afterend", row);
+  mode[k] = "g";
+  const other = row.querySelector(".calOther");
+  const show = () => {
+    const v = (i.value || "").trim(), h = mode[k] === "h";
+    const o = h ? hijriToGreg(v) : gregToHijri(v);
+    other.textContent = o ? `يوافق ${o} ${h ? "م" : "هـ"}` : "";
+  };
+  const setMode = (c, keep) => {
+    if (mode[k] === c) return;
+    const v = (i.value || "").trim(), conv = !keep && validDmy(v) ? (c === "h" ? gregToHijri(v) : hijriToGreg(v)) : "";
+    mode[k] = c;
+    row.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.c === c)));
+    if (dp) dp.hidden = c === "h";                                        // التقويم اللي ينفتح ميلادي بس
+    i.placeholder = c === "h" ? "مثال: 15/03/1418" : phG;
+    err.textContent = c === "h" ? "اكتب التاريخ الهجري بالشكل 15/03/1418" : errG; delete err.dataset.orig;
+    if (conv) i.value = conv;
+    box.classList.remove("bad"); show();
+  };
+  const sync = () => {
+    const m = /^\d{2}\/\d{2}\/(\d{4})$/.exec(i.value || "");
+    if (m && mode[k] === "g" && +m[1] >= 1300 && +m[1] < 1600) setMode("h", true);      // كتب سنة هجرية → نحوّل الزر لهجري
+    else if (m && mode[k] === "h" && +m[1] >= 1900) setMode("g", true);
+    show();
+  };
+  row.querySelectorAll("button").forEach(b => b.onclick = e => { e.preventDefault(); setMode(b.dataset.c); });
+  i.addEventListener("input", sync); show();
+  return sync;
 }
 
 // رابط مباشر لنوع معيّن: ?t=sick | companion | attendance (للباركود القديم أو ستاند لكل نوع)
@@ -530,6 +538,24 @@ async function withRetry(fn, tries = 3) {
     catch (e) { if (i >= tries || !TRANSIENT.includes(e?.code)) throw e; await new Promise(r => setTimeout(r, 1500 * i)); }
   }
 }
+/* (2/1) النت انقطع وقت الإرسال: قاعدة البيانات ما ترجّع خطأ — تحتفظ بالطلب وتنتظر النت بصمت، فكان الزر يوقف بدون أي كلام.
+   الحين نقول للمراجع وش صاير، والطلب يكمل لحاله أول ما يرجع النت (ما نعيد الإرسال من جديد = ما فيه طلب مكرر) */
+function netWatch(btn, box) {
+  const t0 = Date.now(); let base = btn.textContent, now = "";
+  const TXT = {
+    off: ["النت مقطوع…", "<b>النت مقطوع، وطلبك ما وصلنا لسى.</b><br>لا تقفل الصفحة — أول ما يرجع النت ينرسل لحاله."],
+    slow: ["النت ضعيف… لا تقفل الصفحة", "<b>النت ضعيف، وطلبك ما وصلنا لسى.</b><br>لا تقفل الصفحة، ينرسل لحاله. ولو طوّل بدّل بين الواي فاي وبيانات الجوال."],
+    long: ["النت ضعيف… لا تقفل الصفحة", "<b>طلبك ما وصلنا لسى، والنت ضعيف.</b><br>بدّل بين الواي فاي وبيانات الجوال. ولو ما زبط <b>صوّر هذي الشاشة وأرسلها لاستقبال الفرع</b>."],
+  };
+  const tick = () => {
+    const s = (Date.now() - t0) / 1000, k = navigator.onLine === false ? "off" : s >= 60 ? "long" : s >= 12 ? "slow" : "";
+    if (k === now) return; now = k;
+    btn.textContent = k ? TXT[k][0] : base; box.innerHTML = k ? TXT[k][1] : ""; box.classList.toggle("on", !!k);
+  };
+  const t = setInterval(tick, 1000); tick();
+  return { stage(x) { base = x; if (!now) btn.textContent = x; }, stop() { clearInterval(t); box.classList.remove("on"); box.innerHTML = ""; } };
+}
+addEventListener("beforeunload", e => { if (state.sending) { e.preventDefault(); e.returnValue = ""; } });
 let failCount = 0;
 function showFail(err, where) {
   failCount++;
@@ -543,6 +569,7 @@ function showFail(err, where) {
 const toast = (m, ms = 2600) => { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("on"), ms); };
 
 async function onPhoto(file) {
+  if (state.sending) return toast("طلبك ينرسل الحين — انتظر شوي");
   if (file.size > 25 * 1024 * 1024) return toast("الصورة كبيرة جداً، صوّرها مرة ثانية");
   const isPdf = file.type === "application/pdf";
   const blob = isPdf ? file : await compressImage(file);
@@ -726,13 +753,14 @@ function renderForm() {
   else h += `<div class="grid2">${F("leaveStart", "بداية الإجازة", { ...date, req: true })}${F("leaveEnd", "نهاية الإجازة", { ...date, err: "النهاية لازم تكون بعد البداية أو نفس اليوم (يوم/شهر/سنة)" })}</div>`;
   h += F("doctorName", "اسم الطبيب المعالج", { req: true, ph: "كما هو مكتوب في التقرير" });
   h += F("phone", "رقم الجوال", { req: true, mode: "tel", ph: "05xxxxxxxx", max: 14, ltr: true, err: "اكتب رقم جوال سعودي صحيح يبدأ بـ 05" });
-  h += `<div id="dateCheck"></div>
+  h += `<div id="dateCheck"></div><div class="note" id="netMsg" role="status" aria-live="polite"></div>
         <button class="btn btn-primary submit big" id="btnSend" type="submit">إرسال الطلب</button>
         <button class="btn btn-primary submit big fixsend" id="btnFixSend" type="button" hidden>إرسال مع تعديل التاريخ</button>
         <p class="fine">بإرسالك الطلب توافق على قراءة صورة التقرير آلياً واستخدام بياناتك لرفع الإجازة على منصة صحة فقط.</p>`;
   $("#form").innerHTML = h;
   $("#form").querySelectorAll("input[data-date]").forEach(i => { i.addEventListener("input", () => { i.value = fmtDateInput(i.value); }); attachDatePicker(i); });
   state.fixDate = null; state.editDate = false;
+  state.cal = {}; state.calSync = ["dob", "companionDob"].map(k => attachCal($("#form"), k, state.cal));
   $("#form").querySelectorAll("input[name=idNumber],input[name=companionId]").forEach(i => i.addEventListener("input", () => { i.value = latinDigits(i.value).replace(/\D/g, ""); }));
   $("#form").querySelectorAll("input").forEach(i => i.addEventListener("input", () => { i.closest(".f")?.classList.remove("bad", "ai"); }));
 }
@@ -748,7 +776,10 @@ function fillFromAI(r) {
   setField("dob", isoToDmy(r.dob));
   const start = isoToDmy(r.leave_start), days = parseInt(digits(r.leave_days)) || 0;
   setField("leaveStart", start);
-  setField("leaveEnd", isoToDmy(r.leave_end) || addDaysDmy(start, days));
+  // (2/1) النهاية انقرت قبل البداية؟ نحسبها من عدد الأيام، ولو ما فيه أيام المراجع يكتبها (كانت تنقفل غلط وما يقدر يرسل)
+  const endR = isoToDmy(r.leave_end), endBad = validDmy(endR) && validDmy(start) && dmyKey(endR) < dmyKey(start);
+  setField("leaveEnd", (!endBad && endR) || addDaysDmy(start, days));
+  if (endBad && !days) { const e = $('#form [name="leaveEnd"]'); if (e) e.required = true; }
   setField("visitDate", isoToDmy(r.visit_date || r.leave_start));
   setField("entryTime", hhmm(r.visit_time));
   lockDates();
@@ -759,6 +790,7 @@ function fillFromAI(r) {
   setField("companionId", digits(r.companion_id).slice(0, 10));
   setField("companionDob", isoToDmy(r.companion_dob));
   setField("relationship", r.relationship);
+  state.calSync?.forEach(f => f());                                       // القراءة عبّت الميلاد → نطلّع ما يوافقه
 }
 
 // «تأكد من تاريخ إجازتك»: التاريخ كبير وواضح فوق زر الإرسال (لكل الطلبات)
@@ -773,23 +805,32 @@ function hhmm(v) { const m = /(\d{1,2})\s*:\s*(\d{2})/.exec(latinDigits(String(v
 const t12 = v => { const m = /^(\d{2}):(\d{2})$/.exec(v || ""); if (!m) return ""; const h = +m[1]; return `${h % 12 || 12}:${m[2]} ${h < 12 ? "ص" : "م"}`; };
 const fv = k => latinDigits($(`#form [name="${k}"]`)?.value || "").trim();
 const datesLocked = () => !!$("#form .f.lock");
+const isLocked = k => !!$(`#form [name="${k}"]`)?.closest(".f").classList.contains("lock");
+// (2/1) نرسم المربع بس لو تغيّر: كان ينرسم من جديد لحظة ما يضغط «تعديل» (الخانة تقفل) والضغطة الأولى تضيع
+function setDateBox(box, h) { if (box._h === h && box.innerHTML) return; box._h = h; box.innerHTML = h; }
 function showDateCheck() {
   const box = $("#dateCheck"); if (!box || state.editDate) return;
   const att = state.type === "attendance", a = att ? fv("visitDate") : fv("leaveStart"), b = att ? a : (fv("leaveEnd") || a);
   const ta = dmyMs(a), tb = dmyMs(b);
-  if (isNaN(ta) || isNaN(tb) || tb < ta) { box.innerHTML = ""; return; }
+  if (isNaN(ta) || isNaN(tb) || tb < ta) {
+    // (2/1) فيه تاريخ مقفول والتواريخ ما تركب: لازم يبقى زر «تعديل» — كان يختفي والمراجع يعلق
+    setDateBox(box, !isNaN(ta) && !isNaN(tb) && datesLocked() ? `<div class="dc"><div class="dc-t"><span>نهاية الإجازة قبل بدايتها</span><button type="button" class="dc-e" id="dcEdit">تعديل</button></div>
+      <div class="dc-h">اضغط «تعديل» واكتب التاريخ الصحيح من التقرير.</div></div>` : "");
+    return;
+  }
   const n = Math.round((tb - ta) / 864e5) + 1, en = fv("entryTime"), ex = fv("exitTime");
   const cell = (lbl, d, t) => `<div class="dc-d"><small>${lbl}</small><b>${d}</b><small>${dayTxt(t)}</small></div>`;
   const lk = datesLocked();
-  box.innerHTML = `<div class="dc"><div class="dc-t"><span>تأكد من ${att ? "تاريخ الحضور" : "تاريخ إجازتك"}</span>${lk ? '<button type="button" class="dc-e" id="dcEdit">تعديل</button>' : ""}</div>
+  setDateBox(box, `<div class="dc"><div class="dc-t"><span>تأكد من ${att ? "تاريخ الحضور" : "تاريخ إجازتك"}</span>${lk ? '<button type="button" class="dc-e" id="dcEdit">تعديل</button>' : ""}</div>
     <div class="dc-r">${att ? cell("يوم الحضور", a, ta) : n === 1 ? cell("يوم الإجازة", a, ta) : cell("من", a, ta) + cell("إلى", b, tb)}</div>
     ${att ? (en || ex ? `<div class="dc-n">من ${t12(en) || "؟"} إلى ${t12(ex) || "؟"}</div>` : "") : `<div class="dc-n">${nDays(n)}</div>`}
-    <div class="dc-h">${lk ? "لو التاريخ ما يطابق اللي في التقرير، اضغط «تعديل» واكتب الصحيح." : "لو التاريخ غلط، عدّله من الخانات فوق."}</div></div>`;
+    <div class="dc-h">${lk ? "لو التاريخ ما يطابق اللي في التقرير، اضغط «تعديل» واكتب الصحيح." : "لو التاريخ غلط، عدّله من الخانات فوق."}</div></div>`);
 }
 function openDateEdit() {
   const att = state.type === "attendance", a = att ? fv("visitDate") : fv("leaveStart"), b = att ? a : (fv("leaveEnd") || a);
   const n0 = Math.max(1, Math.round((dmyMs(b) - dmyMs(a)) / 864e5) + 1 || 1);
   state.editDate = true; state.editOrig = { a, b, t: fv("entryTime") };
+  $("#dateCheck")._h = null;
   $("#dateCheck").innerHTML = `<div class="dc"><div class="dc-t"><span>اكتب التاريخ الصحيح من التقرير</span><button type="button" class="dc-e" id="dcCancel">إلغاء</button></div>
     <div class="dc-l">${att ? "يوم الحضور" : "يوم بداية الإجازة"}<div class="dc-in"><input id="edD1" inputmode="numeric" maxlength="10" placeholder="اكتب أو اختر من التقويم" value="${a}"></div></div>
     ${att ? `<label class="dc-l">وقت الدخول<input id="edT" type="time" value="${state.editOrig.t}"></label>`
@@ -808,7 +849,7 @@ function editEnd() {
   const d1 = latinDigits($("#edD1").value).trim(), n = +$("#edN").dataset.n, end = validDmy(d1) ? addDaysDmy(d1, n) : "";
   e.textContent = end ? `آخر يوم إجازة: ${dayTxt(dmyMs(end))} (${end})` : "";
 }
-function closeDateEdit() { state.editDate = false; $("#btnSend").hidden = false; $("#btnFixSend").hidden = true; showDateCheck(); }
+function closeDateEdit() { state.editDate = false; state.fixDate = null; $("#btnSend").hidden = false; $("#btnFixSend").hidden = true; showDateCheck(); }
 $("#form").addEventListener("input", e => { if (DATE_FIELDS.includes(e.target.name) || /Time$/.test(e.target.name || "")) showDateCheck(); });
 $("#form").addEventListener("change", e => { if (DATE_FIELDS.includes(e.target.name) || /Time$/.test(e.target.name || "")) showDateCheck(); });
 $("#form").addEventListener("click", e => {
@@ -822,6 +863,7 @@ $("#form").addEventListener("click", e => {
     const d2 = att ? d1 : addDaysDmy(d1, +($("#edN")?.dataset.n || 1));
     const err = x => { const el = $("#fxDErr"); el.textContent = x; el.hidden = false; el.scrollIntoView({ block: "center", behavior: "smooth" }); };
     if (!validDmy(d1)) return err("اكتب التاريخ كذا: يوم/شهر/سنة (مثال 03/11/2026) أو اختره من التقويم");
+    const pb = dateProblem(att ? "visitDate" : "leaveStart", d1); if (pb) return err(pb);
     if (d1 === o.a && d2 === o.b && (!att || t === o.t) && !note) return err("ما غيّرت شي. لو التاريخ صحيح اضغط «إلغاء» وأرسل عادي");
     state.fixDate = { d1, d2, t, note };
     $("#form").requestSubmit();
@@ -832,6 +874,7 @@ const DATE_FIELDS = ["leaveStart", "leaveEnd", "visitDate"];
 function lockDates() {
   for (const k of [...DATE_FIELDS, "entryTime"]) {
     const i = $(`#form [name="${k}"]`); if (!i || !i.value) continue;
+    if (k !== "entryTime" && !validDmy(i.value)) { i.value = ""; i.closest(".f").classList.remove("ai"); continue; }   // (2/1) قراءة مو تاريخ أصلاً: ما نقفلها، المراجع يكتبها
     const c = i.cloneNode(true); c.readOnly = true; c.tabIndex = -1; c.removeAttribute("required");   // نسخة بدون التقويم والكتابة
     i.replaceWith(c);
     const f = c.closest(".f"); f.classList.add("lock"); f.classList.remove("bad");
@@ -864,32 +907,51 @@ $("#form").addEventListener("submit", async e => {
   if (state.editDate && !state.fixDate) return $("#btnFixSend").click();   // وضع «تعديل التاريخ»: Enter = زر «إرسال مع تعديل التاريخ»
   if (state.notLeave) { $("#note").scrollIntoView({ block: "center", behavior: "smooth" }); return toast("هذي مو ورقة إجازة — صوّر تقرير الإجازة من «إعادة التصوير»", 4000); }
   const fd = Object.fromEntries(new FormData($("#form")));
-  const bad = [];
-  for (const [k, v] of Object.entries(fd)) {
-    const i = $(`#form [name="${k}"]`), val = (v || "").trim();
+  const bad = [], fix = state.fixDate, att = state.type === "attendance";
+  // (2/1) المراجع صحح التاريخ/الوقت من «تعديل»: نفحص اللي كتبه هو، مو المقروء المقفول (كان ينرفض حتى بعد التصحيح).
+  // واللي ينرسل ما تغيّر: المقروء + تصحيح المراجع، والموظف يتأكد من الصورة
+  const eff = { ...fd, ...(!fix ? {} : att ? { visitDate: fix.d1, ...(fix.t ? { entryTime: fix.t } : {}) } : { leaveStart: fix.d1, leaveEnd: fix.d2 }) };
+  // الميلاد الهجري → ميلادي قبل أي فحص (والحفظ ميلادي دايماً)
+  for (const k of ["dob", "companionDob"]) if (state.cal?.[k] === "h" && eff[k]) {
+    const e = $(`#form [name="${k}"]`).closest(".f").querySelector(".err"); if (e.dataset.orig) e.textContent = e.dataset.orig;
+    fd[k] = eff[k] = hijriToGreg(eff[k].trim());
+  }
+  const say = (i, t) => { const e = i.closest(".f").querySelector(".err"); e.dataset.orig ??= e.textContent; e.textContent = t || e.dataset.orig; };
+  for (const k of Object.keys(fd)) {
+    const i = $(`#form [name="${k}"]`), val = (eff[k] || "").trim();
     let ok = !i.required || !!val;
     if (ok && val && (k === "idNumber" || k === "companionId")) ok = validId(val);
-    if (ok && val && i.dataset.date) ok = markDate(i, k, val) && validDmy(val);
+    if (ok && val && i.dataset.date) {
+      ok = markDate(i, k, val) && validDmy(val);
+      if (!ok && isLocked(k)) say(i, dateProblem(k, val) + " — اضغط «تعديل» تحت واكتب الصحيح");
+    }
     if (ok && k === "phone") ok = validPhone(val);
-    if (ok && k === "leaveEnd" && val && fd.leaveStart && dmyKey(val) < dmyKey(fd.leaveStart)) ok = false;
-    if (ok && k === "exitTime" && val && fd.entryTime && val <= fd.entryTime) ok = false;   // الخروج بعد الدخول
+    if (ok && k === "leaveEnd" && val && eff.leaveStart && dmyKey(val) < dmyKey(eff.leaveStart)) ok = false;
+    if (ok && k === "exitTime" && val && eff.entryTime && val <= eff.entryTime) {          // الخروج بعد الدخول
+      ok = false; say(i, isLocked("entryTime") && !fix ? `وقت الخروج قبل الدخول (${t12(eff.entryTime)}). لو وقت الدخول غلط اضغط «تعديل» تحت` : "");
+    }
     i.closest(".f").classList.toggle("bad", !ok); if (!ok) bad.push(i);
   }
-  if (bad.length) { bad[0].focus(); bad[0].scrollIntoView({ block: "center", behavior: "smooth" }); return toast("في خانات تحتاج تصحيح"); }
+  if (bad.length) {
+    state.fixDate = null;
+    const free = bad.filter(i => !i.closest(".f").classList.contains("lock"));
+    if (!free.length) { $("#dateCheck").scrollIntoView({ block: "center", behavior: "smooth" }); return toast("التاريخ انقرأ غلط من الصورة — اضغط «تعديل» واكتب الصحيح", 5000); }
+    free[0].focus(); free[0].scrollIntoView({ block: "center", behavior: "smooth" }); return toast("في خانات تحتاج تصحيح");
+  }
   // (3.5.0) رقم هوية شكله صح بس خانة التحقق ما تطابق = غالباً رقم مكتوب غلط → ننبهه مرة وحدة، ولو متأكد يرسل
   { const sus = ["idNumber", "companionId"].map(k => [k, latinDigits(fd[k] || "").replace(/\D/g, "")]).filter(([, v]) => v && !idChecksum(v) && !(state.idOk ||= new Set()).has(v));
-    if (sus.length) { for (const [, v] of sus) state.idOk.add(v); const i = $(`#form [name="${sus[0][0]}"]`); i.focus(); i.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (sus.length) { state.fixDate = null; for (const [, v] of sus) state.idOk.add(v); const i = $(`#form [name="${sus[0][0]}"]`); i.focus(); i.scrollIntoView({ block: "center", behavior: "smooth" });
       return toast(`تأكد من رقم ${sus[0][0] === "companionId" ? "هوية المرافق" : "الهوية"} (${sus[0][1]}) — يبدو فيه رقم غلط. لو هو صح اضغط «إرسال» مرة ثانية.`, 7000); } }
 
   const btn = state.fixDate ? $("#btnFixSend") : $("#btnSend"), btnTxt = btn.textContent; btn.disabled = true; btn.textContent = "جاري الإرسال…"; state.sending = true;
-  let slow;
+  const net = netWatch(btn, $("#netMsg"));
   try {
     // نفس الطلب بالضبط (نفس الهوية والميلاد وتواريخ الإجازة) وصلنا من قبل؟ → ما نرسله مرة ثانية
     const key = await dupKey({ type: state.type, idNumber: latinDigits(fd.idNumber), dob: fd.dob, leaveStart: fd.leaveStart || "", leaveEnd: fd.leaveEnd || "", visitDate: fd.visitDate || "", companionId: latinDigits(fd.companionId || "") });
     if (await api.isDuplicate?.(key)) return showDuplicate();
     if (!state.imagePath) {
       state.startUpload?.();
-      btn.textContent = "نكمّل رفع الصورة…";
+      net.stage("نكمّل رفع الصورة…");
       try { await state.uploadP; } catch { await (state.uploadP = withRetry(() => api.uploadImage(state.blob, p => $("#upbar").style.width = Math.round(p * 100) + "%")).then(p => (state.imagePath = p))); }
     }
     // الختم له الأولوية: ختم يختلف عن المكتوب = طبيب الختم (حتى لو مو في القائمة → البوادي). ما فيه ختم = المكتوب
@@ -897,7 +959,7 @@ $("#form").addEventListener("submit", async e => {
     const { doc } = chooseDoctor(fd.doctorName, ai.stamp_doctor_name || "", { printed: ai.doctor_id, stamp: ai.stamp_doctor_id });
     const ref = makeRef();
     const clean = (s, mx = 120) => String(s || "").trim().slice(0, mx);   // نفس حدود قواعد الحماية — ما يفشل الإرسال بسبب نص طويل من القراءة
-    slow = setTimeout(() => { btn.textContent = "النت ضعيف… لا تقفل الصفحة"; }, 12000);
+    net.stage("جاري الإرسال…");
     let fx = state.fixDate;
     // (17/12) المراجع قال التاريخ غلط، والمقروء مستحيل (بعد بكرة من يوم الرفع) وتاريخه هو ممكن → ناخذ تاريخه على طول بدون ما ننتظر الموظف
     if (fx && state.type !== "attendance") {
@@ -925,7 +987,6 @@ $("#form").addEventListener("submit", async e => {
     }, key);
     // لو قواعد قاعدة البيانات لسا ما تحدّثت (ما تعرف dateFlag) → نرسل بدونه بدل ما يفشل الطلب
     await withRetry(() => create(true).catch(e => { if ((flag || state.scanInfo || fx || state.type === "attendance") && e?.code === "permission-denied") return create(false); throw e; }));
-    clearTimeout(slow);
     $("#refTxt").textContent = ref; $("#doneWho").textContent = `${clean(fd.patientName)} · ${typeName(state.type)}`;
     $("#doneAt").textContent = new Date().toLocaleTimeString("ar-SA-u-nu-latn", { timeZone: "Asia/Riyadh", hour: "numeric", minute: "2-digit" });
     rememberMe(latinDigits(fd.idNumber), normPhone(fd.phone));
@@ -934,7 +995,7 @@ $("#form").addEventListener("submit", async e => {
     if (err?.code === "duplicate") return showDuplicate();
     console.error(err);
     showFail(err, "#note");
-  } finally { state.sending = false; state.fixDate = null; clearTimeout(slow); btn.disabled = false; btn.textContent = btnTxt; }
+  } finally { state.sending = false; state.fixDate = null; net.stop(); btn.disabled = false; btn.textContent = btnTxt; }
 });
 
 $("#btnCopyRef").onclick = async () => {

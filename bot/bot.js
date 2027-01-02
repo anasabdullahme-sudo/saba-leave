@@ -34,6 +34,7 @@ import { selfTest, localTest, setAssist } from "./brain.js";
 import { initRelay, relayOn, isAdminPhone, looksOther, looksLeave, openFor, relayToAdmin, handleAdminRelay, relayCmd, flushRelay } from "./relay.js";
 import { startMirror, queueCmd } from "./mirror.js";
 import { startBackup } from "./backup.js";
+import { dupFree } from "./dupfree.js";                                                    // (3.9.6) علامة التكرار تنفك مع المهملات
 import { uHealth, uSelfTest } from "./umode.js";                                           // (3.8.0) القارئ الجديد
 import { guardDm, guardHealth, guardSelfTest } from "./guard.js";                             // (3.7.0) الحارس
 import { runReadTest, READTEST_RE } from "./readtest.js";
@@ -41,7 +42,7 @@ import pino from "pino";
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const VERSION = "3.9.5";
+const VERSION = "3.9.6";
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -446,12 +447,18 @@ function trackItem(r) {
 const reqMem = new Map(); let reqMemReady = false;
 const memDoc = id => { const d = reqMem.get(id); return d ? { id, exists: true, ref: db.doc(`requests/${id}`), data: () => ({ ...d }), get: k => d[k] } : null; };
 const memFind = pred => [...reqMem.entries()].filter(([, d]) => pred(d)).map(([id]) => memDoc(id));
+const DUPS = dupFree({ db, log });
 function startTrackSync() {
   const since = Timestamp.fromMillis(Date.now() - TRACK_DAYS * DAY);
   let chain = Promise.resolve(), first = true;
   db.collection("requests").where("createdAt", ">=", since).onSnapshot(s => {
     // (3.1.0) نفس القراءة اللي توصلنا أصلاً → نحفظ الطلب كامل في الذاكرة (استفسارات المراجعين تدوّر هنا بدل ما تسأل Firebase)
-    for (const ch of s.docChanges()) { if (ch.type === "removed") reqMem.delete(ch.doc.id); else reqMem.set(ch.doc.id, ch.doc.data()); }
+    for (const ch of s.docChanges()) {
+      if (ch.type === "removed") { reqMem.delete(ch.doc.id); continue; }
+      const d = ch.doc.data(); if (!first) DUPS.change(ch.doc.id, reqMem.get(ch.doc.id), d);   // (3.9.6) للمهملات؟ نفك علامة التكرار
+      reqMem.set(ch.doc.id, d);
+    }
+    if (first) DUPS.boot([...reqMem.entries()]);
     reqMemReady = true;
     let changes = s.docChanges().filter(c => c.type !== "removed");
     // أول قراءة بعد ما يشتغل البوت: كل الطلبات تجي «جديدة» — كانت تنكتب كلها من جديد مع كل إعادة تشغيل (آلاف الكتابات → خلص حد Firebase المجاني يوم 2/11)
